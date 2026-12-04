@@ -782,3 +782,23 @@ fn the_layout_is_saved_with_the_graph() {
     let h = harness();
     assert!(!h.state().to_json().contains("layout"));
 }
+
+#[test]
+fn export_png_takes_a_screenshot_of_the_active_view() {
+    // REQ: UI-9, D-39 (the crop/encode step is unit-tested in export.rs)
+    let mut h = harness();
+    h.key_press(Key::Escape);
+    h.run();
+    assert!(!h.state().exporter.busy());
+    h.event(Event::Key {
+        key: Key::E,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: Modifiers::COMMAND | Modifiers::SHIFT,
+    });
+    h.run();
+    assert!(h.state().exporter.busy(), "screenshot requested");
+    // While it is taken, the view's buttons are left out of the picture.
+    assert!(h.query_by_label("⌂").is_none());
+}

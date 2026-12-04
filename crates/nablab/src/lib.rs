@@ -2,6 +2,7 @@
 
 mod app;
 pub mod camera;
+pub mod export;
 pub mod file;
 pub mod inspect;
 pub mod jobs;

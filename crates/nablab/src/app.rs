@@ -7,6 +7,7 @@ use eframe::egui::{self, Align2, Rect, Vec2};
 use egui_dock::tab_viewer::OnCloseResponse;
 use egui_dock::{DockArea, Style, TabViewer};
 
+use crate::export::Exporter;
 use crate::file;
 use crate::inspect::{Inspector, world_ray};
 use crate::jobs::MeshJobs;
@@ -42,6 +43,10 @@ pub struct NablabApp {
     pub last_interaction: viewport3d::Interaction,
     /// Open/save state (M9).
     pub files: FileIo,
+    /// PNG export of a view (D-39).
+    pub exporter: Exporter,
+    /// Where each view was drawn last frame (for exporting it).
+    pub view_rects: HashMap<Tab, Rect>,
     fonts_installed: bool,
 }
 
@@ -62,6 +67,8 @@ impl Default for NablabApp {
             layout: Layout::default(),
             last_interaction: viewport3d::Interaction::default(),
             files: FileIo::default(),
+            exporter: Exporter::default(),
+            view_rects: HashMap::new(),
             fonts_installed: false,
         }
     }
@@ -136,6 +143,14 @@ impl NablabApp {
             self.inspector.pinned = None;
         }
         self.inspector.hover = None;
+        if let Some((name, png)) = self.exporter.take(ui.input(|i| i.time)) {
+            match png {
+                Ok(png) => self.files.save_png(&name, &png),
+                Err(e) => self.files.message = Some((format!("could not export: {e}"), true)),
+            }
+        }
+        let exporting = self.exporter.busy();
+        let mut export_tab = None;
 
         egui::CentralPanel::default()
             .frame(egui::Frame::NONE.fill(ui.visuals().extreme_bg_color))
@@ -161,6 +176,9 @@ impl NablabApp {
                     settings: &mut self.settings,
                     active3d,
                     last_interaction: &mut self.last_interaction,
+                    rects: &mut self.view_rects,
+                    exporting,
+                    export_tab: &mut export_tab,
                 };
                 if single {
                     // Just the main view, without a tab bar.
@@ -177,6 +195,9 @@ impl NablabApp {
                 }
             });
         self.layout.drop_closed_views();
+        if let Some(tab) = export_tab {
+            self.export(ui.ctx(), tab);
+        }
 
         let active = self.layout.active3d;
         let view = match self.layout.views3d.get_mut(&active) {
@@ -216,6 +237,22 @@ impl NablabApp {
         Ok(())
     }
 
+    /// Starts a PNG export of `tab` (a screenshot of it, D-39).
+    pub fn export(&mut self, ctx: &egui::Context, tab: Tab) {
+        let Some(rect) = self.view_rects.get(&tab).copied() else {
+            return;
+        };
+        let name = match tab {
+            Tab::View3d(0) => "nablab-3d.png".to_owned(),
+            Tab::View3d(id) => format!("nablab-3d-{}.png", id + 1),
+            Tab::Slice(id) => format!(
+                "nablab-slice-{}.png",
+                self.doc.index_of(id).map_or(0, |i| i + 1)
+            ),
+        };
+        self.exporter.request(ctx, rect, &name);
+    }
+
     fn view_request(&mut self, request: Option<ViewRequest>) {
         match request {
             Some(ViewRequest::New3d) => {
@@ -237,6 +274,7 @@ impl NablabApp {
             Some(Request::Open) => self.files.open(ctx),
             Some(Request::Save) => self.files.save(&self.to_json(), false),
             Some(Request::SaveAs) => self.files.save(&self.to_json(), true),
+            Some(Request::ExportPng) => self.export(ctx, Tab::View3d(self.layout.active3d)),
             None => {}
         }
         self.files.take_dropped(ctx);
@@ -317,11 +355,16 @@ struct Viewer<'a> {
     settings: &'a mut SettingsState,
     active3d: &'a mut u64,
     last_interaction: &'a mut viewport3d::Interaction,
+    rects: &'a mut HashMap<Tab, Rect>,
+    /// A screenshot is being taken: leave out buttons and hover tips.
+    exporting: bool,
+    export_tab: &'a mut Option<Tab>,
 }
 
 impl Viewer<'_> {
     fn view3d(&mut self, ui: &mut egui::Ui, id: u64) {
         let rect = ui.max_rect();
+        self.rects.insert(Tab::View3d(id), rect);
         let view = match self.views3d.get_mut(&id) {
             Some(v) if id != 0 => v,
             _ => &mut *self.main,
@@ -365,7 +408,7 @@ impl Viewer<'_> {
             self.inspector.pinned = self.inspector.pick(self.doc, self.jobs, o, d);
             *self.pinned_view = id;
         }
-        if let Some(at) = act.hover {
+        if let Some(at) = act.hover.filter(|_| !self.exporting) {
             let (o, d) = ray(at);
             self.inspector.hover = self.inspector.pick(self.doc, self.jobs, o, d);
             if let Some(probe) = &self.inspector.hover {
@@ -379,7 +422,9 @@ impl Viewer<'_> {
             self.inspector.pinned = None;
         }
 
-        overlay_buttons(ui, rect, self.settings, &mut self.doc.view_box, view);
+        if !self.exporting {
+            overlay_buttons(ui, rect, self.settings, &mut self.doc.view_box, view);
+        }
     }
 }
 
@@ -440,11 +485,19 @@ impl TabViewer for Viewer<'_> {
         match *tab {
             Tab::View3d(id) => self.view3d(ui, id),
             Tab::Slice(id) => {
+                self.rects.insert(*tab, ui.max_rect());
                 if let Some(slice) = self.slicer.view(id) {
                     let view = self.views2d.entry(id).or_default();
                     view2d::show(ui, view, &slice);
                 }
             }
+        }
+    }
+
+    fn context_menu(&mut self, ui: &mut egui::Ui, tab: &mut Tab, _path: egui_dock::NodePath) {
+        if ui.button("Export as PNG…").clicked() {
+            *self.export_tab = Some(*tab);
+            ui.close();
         }
     }
 

@@ -7,7 +7,7 @@
 > decisions, structure, or status. The owner (Luke) has final say on all design decisions — agents
 > **propose** (options + pros/cons + ★ recommendation) and record the owner's choice in §12 before implementing.
 
-Last updated: 2026-12-04 · Phase: **M7 done (docking); next PNG export (D-39), then learning tools (D-41)**
+Last updated: 2026-12-04 · Phase: **M7 done; M9 save/open/theme/PNG (screenshot) done; next learning tools (D-41)**
 
 ---
 
@@ -71,10 +71,10 @@ Non-goals (for now, unless owner changes them)
 | Parametric (M5) | ✅ one (u,v) quadtree mesher for explicit **and** parametric surfaces (incl. polar forms `ρ = f(θ,φ)`, `r = f(θ,z)`, `z = f(r,θ)`); adaptive curve mesher (thick lines); points as round dots; editable `0 ≤ t ≤ 1` bounds under tuple rows (any constant expression, e.g. `2pi`); restrictions on tuples `(…){t < 3}`; translucent surfaces drawn back faces first, then front faces. 147 tests |
 | Inspection (M6) | ✅ hover readout (x, y, z) next to the cursor; click pins a marker + card (point, F/∇F or ∂z/∂x, ∂z/∂y or u, v, normal) — picks refined onto the exact surface; points say on/off each surface (F when off); lines `x = a, y = b` are drawn and list/mark their intersections with each surface. BVH ray casting, interval root isolation along lines, Newton in (u, v, t) for parametric surfaces. 157 tests |
 | Slices & docking (M7) | ✅ `slice <plane>` rows: translucent plane + darker slice curves in 3D, offset slider (↺ reset), 2D slice view (pan/zoom/double-click fit, grid, real axis names when axis-aligned) with projection modes *slice only* / *shadow* (projected triangles + silhouette; curves projected) / *contours* (~10 parallel slices, fainter with distance). Marching squares on an interval-pruned 2D lattice; parametric surfaces contoured in (u, v); curve–plane crossings as points. Docking (egui_dock, D-37): views are tabs that can be split, re-arranged or dragged out into floating windows; View menu: *New 3D view* (own camera) and presets *Side by side / Stacked / Grid (2×2) / All in tabs*; the layout and extra cameras are saved in the graph file. 208 tests |
-| Files & theme (M9, partial) | ✅ File menu (Open… Ctrl+O, Save Ctrl+S, Save as… Ctrl+Shift+S) + drag-and-drop: versioned JSON graph files (rows with colours/options/bounds/slice settings, ranges, camera, display toggles); native system dialogs (rfd), web download / browser file picker (verified in Chromium); clear messages for bad/newer files. Theme System/Light/Dark in Graph settings (D-16). ⏳ PNG export waits on D-39. 175 tests |
+| Files & theme (M9, partial) | ✅ File menu (Open… Ctrl+O, Save Ctrl+S, Save as… Ctrl+Shift+S) + drag-and-drop: versioned JSON graph files (rows with colours/options/bounds/slice settings, ranges, camera, display toggles); native system dialogs (rfd), web download / browser file picker (verified in Chromium); clear messages for bad/newer files. Theme System/Light/Dark in Graph settings (D-16). PNG export (D-39, interim): File → *Export view as PNG…* (Ctrl+Shift+E, the 3D view last used) or a tab's right-click menu → a screenshot cropped to the view at screen resolution, buttons/hover tips left out (verified as a download in Chromium). 211 tests |
 | Calculus operators (M8, partial) | ✅ symbolic `d/dx`, `∂`, `∇` (diff.rs: all built-in functions, piecewise/restrictions, Leibniz rule for ∫, Σ/Π; polar bodies differentiated in Cartesian form) + simplifier (like terms/factors, small fractions); rows show the worked-out result (`z = d/dx(x²y)/5` → `z = 2xy/5`); ∇ rows show the vector and say vector fields aren't plotted yet; numeric definite ∫ (composite Gauss–Legendre unrolled into the tape — works on f64/interval/dual, nested, variable limits); math toolbar (√ ∛ \|x\| d/dx ∂/∂y ∇ ∫ Σ Π piecewise) inserting templates at the cursor with the sample selected or wrapping the selection. Engine for the learning tools ready (calculus.rs: tangent plane, directional derivative, critical points with max/min/saddle/inconclusive, Lagrange extrema with bordered Hessian, critical curves detected); ⏳ their UI waits on D-41. 200 tests |
 
-Next action: PNG screenshot export (D-39) → learning tools from the point card and row menu (D-41, finishes M8).
+Next action: learning tools from the point card and row menu (D-41, finishes M8); then M9 polish and M10 (offscreen PNG at a chosen size, release packaging, notices).
 
 ---
 
@@ -182,6 +182,7 @@ nablab/
 │      ├─ lib.rs / app.rs     # NablabApp; `show(ui)` is the testable UI entry point
 │      ├─ state.rs            # document model (rows + cached parse/classify, ranges, display)
 │      ├─ file.rs             # saved-graph JSON format (versioned, decoupled from state types; serde)
+│      ├─ export.rs           # PNG export: screenshot → crop to the view → png encode (D-39)
 │      ├─ mathview/           # typesetter: mod.rs AST→display tree, layout.rs boxes (TeX-like, testable with a
 │      │                      #   fake font), widget.rs egui painting + font registration (reused by future WYSIWYG)
 │      ├─ views/              # viewport3d.rs: input, box/grid/axes/ticks/labels/gizmo; view2d.rs: 2D slice view
@@ -382,7 +383,7 @@ polar angle from +z (Desmos 3D / math-textbook convention).
 | Projection (setting) ✅ M7 | Buttons under the slice row: *slice* / *shadow* / *contours*. **Shadow**: curves projected orthogonally; surfaces show shadow region bounded by silhouette (where ∇F ⟂ plane normal). **Contour stack**: N parallel slices at spacing Δ projected onto the plane (contour map along any direction; levels at a nice step, ~10 across the box, fainter with distance). | `slice.rs`: shadow = mesh triangles projected + silhouette (zero set of n·N̂ on the mesh, where the surface turns edge-on); curves projected segment by segment. |
 | Axis limits | Per-axis `min < x < max`; zoom-to-fit; lock aspect ratio. | |
 | Display options | Per-expression colour, opacity, mesh lines (on by default), lit shading (off by default, D-34), colour-by-height, show/hide; global axes/grid/labels; theme (D-16). | |
-| Save / export | Save/load `.json` ✅ M9 (File menu, Ctrl+S/O, drag-and-drop; format below); PNG export of any view at chosen resolution (⏳ D-39). | `file.rs`, `ui/file_menu.rs`, `render/` |
+| Save / export | Save/load `.json` ✅ M9 (File menu, Ctrl+S/O, drag-and-drop; format below); PNG export of any view ✅ (screenshot at screen resolution, D-39; chosen size at M10). | `file.rs`, `ui/file_menu.rs`, `export.rs` |
 
 ---
 
@@ -461,7 +462,10 @@ wasm 2.4 MB gzipped.
   (SIL OFL-1.1). A subset is a "Modified Version", so it is renamed "Nablab Math" and ships with `OFL.txt`; the
   M10 notices dialog must list it. Regenerate with `tools/subset-math-font.sh` (add code points there when new
   symbols/icons are needed — egui 0.38's default fonts have no emoji/icon glyphs, so UI icons ⌂ ⚙ ⚠ ↺ live in it).
-- M9 added `serde`/`serde_json` (MIT/Apache) and `rfd` (MIT; Linux uses the XDG desktop portal, no GTK).
+- M9 added `serde`/`serde_json` (MIT/Apache), `rfd` (MIT; Linux uses the XDG desktop portal, no GTK) and `png`
+  (MIT/Apache); M7 added `egui_dock` (MIT).
+- Installing `cargo-about` (for the M10 notices dialog) was blocked by this environment's permission rules on
+  2026-12-04; the owner needs to allow it (or install it) before that work.
 - `cargo-deny` (in CI since M0) rejects licences outside the allowlist in `deny.toml`. M10 adds `cargo-about`
   (generates a third-party notices file shown in an in-app "About → Licences" dialog and shipped with releases).
 
@@ -480,7 +484,7 @@ wasm 2.4 MB gzipped.
 | M6 ✅ | Inspection: picking, typed points, line intersections, inspector panel | Sphere pick exact; sphere ∩ `x=0, y=0` → z = ±1; points on/off |
 | M7 ✅ | Slice + projection modes (shadow / contour stack), 2D view, free docking layout | Sphere ∩ `z=0` → circle, shadows, contour stacks, 2D view; docked views, presets, layout saved/restored with the graph |
 | M8 ◐ | Calculus operators (symbolic d/dx, ∂, ∇; numeric ∫, Σ, Π) + toolbar; learning tools: Derivatives + Optimisation (§8) | ✅ operators + toolbar (derivatives agree with dual numbers for every function; templates parse and match typed forms); ⏳ learning tools (D-41) |
-| M9 ◐ | Save/load JSON, PNG export, theme, polish | ✅ save→open round trip, bad files refused with reasons, theme; ⏳ PNG (D-39) |
+| M9 ◐ | Save/load JSON, PNG export, theme, polish | ✅ save→open round trip, bad files refused with reasons, theme, PNG (screenshot); polish ongoing |
 | M10 | Release packaging, performance tuning, docs | Binaries + website published |
 | Later | Sliders & user functions (D-12); inequality regions (D-11); integration & vector-calculus tools; WYSIWYG editor (D-01); share links, STL/OBJ (D-15); Web Workers (D-07); full mobile layout (D-18); optional GPU ray-marched "exact" render mode (Appendix B) | |
 
@@ -599,6 +603,12 @@ Never silently change a decided item; if it must change, ask the owner and recor
 - Saved layout (graph file, only when there's more than the main view): `"layout": {"root": {"split": "right" |
   "below", "fraction": 0.58, "first": {…}, "second": {"tabs": [{"view3d": 0}, {"slice": 2}], "active": 0}},
   "windows": [...], "cameras": [...]}` — slices by row position, extra 3D views by camera index.
+
+**D-45 — PNG export defaults chosen by the agent (implemented; owner to review, change on request)**
+- File → "Export view as PNG…" (Ctrl+Shift+E) exports the 3D view used last; any view's tab has "Export as PNG…" in
+  its right-click menu. Native: save dialog; web: downloads `nablab-3d.png` / `nablab-slice-N.png`.
+- The image is the view as on screen (incl. axis gizmo and a pinned point's card), without the ⌂/⚙ buttons and the
+  hover readout; if no screenshot arrives within 3 s the export is abandoned with a message.
 
 **D-42 — M8 operator defaults chosen by the agent (implemented; owner to review, change on request)**
 - Rows containing `d/dx`, `∂` or `∇` show the worked-out form typeset under the status line (`z = 2xy/5`; a bare

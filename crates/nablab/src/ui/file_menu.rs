@@ -15,6 +15,8 @@ pub const SAVE: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key
 pub const SAVE_AS: KeyboardShortcut =
     KeyboardShortcut::new(Modifiers::COMMAND.plus(Modifiers::SHIFT), Key::S);
 pub const OPEN: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::O);
+pub const EXPORT: KeyboardShortcut =
+    KeyboardShortcut::new(Modifiers::COMMAND.plus(Modifiers::SHIFT), Key::E);
 
 /// What the user asked for this frame.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -22,6 +24,8 @@ pub enum Request {
     Open,
     Save,
     SaveAs,
+    /// Export the active view as a PNG image (D-39).
+    ExportPng,
 }
 
 /// A picked file's name and contents, or why it couldn't be read.
@@ -175,9 +179,41 @@ impl FileIo {
         {
             let _ = ask;
             let name = self.name.clone().unwrap_or_else(|| DEFAULT_NAME.into());
-            self.message = Some(match download(&name, json) {
+            self.message = Some(match download(&name, json.as_bytes(), "application/json") {
                 Ok(()) => (format!("Downloaded {name}"), false),
                 Err(e) => (format!("could not download the file: {e}"), true),
+            });
+        }
+    }
+}
+
+impl FileIo {
+    /// Saves a PNG image: asks where (native) or downloads it (web).
+    pub fn save_png(&mut self, name: &str, png: &[u8]) {
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let mut dialog = rfd::FileDialog::new()
+                .add_filter("PNG image", &["png"])
+                .set_file_name(name);
+            if let Some(dir) = self.path.as_ref().and_then(|p| p.parent()) {
+                dialog = dialog.set_directory(dir);
+            }
+            let Some(mut path) = dialog.save_file() else {
+                return;
+            };
+            if path.extension().is_none() {
+                path.set_extension("png");
+            }
+            self.message = Some(match std::fs::write(&path, png) {
+                Ok(()) => (format!("Exported {}", file_name(&path)), false),
+                Err(e) => (format!("could not save {}: {e}", path.display()), true),
+            });
+        }
+        #[cfg(target_arch = "wasm32")]
+        {
+            self.message = Some(match download(name, png, "image/png") {
+                Ok(()) => (format!("Downloaded {name}"), false),
+                Err(e) => (format!("could not download the image: {e}"), true),
             });
         }
     }
@@ -190,17 +226,18 @@ fn file_name(path: &std::path::Path) -> String {
         .unwrap_or_else(|| DEFAULT_NAME.into())
 }
 
-/// Starts a browser download of `text` as `name`.
+/// Starts a browser download of `bytes` (of type `mime`) as `name`.
 #[cfg(target_arch = "wasm32")]
-fn download(name: &str, text: &str) -> Result<(), String> {
+fn download(name: &str, bytes: &[u8], mime: &str) -> Result<(), String> {
     use eframe::wasm_bindgen::JsCast;
     let err = |e: eframe::wasm_bindgen::JsValue| format!("{e:?}");
     let window = web_sys::window().ok_or("no window")?;
     let document = window.document().ok_or("no document")?;
-    let parts = js_sys::Array::of1(&eframe::wasm_bindgen::JsValue::from_str(text));
+    let parts = js_sys::Array::of1(&js_sys::Uint8Array::from(bytes));
     let options = web_sys::BlobPropertyBag::new();
-    options.set_type("application/json");
-    let blob = web_sys::Blob::new_with_str_sequence_and_options(&parts, &options).map_err(err)?;
+    options.set_type(mime);
+    let blob =
+        web_sys::Blob::new_with_u8_array_sequence_and_options(&parts, &options).map_err(err)?;
     let url = web_sys::Url::create_object_url_with_blob(&blob).map_err(err)?;
     let a: web_sys::HtmlAnchorElement = document
         .create_element("a")
@@ -219,6 +256,8 @@ pub fn menu(ui: &mut Ui) -> Option<Request> {
     let mut request = ui.input_mut(|i| {
         if i.consume_shortcut(&SAVE_AS) {
             Some(Request::SaveAs)
+        } else if i.consume_shortcut(&EXPORT) {
+            Some(Request::ExportPng)
         } else if i.consume_shortcut(&SAVE) {
             Some(Request::Save)
         } else if i.consume_shortcut(&OPEN) {
@@ -241,6 +280,10 @@ pub fn menu(ui: &mut Ui) -> Option<Request> {
         }
         if item(ui, "Save as…", &SAVE_AS) {
             request = Some(Request::SaveAs);
+        }
+        ui.separator();
+        if item(ui, "Export view as PNG…", &EXPORT) {
+            request = Some(Request::ExportPng);
         }
     });
     request

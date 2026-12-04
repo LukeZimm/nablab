@@ -2127,6 +2127,7 @@ dependencies = [
  "nablab-math",
  "nablab-mesh",
  "naga",
+ "png",
  "rfd",
  "serde",
  "serde_json",
