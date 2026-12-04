@@ -7,7 +7,7 @@
 > decisions, structure, or status. The owner (Luke) has final say on all design decisions — agents
 > **propose** (options + pros/cons + ★ recommendation) and record the owner's choice in §12 before implementing.
 
-Last updated: 2026-12-04 · Phase: **M7 mostly done (docking waits on D-37); M9 save/open + theme done (PNG export waits on D-39); next M8**
+Last updated: 2026-12-04 · Phase: **M8 operators done (learning tools wait on D-41); M7 docking waits on D-37; M9 PNG waits on D-39**
 
 ---
 
@@ -72,6 +72,7 @@ Non-goals (for now, unless owner changes them)
 | Inspection (M6) | ✅ hover readout (x, y, z) next to the cursor; click pins a marker + card (point, F/∇F or ∂z/∂x, ∂z/∂y or u, v, normal) — picks refined onto the exact surface; points say on/off each surface (F when off); lines `x = a, y = b` are drawn and list/mark their intersections with each surface. BVH ray casting, interval root isolation along lines, Newton in (u, v, t) for parametric surfaces. 157 tests |
 | Slices (M7, partial) | ✅ `slice <plane>` rows: translucent plane + darker slice curves in 3D, offset slider (↺ reset), 2D slice view (pan/zoom/double-click fit, grid, real axis names when axis-aligned) with projection modes *slice only* / *shadow* (projected triangles + silhouette; curves projected) / *contours* (~10 parallel slices, fainter with distance). Marching squares on an interval-pruned 2D lattice; parametric surfaces contoured in (u, v); curve–plane crossings as points. ⏳ Docking (D-04) waits on the crate choice D-37 — 2D views are floating windows meanwhile. 165 tests |
 | Files & theme (M9, partial) | ✅ File menu (Open… Ctrl+O, Save Ctrl+S, Save as… Ctrl+Shift+S) + drag-and-drop: versioned JSON graph files (rows with colours/options/bounds/slice settings, ranges, camera, display toggles); native system dialogs (rfd), web download / browser file picker (verified in Chromium); clear messages for bad/newer files. Theme System/Light/Dark in Graph settings (D-16). ⏳ PNG export waits on D-39. 175 tests |
+| Calculus operators (M8, partial) | ✅ symbolic `d/dx`, `∂`, `∇` (diff.rs: all built-in functions, piecewise/restrictions, Leibniz rule for ∫, Σ/Π; polar bodies differentiated in Cartesian form) + simplifier (like terms/factors, small fractions); rows show the worked-out result (`z = d/dx(x²y)/5` → `z = 2xy/5`); ∇ rows show the vector and say vector fields aren't plotted yet; numeric definite ∫ (composite Gauss–Legendre unrolled into the tape — works on f64/interval/dual, nested, variable limits); math toolbar (√ ∛ \|x\| d/dx ∂/∂y ∇ ∫ Σ Π piecewise) inserting templates at the cursor with the sample selected or wrapping the selection. ⏳ learning tools wait on D-41. 195 tests |
 
 Next action: owner picks the docking crate (**D-37**, §12) → finish M7 (docking, preset layouts, layout saved with the
 graph). Owner also picks the PNG export approach (**D-39**). Meanwhile: **M8** (calculus operators, learning tools).
@@ -155,7 +156,8 @@ nablab/
 │  │   ├─ tape.rs             # Expr → flat SSA ops (constant folding, CSE, Σ/Π unrolling); eval<T: Num>
 │  │   ├─ num/                # Num trait + f64 impl; interval.rs (outward rounding); dual.rs (gradients)
 │  │   ├─ special.rs          # gamma / factorial / digamma
-│  │   ├─ (M8) simplify.rs, diff.rs   # symbolic derivatives; numeric ∫ evaluation
+│  │   ├─ diff.rs             # symbolic d/dx, ∂, ∇ (expanded before classify/compile; coordinate rules)
+│  │   ├─ simplify.rs         # tidy results: constant folding, like terms/factors, rationals, restrictions
 │  │   └─ tests/              # parse_table (100+), latex, roundtrip (proptest), eval, numbers (interval
 │  │                          #   soundness + dual vs finite differences, proptest), classify
 │  ├─ nablab-mesh/           # depends on nablab-math. No UI deps.
@@ -190,7 +192,8 @@ nablab/
 │      ├─ ranges.rs           # axis ranges (ViewBox), world⇄box mapping, zoom/pan of ranges, nice ticks
 │      ├─ ui/                 # expr_list.rs (rows, keyboard, bounds), settings.rs (graph settings window),
 │      │                      #   inspector.rs (pinned-point card, hover readout), file_menu.rs (open/save:
-│      │                      #   rfd dialogs natively, download/file picker on the web, drag-and-drop)
+│      │                      #   rfd dialogs natively, download/file picker on the web, drag-and-drop),
+│      │                      #   toolbar.rs (math templates, IN-2)
 │      ├─ assets/fonts/       # NablabMath-Regular.ttf (STIX Two Math subset, OFL-1.1) + OFL.txt
 │      ├─ scene.rs            # document → mesh inputs (wanted) and finished meshes → draw objects (style, frame→box)
 │      ├─ inspect.rs          # picking (probes), point membership, line intersections (cached), marker objects
@@ -252,7 +255,9 @@ Lexical rules (natural syntax):
 - `pi`/`π`, `e`, `theta`/`θ`, `phi`/`φ`, `rho`/`ρ` shown as symbols in the rendered preview.
 - Hard-to-type ops (toolbar buttons insert these):
   - derivative `d/dx (expr)` (shown as ∂ when multivariable), `diff(expr, x)`; gradient `grad f` / `∇f` — **symbolic** (D-08)
-  - integral `int_a^b expr dx` / `int(expr, x, a, b)` — **numeric** definite
+  - integral `int_a^b expr dx` / `int(expr, x, a, b)` — **numeric** definite: composite Gauss–Legendre (8 panels × 8
+    nodes; 2 panels inside another integral) unrolled into the tape, ~1e-12 for smooth integrands; slow convergence
+    for end-point singularities (`∫_0^1 1/√t dt`)
   - sum / product `sum_{n=1}^{10} expr`, `prod_{n=1}^{10} expr` — numeric
   - roots `sqrt(x)`, `root(n, x)` (index first, like `\sqrt[n]{x}`); logs `ln x`, `log x` (base 10), `log_2 x`
   - piecewise `{x > 0: x, -x}`; misc `abs floor ceil round sign min max mod exp`
@@ -465,7 +470,7 @@ Commands (created in M0): `cargo test --workspace`, `cargo clippy --workspace --
 | M5 ✅ | Parametric curves & surfaces, points, restrictions `{}` | Helix, torus, ρ-sphere, `r = f(θ)` surfaces, points; bounds editing |
 | M6 ✅ | Inspection: picking, typed points, line intersections, inspector panel | Sphere pick exact; sphere ∩ `x=0, y=0` → z = ±1; points on/off |
 | M7 ◐ | Slice + projection modes (shadow / contour stack), 2D view, free docking layout | ✅ sphere ∩ `z=0` → circle, shadows, contour stacks, 2D view; ⏳ docking (D-37) |
-| M8 | Calculus operators (symbolic d/dx, ∂, ∇; numeric ∫, Σ, Π) + toolbar; learning tools: Derivatives + Optimisation (§8) | |
+| M8 ◐ | Calculus operators (symbolic d/dx, ∂, ∇; numeric ∫, Σ, Π) + toolbar; learning tools: Derivatives + Optimisation (§8) | ✅ operators + toolbar (derivatives agree with dual numbers for every function; templates parse and match typed forms); ⏳ learning tools (D-41) |
 | M9 ◐ | Save/load JSON, PNG export, theme, polish | ✅ save→open round trip, bad files refused with reasons, theme; ⏳ PNG (D-39) |
 | M10 | Release packaging, performance tuning, docs | Binaries + website published |
 | Later | Sliders & user functions (D-12); inequality regions (D-11); integration & vector-calculus tools; WYSIWYG editor (D-01); share links, STL/OBJ (D-15); Web Workers (D-07); full mobile layout (D-18); optional GPU ray-marched "exact" render mode (Appendix B) | |
@@ -592,6 +597,32 @@ Until decided, each slice row opens a floating egui window (interim, see D-38).
 - Theme: "Theme: System / Light / Dark" in Graph settings; default System; the choice is not remembered between
   launches yet (it's a personal setting, not saved in graph files).
 
+**D-41 — How the learning tools (§8) are invoked and shown — owner to choose; blocks the rest of M8**
+- **A. From the picked point and the row menu** ★ — pin a point on a surface (M6) and the card gets toggles: *tangent
+  plane*, *x/y traces with tangent lines + slopes*, *gradient arrow*, *directional derivative* (drag the arrow's
+  direction in the xy-plane), each drawn at the pinned point with the formula and numbers in the card
+  (e.g. `L(x, y) = 5 + 2(x − 1) + 4(y − 2)`). The row menu gets *contours below the surface*, *gradient field*,
+  *critical points* (marked and labelled max/min/saddle with the Hessian), and *constrained extrema…* (pick the
+  constraint row → Lagrange points, level curve tangent to the constraint). Pros: discoverable, no new syntax, works
+  with rows as they are. Cons: tools aren't saved as rows (would go in the file as row options), one pinned point at a
+  time.
+- **B. Typed tool rows** — e.g. `tangent 1 at (1, 2)`, `critical 1`, `extrema 1 subject to 2` (referring to rows by
+  number). Pros: several at once, saved naturally, keyboard-only. Cons: new syntax to learn, row numbers shift when
+  rows move, Desmos users won't expect it.
+- **C. A "Learn" side panel** — pick a surface and a tool; the panel walks through the steps (formula → numbers →
+  picture) with controls. Pros: most explanatory. Cons: most UI work; fits better once docking (D-37) exists.
+
+**D-42 — M8 operator defaults chosen by the agent (implemented; owner to review, change on request)**
+- Rows containing `d/dx`, `∂` or `∇` show the worked-out form typeset under the status line (`z = 2xy/5`; a bare
+  expression gets `= …`). The result is simplified but not expanded or factored.
+- `∇f` has components (∂/∂x, ∂/∂y), plus ∂/∂z when f uses z (or ρ, φ). Polar inputs are differentiated in Cartesian
+  form for x/y (and z with ρ/φ); `d/dθ` needs a body in θ's own coordinates (else an error explains).
+- Derivatives of floor/ceil/round/sign are 0; of `x!` "can't differentiate yet"; `min`/`max` give piecewise results.
+- Toolbar under "Expressions": √ ∛ |x| d/dx ∂/∂y ∇ ∫ Σ Π {:}. Templates: `sqrt(x)`, `root(3, x)`, `abs(x)`,
+  `d/dx (x^2)`, `d/dy (x y^2)`, `∇(x^2 + y^2)`, `int_0^1 t^2 dt`, `sum_{n=1}^{10} 1/n^2`, `prod_{n=1}^{5} n`,
+  `{x > 0: x, -x}`; the sample is selected (typing replaces it) or a selection becomes the body. With no row being
+  edited, the template goes into the empty last row (or a new one).
+
 **D-27 — Remaining M1 syntax defaults (implemented; not yet reviewed by owner, change on request)**
 - `root(n, x)` argument order (index first) · no scientific notation, `e` always Euler's number · Σ/Π limit 10 000 terms.
 
@@ -599,6 +630,7 @@ Until decided, each slice row opens a floating egui window (interim, see D-38).
 
 ## 13. Open questions
 - **Docking crate (D-37, §12):** egui_tiles ★ or egui_dock? Needed to finish M7.
+- **Learning tools (D-41, §12):** from the picked point + row menu ★, typed tool rows, or a Learn panel?
 - **PNG export (D-39, §12):** offscreen render at a chosen size ★, screenshot of the view, or screenshot now + offscreen later?
 - **Pinch vs Ctrl+scroll on the web (D-28):** browsers report a trackpad pinch as Ctrl+wheel, so on the website a pinch
   currently moves the camera instead of zooming the ranges (native apps get a real pinch event and behave per D-28).

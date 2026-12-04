@@ -11,21 +11,25 @@
 
 pub mod ast;
 pub mod classify;
+pub mod diff;
 pub mod error;
 pub mod lexer;
 pub mod names;
 pub mod num;
 pub mod parser;
 pub mod print;
+pub mod simplify;
 pub mod special;
 pub mod tape;
 
 pub use ast::{BigOpKind, BinOp, Chain, Expr, Rel, Statement};
 pub use classify::{Axis, Diagnostic, Plot, classify, to_cartesian};
+pub use diff::{DiffError, derivative, expand_derivatives, expand_statement, gradient};
 pub use error::{ParseError, ParseErrorKind, Span};
 pub use num::{Dual, Interval, Num};
 pub use parser::{parse_expr, parse_statement};
 pub use print::{statement_to_latex, statement_to_text, to_latex, to_text};
+pub use simplify::simplify;
 pub use tape::{CompileError, Tape};
 
 /// Crate version, used by the app's About dialog.

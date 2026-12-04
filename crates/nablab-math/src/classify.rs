@@ -9,6 +9,7 @@ use std::f64::consts::{PI, TAU};
 use std::fmt;
 
 use crate::ast::{BinOp, Chain, Expr, Rel, Statement};
+use crate::diff::{DiffError, expand_derivatives, expand_statement, statement_has_derivatives};
 use crate::names::Func;
 use crate::num::Dual;
 use crate::tape::{CompileError, Tape};
@@ -109,6 +110,10 @@ pub enum Diagnostic {
     NotALine,
     TooManyEquations,
     Compile(CompileError),
+    /// A derivative that can't be taken (D-08).
+    Derivative(DiffError),
+    /// `∇f`: a vector field (plotting them comes with the vector-calculus tools).
+    VectorField,
 }
 
 impl fmt::Display for Diagnostic {
@@ -145,6 +150,11 @@ impl fmt::Display for Diagnostic {
             ),
             TooManyEquations => write!(f, "Use at most two comma-separated equations (a line)"),
             Compile(e) => write!(f, "{e}"),
+            Derivative(e) => write!(f, "{e}"),
+            VectorField => write!(
+                f,
+                "∇ gives a vector field; plotting vector fields is coming later"
+            ),
         }
     }
 }
@@ -198,6 +208,23 @@ pub fn to_cartesian(e: &Expr) -> Expr {
 
 /// Classifies one expression-list row.
 pub fn classify(stmt: &Statement) -> Result<Plot, Diagnostic> {
+    if let Statement::Relations(chains) = stmt
+        && let [c] = chains.as_slice()
+        && !c.is_relation()
+        && matches!(c.first, Expr::Grad(_))
+    {
+        // Still check that the gradient can be taken, so errors in it are reported first.
+        expand_derivatives(&c.first).map_err(Diagnostic::Derivative)?;
+        return Err(Diagnostic::VectorField);
+    }
+    if statement_has_derivatives(stmt) {
+        let expanded = expand_statement(stmt).map_err(Diagnostic::Derivative)?;
+        return classify_expanded(&expanded);
+    }
+    classify_expanded(stmt)
+}
+
+fn classify_expanded(stmt: &Statement) -> Result<Plot, Diagnostic> {
     match stmt {
         Statement::Slice(chain) => {
             let (lhs, rhs) = single_equation(chain)?;

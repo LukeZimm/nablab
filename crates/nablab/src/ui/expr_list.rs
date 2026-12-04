@@ -20,6 +20,12 @@ pub struct ListState {
     pub editing: Option<u64>,
     /// Row whose text field should grab keyboard focus this frame.
     pub focus: Option<u64>,
+    /// A row whose field just lost focus to a click elsewhere, with the frame number: a toolbar click (which takes
+    /// focus first) still inserts into it.
+    pub last_edited: Option<(u64, u64)>,
+    /// A selection to put into a row's text field once it has focus (egui collapses selections in fields that are
+    /// still gaining focus), with the number of focused frames left to apply it.
+    pub pending_selection: Option<(u64, egui::text::CCursorRange, u8)>,
 }
 
 impl ListState {
@@ -60,6 +66,7 @@ pub fn show(
             }
         });
     });
+    crate::ui::toolbar::show(ui, doc, st);
     ui.separator();
 
     let mut action = None;
@@ -179,6 +186,15 @@ fn row_ui(
             }
             ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
                 if editing {
+                    if let Some((pid, range, _)) = st.pending_selection
+                        && pid == id
+                    {
+                        let mut state =
+                            egui::text_edit::TextEditState::load(ui.ctx(), text_edit_id(id))
+                                .unwrap_or_default();
+                        state.cursor.set_char_range(Some(range));
+                        state.store(ui.ctx(), text_edit_id(id));
+                    }
                     let resp = ui.add(
                         egui::TextEdit::singleline(&mut row.text)
                             .id(text_edit_id(id))
@@ -189,6 +205,12 @@ fn row_ui(
                     if st.focus == Some(id) {
                         resp.request_focus();
                         st.focus = None;
+                    }
+                    if let Some((pid, range, left)) = st.pending_selection
+                        && pid == id
+                        && resp.has_focus()
+                    {
+                        st.pending_selection = (left > 1).then_some((pid, range, left - 1));
                     }
                     if resp.has_focus() {
                         let (up, down, backspace, escape) = ui.input(|inp| {
@@ -215,6 +237,9 @@ fn row_ui(
                             action = Some(Action::InsertAfter(i));
                         } else if st.editing == Some(id) && action.is_none() {
                             st.editing = None;
+                            if !ui.input(|inp| inp.key_pressed(Key::Escape)) {
+                                st.last_edited = Some((id, ui.ctx().cumulative_frame_nr()));
+                            }
                         }
                     }
                 } else {
@@ -268,6 +293,10 @@ fn row_ui(
         Analysis::Parsed { display, .. } if editing => Some(display.clone()),
         _ => None,
     };
+    let expanded = match row.analysis() {
+        Analysis::Parsed { expanded, .. } => expanded.clone(),
+        _ => None,
+    };
     ui.horizontal(|ui| {
         ui.add_space(44.0);
         ui.vertical(|ui| {
@@ -303,6 +332,13 @@ fn row_ui(
             }
             if let Some(display) = &display {
                 ui.add(MathLabel::new(display).size(14.0));
+            }
+            if let Some(result) = &expanded {
+                // The derivative worked out (D-08).
+                let text = result.to_string();
+                ui.add(MathLabel::new(result).size(15.0)).widget_info(|| {
+                    egui::WidgetInfo::labeled(egui::Role::Label, true, format!("result {text}"))
+                });
             }
         });
     });

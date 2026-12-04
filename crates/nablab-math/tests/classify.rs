@@ -112,7 +112,8 @@ fn diagnostics_table() {
         ("x = 1, y = 2, z = 3", |d| {
             matches!(d, Diagnostic::TooManyEquations)
         }),
-        ("int_0^1 x dx", |d| matches!(d, Diagnostic::Compile(_))),
+        ("z = d/dx (x!)", |d| matches!(d, Diagnostic::Derivative(_))),
+        ("∇(x y)", |d| matches!(d, Diagnostic::VectorField)),
     ];
     for (src, check) in cases {
         match plot(src) {
@@ -122,6 +123,15 @@ fn diagnostics_table() {
                 assert!(!d.to_string().is_empty());
             }
         }
+    }
+}
+
+#[test]
+fn integrals_are_values() {
+    // REQ: IN-2, D-08 (numeric integrals)
+    match plot("int_0^1 x dx") {
+        Ok(Plot::Value(v)) => assert!((v - 0.5).abs() < 1e-12),
+        other => panic!("{other:?}"),
     }
 }
 

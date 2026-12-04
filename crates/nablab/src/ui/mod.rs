@@ -4,3 +4,4 @@ pub mod expr_list;
 pub mod file_menu;
 pub mod inspector;
 pub mod settings;
+pub mod toolbar;

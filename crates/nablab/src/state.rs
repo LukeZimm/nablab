@@ -1,9 +1,12 @@
-//! Document model: expression rows, axis ranges and display settings. (Serialisation arrives with M9.)
+//! Document model: expression rows, axis ranges and display settings (saved form: `file.rs`).
 
 use eframe::egui::Color32;
-use nablab_math::{Diagnostic, ParseError, Plot, Statement, classify, parse_statement};
+use nablab_math::diff::statement_has_derivatives;
+use nablab_math::{
+    Diagnostic, ParseError, Plot, Statement, classify, expand_statement, parse_statement,
+};
 
-use crate::mathview::{Node, statement_node};
+use crate::mathview::{Node, TextKind, statement_node};
 use crate::ranges::ViewBox;
 
 /// Default colours assigned to new rows in turn.
@@ -24,6 +27,8 @@ pub enum Analysis {
     Parsed {
         statement: Box<Statement>,
         display: Node,
+        /// Rows with `d/dx`, `∂` or `∇`: the statement with the derivatives worked out (D-08), typeset.
+        expanded: Option<Node>,
         plot: Box<Result<Plot, Diagnostic>>,
     },
 }
@@ -38,9 +43,11 @@ impl Analysis {
             Ok(s) => {
                 let display = statement_node(&s);
                 let plot = classify(&s);
+                let expanded = derivative_result(&s);
                 Analysis::Parsed {
                     statement: Box::new(s),
                     display,
+                    expanded,
                     plot: Box::new(plot),
                 }
             }
@@ -61,6 +68,22 @@ impl Analysis {
             Analysis::Parsed { plot, .. } => plot.as_ref().as_ref().ok(),
             _ => None,
         }
+    }
+}
+
+/// The worked-out form of a row containing derivatives: `z = d/dx(x²y)` → `z = 2xy`; a bare expression gets a
+/// leading `=` (`d/dx sin x` → `= cos x`).
+fn derivative_result(s: &Statement) -> Option<Node> {
+    if !statement_has_derivatives(s) {
+        return None;
+    }
+    let expanded = expand_statement(s).ok()?;
+    let node = statement_node(&expanded);
+    match &expanded {
+        Statement::Relations(cs) if cs.len() == 1 && !cs[0].is_relation() => {
+            Some(Node::Row(vec![Node::Text("=".into(), TextKind::Rel), node]))
+        }
+        _ => Some(node),
     }
 }
 

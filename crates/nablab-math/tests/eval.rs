@@ -95,11 +95,10 @@ fn constant_folding_and_cse() {
 fn compile_errors() {
     let c = |s: &str| Tape::compile(&parse_expr(s).unwrap(), &["x", "y", "z"]);
     assert_eq!(c("a + x"), Err(CompileError::UnknownVariable("a".into())));
-    assert!(matches!(c("d/dx x^2"), Err(CompileError::Unsupported(_))));
-    assert!(matches!(
-        c("int_0^1 x dx"),
-        Err(CompileError::Unsupported(_))
-    ));
+    // REQ: D-08 — derivatives compile (symbolically expanded); impossible ones explain why.
+    assert!(c("d/dx x^2").is_ok());
+    assert!(matches!(c("d/dx (x!)"), Err(CompileError::Derivative(_))));
+    assert!(c("int_0^1 x dx").is_ok());
     assert_eq!(c("sum_{n=1}^{x} n"), Err(CompileError::NonConstantBounds));
     assert_eq!(c("sum_{n=1}^{100000} n"), Err(CompileError::TooManyTerms));
     assert!(matches!(c("(1, 2) + x"), Err(CompileError::Unsupported(_))));
@@ -109,4 +108,44 @@ fn compile_errors() {
 fn summation_index_shadows_inputs() {
     // `x` inside the sum is the index, not the input.
     assert_eq!(eval("sum_{x=1}^{3} x", 100.0, 0.0, 0.0), 6.0);
+}
+
+#[test]
+fn definite_integrals_are_numeric() {
+    // REQ: IN-2, D-08
+    let v = |s: &str, x: f64| {
+        Tape::compile(&parse_expr(s).unwrap(), &["x"])
+            .unwrap()
+            .eval::<f64>(&[x])
+    };
+    assert!((v("int_0^pi sin(t) dt", 0.0) - 2.0).abs() < 1e-12);
+    assert!((v("int_0^x t^2 dt", 3.0) - 9.0).abs() < 1e-12);
+    assert!(
+        (v("int_x^0 t^2 dt", 3.0) + 9.0).abs() < 1e-12,
+        "reversed limits"
+    );
+    assert!((v("int_0^1 e^(-t^2) dt", 0.0) - 0.746_824_132_812_427).abs() < 1e-12);
+    assert!(
+        (v("int_0^1 int_0^1 x y dx dy", 0.0) - 0.25).abs() < 1e-12,
+        "nested"
+    );
+    // The integration variable shadows an input of the same name.
+    assert!((v("int_0^2 x dx", 100.0) - 2.0).abs() < 1e-12);
+    // Inside a sum.
+    assert!((v("sum_{n=1}^{3} int_0^1 t^n dt", 0.0) - (0.5 + 1.0 / 3.0 + 0.25)).abs() < 1e-12);
+    // LaTeX form.
+    let e = nablab_math::parse_expr("\\int_0^1 x^2 dx").unwrap();
+    assert!((Tape::compile(&e, &[]).unwrap().eval::<f64>(&[]) - 1.0 / 3.0).abs() < 1e-12);
+    // Dual numbers differentiate through the limits and the integrand (Leibniz rule).
+    let tape = Tape::compile(&parse_expr("int_0^x sin(x t) dt").unwrap(), &["x"]).unwrap();
+    let d: nablab_math::Dual<1> = tape.eval(&[nablab_math::Dual::var(1.3, 0)]);
+    // d/dx ∫_0^x sin(x t) dt = sin(x²) + ∫_0^x t cos(x t) dt
+    let check = v("sin(x^2) + int_0^x t cos(x t) dt", 1.3);
+    assert!((d.d[0] - check).abs() < 1e-10, "{} vs {check}", d.d[0]);
+    // Intervals enclose the values.
+    let i: nablab_math::Interval = tape.eval(&[nablab_math::Interval::new(1.0, 1.5)]);
+    for x in [1.0, 1.2, 1.5] {
+        let y = v("int_0^x sin(x t) dt", x);
+        assert!(i.lo <= y && y <= i.hi, "{y} in {i:?}");
+    }
 }

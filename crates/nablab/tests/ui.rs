@@ -623,3 +623,52 @@ fn dropping_a_graph_file_opens_it() {
     assert_eq!(h.state().doc.rows[0].text, "z = 1");
     h.get_by_label("Opened dropped.json");
 }
+
+#[test]
+fn derivative_rows_show_their_result_and_plot_it() {
+    // REQ: IN-2, D-08
+    let mut h = harness();
+    type_expr(&mut h, "z = d/dx (x^2 y)");
+    h.key_press(Key::Escape);
+    h.run();
+    h.get_by_label_contains("surface, z as a function");
+    h.get_by_label_contains("result");
+    h.state_mut().jobs.wait_all(&|| {});
+    h.run();
+    let id = h.state().doc.rows[0].id;
+    assert!(h.state().jobs.ready(id).is_some(), "meshed");
+    // ∇ rows: the vector is shown, with a note that vector fields aren't plotted yet.
+    let mut h = harness();
+    type_expr(&mut h, "∇(x^2 + y^2)");
+    h.key_press(Key::Escape);
+    h.run();
+    h.get_by_label_contains("vector field");
+    h.get_by_label_contains("result");
+}
+
+#[test]
+fn toolbar_inserts_templates_at_the_cursor_with_the_sample_selected() {
+    // REQ: IN-2
+    let mut h = harness();
+    type_expr(&mut h, "z = ");
+    h.get_by_label("√").click();
+    h.run();
+    assert_eq!(h.state().doc.rows[0].text, "z = sqrt(x)");
+    let id = h.state().doc.rows[0].id;
+    assert_eq!(h.state().list.editing, Some(id), "still editing");
+    // The sample "x" is selected: typing replaces it.
+    h.event(Event::Text("x^2 + y^2".into()));
+    h.run();
+    assert_eq!(h.state().doc.rows[0].text, "z = sqrt(x^2 + y^2)");
+    h.key_press(Key::Escape);
+    h.run();
+    h.get_by_label_contains("surface, z as a function");
+    // With no row being edited, a button fills the empty row (or a new one).
+    h.get_by_label("∫").click();
+    h.run();
+    assert_eq!(h.state().doc.rows.len(), 2);
+    assert_eq!(h.state().doc.rows[1].text, "int_0^1 t^2 dt");
+    h.key_press(Key::Escape);
+    h.run();
+    h.get_by_label_contains("= 0.3333333333");
+}

@@ -44,6 +44,10 @@ pub enum CompileError {
     /// Σ/Π bounds must be constants.
     NonConstantBounds,
     TooManyTerms,
+    /// A derivative that can't be taken.
+    Derivative(String),
+    /// Nested integrals/sums would make the compiled expression too large.
+    TooComplex,
 }
 
 impl fmt::Display for CompileError {
@@ -52,6 +56,10 @@ impl fmt::Display for CompileError {
             CompileError::UnknownVariable(v) => write!(f, "Unknown variable '{v}'"),
             CompileError::Unsupported(what) => write!(f, "{what} is not supported yet"),
             CompileError::NonConstantBounds => write!(f, "Sum/product limits must be constants"),
+            CompileError::Derivative(e) => f.write_str(e),
+            CompileError::TooComplex => {
+                write!(f, "Too complex to evaluate (nested integrals/sums)")
+            }
             CompileError::TooManyTerms => {
                 write!(f, "Sum/product has more than {MAX_TERMS} terms")
             }
@@ -77,6 +85,7 @@ impl Tape {
             memo: HashMap::new(),
             vars,
             scope: Vec::new(),
+            integral_depth: 0,
         };
         let out = c.expr(expr)?;
         Ok(Tape {
@@ -179,8 +188,10 @@ struct Compiler<'a> {
     ops: Vec<Op>,
     memo: HashMap<Key, Reg>,
     vars: &'a [&'a str],
-    /// Bound variables (Σ/Π index) → register, innermost last.
+    /// Bound variables (Σ/Π index, ∫ variable) → register, innermost last.
     scope: Vec<(String, Reg)>,
+    /// How many integrals enclose the expression being compiled.
+    integral_depth: u32,
 }
 
 impl Compiler<'_> {
@@ -272,15 +283,11 @@ impl Compiler<'_> {
                 body,
             } => self.big_op(*kind, var, lo, hi, body)?,
             Expr::Deriv { .. } | Expr::Grad(_) => {
-                return Err(CompileError::Unsupported(
-                    "Evaluating derivatives (coming in M8)",
-                ));
+                let expanded = crate::diff::expand_derivatives(e)
+                    .map_err(|err| CompileError::Derivative(err.to_string()))?;
+                self.expr(&expanded)?
             }
-            Expr::Integral { .. } => {
-                return Err(CompileError::Unsupported(
-                    "Evaluating integrals (coming in M8)",
-                ));
-            }
+            Expr::Integral { var, lo, hi, body } => self.integral(var, lo, hi, body)?,
             Expr::Tuple(_) => return Err(CompileError::Unsupported("Vector arithmetic")),
         })
     }
@@ -437,6 +444,65 @@ impl Compiler<'_> {
             Some(a) => a,
             None => prev, // not a relation: treat value as truth (non-zero = true)
         })
+    }
+
+    /// Definite integral by composite 8-point Gauss–Legendre quadrature, unrolled into the tape (so it runs on every
+    /// number type: dual numbers differentiate through it, including through the limits). Accurate to ~1e-12 for
+    /// smooth integrands on moderate ranges; integrable singularities at the ends converge slowly. Interval results
+    /// enclose the quadrature sum, not its (tiny) error.
+    fn integral(
+        &mut self,
+        var: &str,
+        lo: &Expr,
+        hi: &Expr,
+        body: &Expr,
+    ) -> Result<Reg, CompileError> {
+        const GL8: [(f64, f64); 8] = [
+            (-0.960_289_856_497_536_3, 0.101_228_536_290_376_3),
+            (-0.796_666_477_413_626_7, 0.222_381_034_453_374_5),
+            (-0.525_532_409_916_329, 0.313_706_645_877_887_3),
+            (-0.183_434_642_495_649_8, 0.362_683_783_378_362),
+            (0.183_434_642_495_649_8, 0.362_683_783_378_362),
+            (0.525_532_409_916_329, 0.313_706_645_877_887_3),
+            (0.796_666_477_413_626_7, 0.222_381_034_453_374_5),
+            (0.960_289_856_497_536_3, 0.101_228_536_290_376_3),
+        ];
+        const MAX_OPS: usize = 400_000;
+        let rlo = self.expr(lo)?;
+        let rhi = self.expr(hi)?;
+        let panels: u32 = if self.integral_depth == 0 { 8 } else { 2 };
+        let width = self.push(Op::Sub(rhi, rlo));
+        let mut acc = self.c(0.0);
+        self.integral_depth += 1;
+        let mut result = Ok(());
+        'outer: for p in 0..panels {
+            for (x, w) in GL8 {
+                let s = (f64::from(p) + 0.5 * (x + 1.0)) / f64::from(panels);
+                let rs = self.c(s);
+                let off = self.push(Op::Mul(width, rs));
+                let t = self.push(Op::Add(rlo, off));
+                self.scope.push((var.to_string(), t));
+                let term = self.expr(body);
+                self.scope.pop();
+                let term = match term {
+                    Ok(t) => t,
+                    Err(e) => {
+                        result = Err(e);
+                        break 'outer;
+                    }
+                };
+                let rw = self.c(0.5 * w / f64::from(panels));
+                let wt = self.push(Op::Mul(term, rw));
+                acc = self.push(Op::Add(acc, wt));
+                if self.ops.len() > MAX_OPS {
+                    result = Err(CompileError::TooComplex);
+                    break 'outer;
+                }
+            }
+        }
+        self.integral_depth -= 1;
+        result?;
+        Ok(self.push(Op::Mul(acc, width)))
     }
 
     fn big_op(
