@@ -53,7 +53,7 @@ Type expressions the way you would write them on paper, using `^` for powers.
 | `1/2x` | 1/(2x) |
 | `(x + 1)/2` | half of x + 1 |
 | `sqrt(x)`, `root(3, x)` | square root, cube root |
-| `abs(x)` or `|x|` | absolute value |
+| `abs(x)` or `\|x\|` | absolute value |
 | `sin x`, `sin(2x)`, `sin^2 x` | sine of x, sine of 2x, (sin x)² |
 | `pi`, `e` | π and Euler's number e |
 | `theta`, `phi`, `rho` | the Greek letters θ, φ, ρ |
@@ -335,8 +335,8 @@ On a Mac, use Cmd instead of Ctrl. The mouse controls for the 3D view are in
 
 ## When something goes wrong
 
-- **Red text under a row** explains what Nablab didn't understand, for example a missing bracket. The part
-  of the expression it's about is named in the message.
+- **Red text under a row** explains what Nablab didn't understand, for example a missing bracket or an unknown
+  function name.
 - **"no solutions in view"** or **"outside the visible range"**: the surface exists, just not inside the box.
   Zoom out or change the ranges in **⚙**.
 - **"no real values in view"**: for example `sqrt(-1 - x^2)` has no real values anywhere.

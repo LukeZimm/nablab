@@ -487,9 +487,8 @@ fn inline(
     for s in spans {
         let mut t = RichText::new(&s.text);
         if s.code {
-            t = t
-                .monospace()
-                .background_color(ui.visuals().widgets.inactive.weak_bg_fill);
+            // No background: its padding would cover the neighbouring characters.
+            t = t.monospace().color(ui.visuals().strong_text_color());
         }
         if s.bold {
             t = t.strong();

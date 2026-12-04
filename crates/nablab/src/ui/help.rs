@@ -258,6 +258,22 @@ mod tests {
     }
 
     #[test]
+    fn guide_tables_keep_their_cells() {
+        // A `|` inside a table cell must be escaped (`\|`), or the row splits.
+        let blocks = markdown::parse(GUIDE);
+        let row = blocks
+            .iter()
+            .filter_map(|b| match b {
+                Block::Table { rows, .. } => Some(rows),
+                _ => None,
+            })
+            .flatten()
+            .find(|r| r.iter().any(|c| markdown::plain(c) == "absolute value"))
+            .expect("typing table");
+        assert_eq!(markdown::plain(&row[0]), "abs(x) or |x|");
+    }
+
+    #[test]
     fn links_inside_the_guide_point_at_its_headings() {
         let blocks = markdown::parse(GUIDE);
         let anchors: Vec<&str> = markdown::headings(&blocks)

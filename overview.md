@@ -468,7 +468,8 @@ Measured 2026-12-04 (owner's machine, native release, `cargo run --release -p na
 ranges): typical explicit/implicit/polar/parametric surfaces 2–25 ms; `z = tan(xy/10)` 84 ms (cell budget reached);
 `z = ∫_0^x sin(ty/5) dt` 156 ms (64-node quadrature per evaluation); stress case `sin(x) y = cos(zy)` 577 ms (over
 budget; 400k-cell cap reached, shown simplified) — candidates if needed: parallel octree, lower cap on the web.
-wasm 2.4 MB gzipped.
+wasm 2.4 MB gzipped; 3.2 MB after M10 (the 18 example thumbnails are ~0.5 MB of already-compressed PNG, plus the
+guide and pulldown-cmark), within the 6 MB budget.
 
 ### 10.4 Licences of dependencies
 - egui/eframe/wgpu and most of the Rust ecosystem are MIT/Apache-2.0: compatible with any project licence, but every
