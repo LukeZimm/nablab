@@ -23,7 +23,59 @@ pub fn parse_statement(src: &str) -> Result<Statement, ParseError> {
         Statement::Relations(chains)
     };
     p.expect_end()?;
+    let mut stmt = stmt;
+    hoist_trailing_restriction(&mut stmt);
     Ok(stmt)
+}
+
+/// D-43: a restriction `{cond}` at the very end of a statement applies to the whole last expression, not just the
+/// factor it is glued to by precedence: `z = x y / 10 {x > 0}` means `z = (x y / 10)·{x > 0}`, not
+/// `x y / (10·{x > 0})`. (Same values either way; this keeps the display and the meaning obvious.)
+fn hoist_trailing_restriction(stmt: &mut Statement) {
+    let chain = match stmt {
+        Statement::Slice(c) => c,
+        Statement::Relations(cs) => match cs.last_mut() {
+            Some(c) => c,
+            None => return,
+        },
+    };
+    let last = match chain.rest.last_mut() {
+        Some((_, e)) => e,
+        None => &mut chain.first,
+    };
+    // Already at the top: `a·{c}`.
+    if let Expr::Bin(BinOp::Mul, _, r) = last
+        && is_restriction(r)
+    {
+        return;
+    }
+    if let Some(r) = take_trailing_restriction(last) {
+        let body = std::mem::replace(last, Expr::Num(0.0));
+        *last = Expr::mul(body, r);
+    }
+}
+
+fn is_restriction(e: &Expr) -> bool {
+    matches!(e, Expr::Piecewise { cases, otherwise: None } if cases.len() == 1 && cases[0].1 == Expr::Num(1.0))
+}
+
+/// Removes the restriction factor at the end of `e`'s right spine (through `+ − · /`, unary minus and a function
+/// applied without parentheses), returning it.
+fn take_trailing_restriction(e: &mut Expr) -> Option<Expr> {
+    match e {
+        Expr::Bin(BinOp::Mul, a, b) if is_restriction(b) => {
+            let r = std::mem::replace(&mut **b, Expr::Num(1.0));
+            let a = std::mem::replace(&mut **a, Expr::Num(0.0));
+            *e = a;
+            Some(r)
+        }
+        Expr::Bin(BinOp::Add | BinOp::Sub | BinOp::Mul | BinOp::Div, _, b) => {
+            take_trailing_restriction(b)
+        }
+        Expr::Neg(a) => take_trailing_restriction(a),
+        Expr::Call(_, args) if args.len() == 1 => take_trailing_restriction(&mut args[0]),
+        _ => None,
+    }
 }
 
 /// Parses a single expression (no relations).

@@ -7,7 +7,7 @@
 > decisions, structure, or status. The owner (Luke) has final say on all design decisions — agents
 > **propose** (options + pros/cons + ★ recommendation) and record the owner's choice in §12 before implementing.
 
-Last updated: 2026-12-04 · Phase: **M8 operators done (learning tools wait on D-41); M7 docking waits on D-37; M9 PNG waits on D-39**
+Last updated: 2026-12-04 · Phase: **M8 operators done; implementing owner decisions D-37/39/41/43 (docking, PNG, learning tools)**
 
 ---
 
@@ -74,8 +74,9 @@ Non-goals (for now, unless owner changes them)
 | Files & theme (M9, partial) | ✅ File menu (Open… Ctrl+O, Save Ctrl+S, Save as… Ctrl+Shift+S) + drag-and-drop: versioned JSON graph files (rows with colours/options/bounds/slice settings, ranges, camera, display toggles); native system dialogs (rfd), web download / browser file picker (verified in Chromium); clear messages for bad/newer files. Theme System/Light/Dark in Graph settings (D-16). ⏳ PNG export waits on D-39. 175 tests |
 | Calculus operators (M8, partial) | ✅ symbolic `d/dx`, `∂`, `∇` (diff.rs: all built-in functions, piecewise/restrictions, Leibniz rule for ∫, Σ/Π; polar bodies differentiated in Cartesian form) + simplifier (like terms/factors, small fractions); rows show the worked-out result (`z = d/dx(x²y)/5` → `z = 2xy/5`); ∇ rows show the vector and say vector fields aren't plotted yet; numeric definite ∫ (composite Gauss–Legendre unrolled into the tape — works on f64/interval/dual, nested, variable limits); math toolbar (√ ∛ \|x\| d/dx ∂/∂y ∇ ∫ Σ Π piecewise) inserting templates at the cursor with the sample selected or wrapping the selection. Engine for the learning tools ready (calculus.rs: tangent plane, directional derivative, critical points with max/min/saddle/inconclusive, Lagrange extrema with bordered Hessian, critical curves detected); ⏳ their UI waits on D-41. 200 tests |
 
-Next action: owner picks the docking crate (**D-37**, §12) → finish M7 (docking, preset layouts, layout saved with the
-graph). Owner also picks the PNG export approach (**D-39**). Meanwhile: **M8** (calculus operators, learning tools).
+Next action (decisions made 2026-12-04): trailing restrictions (D-43) → PNG screenshot export (D-39) → docking with
+egui_dock + presets + layout in the file (D-37, finishes M7) → learning tools from the point card and row menu (D-41,
+finishes M8).
 
 ---
 
@@ -270,6 +271,8 @@ Lexical rules (natural syntax):
 - Functions without parentheses take the following implicit product: `sin 2x` = sin(2x), `sin xy` = sin(xy),
   `sin x cos y` = sin(x)·cos(y), `sin x/2` = sin(x)/2, `sin(x)y` = sin(x)·y.
 - `{cond}` alone is a restriction (value 1 where true, undefined elsewhere), so `z = xy {x > 0}` clips the surface.
+  A restriction at the very end of a statement applies to the whole last expression (D-43): `z = x y / 10 {x > 0}`
+  = `z = (x y / 10)·{x > 0}`, displayed after it.
 - `e` is always Euler's number; no scientific notation (`2e3` = 2·e·3). Greek `mu`, `nu`, `xi` only via Unicode/LaTeX
   (typed letters `xi` = x·i).
 - Σ/Π need constant limits (rounded to integers), at most 10 000 terms.
@@ -524,6 +527,10 @@ Never silently change a decided item; if it must change, ask the owner and recor
 | D-33 | Math font | **Bundle a subset of a free OFL math font** (STIX Two Math or Noto Sans Math) for ∫ ∑ ∂ ∇ √ θ φ …; ~100–300 KB budget. | |
 | D-34 | Surface style default | **Mesh lines over a flat, unlit, slightly translucent fill in the expression's colour; lit shading is a toggle** (global + per expression). | Owner chose this over the shaded default. |
 | D-22 | Project folder | Stay in `~/Sync/…` for now (owner accepted). | Revisit if sync of `target/` becomes a problem. |
+| D-37 | Docking crate (2026-12-04) | **egui_dock** (MIT): IDE-style tabs/splits, tabs can be dragged out into floating windows. | Considered egui_tiles (grid containers, Rerun); owner chose egui_dock. |
+| D-39 | PNG export (2026-12-04) | **Screenshot of the view now, offscreen render at a chosen size later** (M10). | Offscreen = re-render the view at 1×/2×/4× or W×H incl. labels. |
+| D-41 | Learning tools UI (2026-12-04) | **From the picked point and the row menu**: the pinned-point card toggles tangent plane, x/y traces with tangent lines + slopes, gradient arrow, directional derivative (draggable direction), with formulas and numbers; the row menu offers contours below the surface, gradient field, critical points (max/min/saddle via Hessian) and constrained extrema (pick the constraint row). | Alternatives were typed tool rows or a Learn panel. |
+| D-43 | Trailing restrictions (2026-12-04) | **A `{…}` at the very end of a statement restricts the whole statement** and is displayed after it (Desmos-style): `z = x y / 10 {x > 0}`. | |
 
 ### Pending
 **D-35 — M2 defaults chosen by the agent (implemented; owner to review, change on request)**
@@ -558,17 +565,6 @@ Never silently change a decided item; if it must change, ask the owner and recor
   their row number.
 - Intersection markers: 8 pt dots in the line's colour; pinned marker: dark grey dot.
 
-**D-37 — Docking crate for multi-view (D-04) — owner to choose; blocks the rest of M7**
-Both are MIT-compatible, support egui 0.38, and are maintained (both released 2026-12-02).
-- **egui_tiles** 0.19 (MIT/Apache, by Rerun) ★ — tree of tabs / horizontal-vertical / grid containers; grid and linear
-  containers make preset layouts ("3D + slice side by side", "2×2") natural; tree is serde-serialisable (layout saved
-  with the graph); used and tested in Rerun's viewer. Cons: no floating windows (we'd keep egui windows for that);
-  fewer ready-made tab styles.
-- **egui_dock** 0.23 (MIT) — IDE-style docking: tabs, splits, drag tabs out into floating windows, more built-in
-  styling; serde support; very popular (~5M downloads). Cons: layouts are split trees, so grid presets are less direct;
-  floating windows add UI states to test.
-Until decided, each slice row opens a floating egui window (interim, see D-38).
-
 **D-38 — M7 slice UI defaults chosen by the agent (implemented; owner to review, change on request)**
 - Offset slider (range = where the plane crosses the box) and projection buttons *slice / shadow / contours* sit under
   the slice row; ↺ resets the offset. Default projection: *slice* only.
@@ -577,17 +573,6 @@ Until decided, each slice row opens a floating egui window (interim, see D-38).
   of each surface's colour (also in 2D), crossing points as dots.
 - 2D view: drag = pan, scroll = zoom about the cursor, double-click = fit the plane's footprint in the box (outlined);
   shadow fill at 12 % of the row colour; contour stack ≈ 10 levels at a nice step, alpha 0.85 → 0.25 with distance.
-
-**D-39 — PNG export: how the image is made — owner to choose** (UI-9 asks for "a PNG of a chosen size")
-- **A. Offscreen render at a chosen size** ★ — "Export PNG…" asks for a size (presets 1×/2×/4× the view, or width ×
-  height) and re-renders that view (3D: surfaces, lines, box, grid, tick labels; 2D: curves, grid, labels) into an
-  offscreen texture, then saves it; no hover tips/cards/buttons. Sharp at any size (posters, papers). Cons: the most
-  work — egui must paint the labels into the offscreen image at the export scale; background colour follows the theme
-  (could offer transparent).
-- **B. Screenshot of the view as shown** — crops eframe's frame capture to the view. Simple, exactly what's on screen
-  (incl. cards/markers). Cons: size fixed to the on-screen size × display scale, so it does not meet "chosen size";
-  floating slice windows overlapping the 3D view would be in the picture.
-- **C. B now, A later** — quick result first; A replaces it at M10.
 
 **D-40 — M9 file/theme defaults chosen by the agent (implemented; owner to review, change on request)**
 - "File" menu button at the right of the "Nablab vX" header: Open… (Ctrl+O), Save (Ctrl+S), Save as… (Ctrl+Shift+S).
@@ -603,21 +588,6 @@ Until decided, each slice row opens a floating egui window (interim, see D-38).
   {…}, "display": {"box", "labels", "axes", "grid", "lit"}}`. Unknown fields are ignored, missing ones default.
 - Theme: "Theme: System / Light / Dark" in Graph settings; default System; the choice is not remembered between
   launches yet (it's a personal setting, not saved in graph files).
-
-**D-41 — How the learning tools (§8) are invoked and shown — owner to choose; blocks the rest of M8**
-- **A. From the picked point and the row menu** ★ — pin a point on a surface (M6) and the card gets toggles: *tangent
-  plane*, *x/y traces with tangent lines + slopes*, *gradient arrow*, *directional derivative* (drag the arrow's
-  direction in the xy-plane), each drawn at the pinned point with the formula and numbers in the card
-  (e.g. `L(x, y) = 5 + 2(x − 1) + 4(y − 2)`). The row menu gets *contours below the surface*, *gradient field*,
-  *critical points* (marked and labelled max/min/saddle with the Hessian), and *constrained extrema…* (pick the
-  constraint row → Lagrange points, level curve tangent to the constraint). Pros: discoverable, no new syntax, works
-  with rows as they are. Cons: tools aren't saved as rows (would go in the file as row options), one pinned point at a
-  time.
-- **B. Typed tool rows** — e.g. `tangent 1 at (1, 2)`, `critical 1`, `extrema 1 subject to 2` (referring to rows by
-  number). Pros: several at once, saved naturally, keyboard-only. Cons: new syntax to learn, row numbers shift when
-  rows move, Desmos users won't expect it.
-- **C. A "Learn" side panel** — pick a surface and a tool; the panel walks through the steps (formula → numbers →
-  picture) with controls. Pros: most explanatory. Cons: most UI work; fits better once docking (D-37) exists.
 
 **D-42 — M8 operator defaults chosen by the agent (implemented; owner to review, change on request)**
 - Rows containing `d/dx`, `∂` or `∇` show the worked-out form typeset under the status line (`z = 2xy/5`; a bare
@@ -636,17 +606,10 @@ Until decided, each slice row opens a floating egui window (interim, see D-38).
 ---
 
 ## 13. Open questions
-- **Docking crate (D-37, §12):** egui_tiles ★ or egui_dock? Needed to finish M7.
-- **Learning tools (D-41, §12):** from the picked point + row menu ★, typed tool rows, or a Learn panel?
-- **PNG export (D-39, §12):** offscreen render at a chosen size ★, screenshot of the view, or screenshot now + offscreen later?
 - **Pinch vs Ctrl+scroll on the web (D-28):** browsers report a trackpad pinch as Ctrl+wheel, so on the website a pinch
   currently moves the camera instead of zooming the ranges (native apps get a real pinch event and behave per D-28).
   Options: (a) keep as is; (b) on web treat Ctrl+wheel as range zoom and use another modifier (e.g. Alt+scroll) for
   the camera everywhere ★; (c) same as (b) but only on web.
-- **Trailing restrictions (M5):** `z = x y / 10 {x > 0}` currently parses by precedence as `xy / (10·{x>0})`, so the
-  preview shows the restriction inside the denominator (the plot is still clipped correctly, as "undefined"
-  propagates). Options: (a) keep as is; (b) a `{…}` at the very end of a statement applies to the whole statement and
-  is displayed after it, Desmos-style ★; (c) require a separator, e.g. `z = x y / 10, {x > 0}`.
 - Keyboard-only workflow / accessibility expectations?
 
 ---

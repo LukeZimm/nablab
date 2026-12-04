@@ -134,6 +134,13 @@ const EQUIVALENT: &[(&str, &str)] = &[
     ("{x>0: x, -x}", "{x > 0: x, -x}"),
     ("{x<0: -1, x>0: 1, 0}", "{x < 0: -1, x > 0: 1, 0}"),
     ("z = xy {x > 0}", "z = x*y*{x>0}"),
+    // REQ: D-43 — a trailing restriction applies to the whole last expression.
+    ("z = x y / 10 {x > 0}", "z = (x*y/10)*{x>0}"),
+    ("z = x + y {y < 1}", "z = (x + y)*{y<1}"),
+    ("z = -x^2 {x > 0}", "z = (-x^2)*{x>0}"),
+    ("z = sin x {x > 0}", "z = sin(x)*{x>0}"),
+    ("x^2 + y^2 = 4 {z > 0}", "x^2 + y^2 = 4*{z>0}"),
+    ("z = x {x > 0} + y", "z = x*{x>0} + y"),
     ("{0<x<1}", "{0 < x < 1}"),
     // calculus
     ("d/dx x^2", "diff(x^2, x)"),

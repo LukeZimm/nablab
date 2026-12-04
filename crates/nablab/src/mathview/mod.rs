@@ -515,6 +515,18 @@ mod tests {
     }
 
     #[test]
+    fn trailing_restriction_is_shown_after_the_expression() {
+        // REQ: D-43
+        let s = nablab_math::parse_statement("z = x y / 10 {x > 0}").unwrap();
+        let shown = statement_node(&s).to_string();
+        let frac = shown.find("frac(").unwrap();
+        let brace = shown.find('{').unwrap();
+        assert!(brace > frac, "{shown}");
+        let denominator = &shown[frac..brace];
+        assert!(!denominator.contains('>'), "{shown}");
+    }
+
+    #[test]
     fn display_table() {
         let x = italic('x');
         let y = italic('y');

@@ -24,7 +24,10 @@ const CASES: &[&str] = &[
 ];
 
 fn main() {
-    println!("{:<46} {:>9} {:>9} {:>8}", "expression", "ms", "vertices", "budget");
+    println!(
+        "{:<46} {:>9} {:>9} {:>8}",
+        "expression", "ms", "vertices", "budget"
+    );
     for text in CASES {
         let mut doc = Document::default();
         doc.rows[0].text = (*text).to_owned();
@@ -38,9 +41,9 @@ fn main() {
         jobs.update(&wanted, &|| {});
         jobs.wait_all(&|| {});
         let ms = start.elapsed().as_secs_f64() * 1e3;
-        let (verts, hit) = jobs
-            .ready(doc.rows[0].id)
-            .map_or((0, false), |r| (r.mesh.positions.len(), r.mesh.stats.budget_hit));
+        let (verts, hit) = jobs.ready(doc.rows[0].id).map_or((0, false), |r| {
+            (r.mesh.positions.len(), r.mesh.stats.budget_hit)
+        });
         println!(
             "{text:<46} {ms:>9.1} {verts:>9} {:>8}",
             if hit { "hit" } else { "" }
