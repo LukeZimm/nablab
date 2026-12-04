@@ -3,8 +3,30 @@
 A 3D graphing calculator for exploring surfaces and learning multivariable calculus.
 It runs as a native desktop app and in the browser (WebAssembly). Built in Rust with egui and wgpu.
 
-> **Status:** early development (milestone M0, the app skeleton). See [`overview.md`](overview.md) for the full
-> plan, requirements, design decisions and roadmap.
+> **Status:** in development. Working: explicit, implicit, parametric and polar surfaces; curves and points;
+> picking and intersections; slices with shadow/contour projections and a 2D view; symbolic derivatives and numeric
+> integrals; open/save; light/dark theme. Next: docking views, learning tools, PNG export. Try it at
+> https://lukezimm.github.io/nablab/ (updated at milestones). See [`overview.md`](overview.md) for the full plan,
+> requirements, design decisions and roadmap.
+
+## What you can type
+
+| Kind | Examples |
+|---|---|
+| Surface z = f(x, y) | `z = x^2 - y^2`, `sin(x) cos(y)` (no `=` means `z = …`), `x = y z` |
+| Implicit surface | `x^2 + y^2 + z^2 = 25`, `sin(x) y = cos(z y)`, `x^2 + y^2 = 4` (a cylinder) |
+| Cylindrical / spherical | `r = 2`, `z = r^2`, `ρ = 1 + 0.2 sin(5θ) sin(5φ)` |
+| Parametric | `(cos t, sin t, t/5)` (edit `0 ≤ t ≤ 1` under the row), `(u cos v, u sin v, u)` |
+| Point, line | `(1, 2, 3)`, `x = 1, y = 2` (lists where it meets each surface) |
+| Slice | `slice z = 1`, `slice x + 2y - z = 3` (opens a 2D view; shadow and contour modes) |
+| Restriction | `z = x y {x > 0}`, piecewise `{x > 0: x, -x}` |
+| Calculus | `z = d/dx (x^2 y)`, `∇(x^2 + y^2)`, `int_0^x sin(t) dt`, `sum_{n=1}^{10} 1/n^2` |
+
+LaTeX input works too (`\frac{1}{2}`, `\sqrt{x}`, `\int_0^1 x\,dx`). The toolbar above the list inserts √, ∫, Σ, d/dx, ∇ …
+
+**Mouse:** drag = rotate, right-drag or Shift+drag = pan, scroll = zoom the axis ranges, Ctrl+scroll = camera
+distance, double-click = reset, click a surface = inspect the point. **Keys:** Enter = new row, ↑/↓ = move between
+rows, Esc = stop editing / unpin, Ctrl+S / Ctrl+O = save / open.
 
 ## Build & run
 
