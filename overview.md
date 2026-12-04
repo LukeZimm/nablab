@@ -297,14 +297,14 @@ polar angle from +z (Desmos 3D / math-textbook convention).
 
 | Tool | Behaviour | Implementation |
 |---|---|---|
-| Camera | Turntable (z stays up): left-drag rotate, right/middle-drag or Shift+drag pan, scroll zoom toward cursor, double-click reset; perspective ↔ orthographic; axis gizmo click-to-snap views. Touch later. | `camera.rs` |
+| Camera | Turntable (z stays up): left-drag rotate, right/middle-drag or Shift+drag pan, scroll = zoom the axis ranges about the cursor (D-28), Ctrl+scroll = camera distance, double-click reset; perspective (default) ↔ orthographic; cube box with aspect lock (D-29); axis gizmo click-to-snap views. Touch later. | `camera.rs` |
 | Hover/click inspect | Click surface → pinned marker with (x,y,z), F, ∇F, normal; hover shows live readout. | Ray → mesh (BVH) → Newton refine on true F along ray. |
 | Typed point | `(1,2,3)` plotted; on/off each surface, F value there. | `query.rs` |
 | Typed line | All intersections with each surface, listed + marked. | Substitute line into F → 1D interval root isolation + Brent/Newton. |
 | Slice plane | Plane `ax+by+cz=d` → curves in a 2D view (plane-local axes; real axis names when axis-aligned) + highlighted in 3D; plane semi-transparent; offset slider. | Basis (u,v), G(s,t)=F(p₀+s·u+t·v); 2D quadtree marching squares + interval pruning. |
 | Projection (setting) | **Shadow**: curves projected orthogonally; surfaces show shadow region bounded by silhouette (where ∇F ⟂ plane normal). **Contour stack**: N parallel slices at spacing Δ projected onto the plane (contour map along any direction). | `slice.rs` |
 | Axis limits | Per-axis `min < x < max`; zoom-to-fit; lock aspect ratio. | |
-| Display options | Per-expression colour, opacity, mesh lines, colour-by-height, show/hide; global axes/grid/labels; theme (D-16). | |
+| Display options | Per-expression colour, opacity, mesh lines (on by default), lit shading (off by default, D-34), colour-by-height, show/hide; global axes/grid/labels; theme (D-16). | |
 | Save / export | Save/load `.json`; PNG export of any view at chosen resolution. | `state.rs`, `render/` |
 
 ---
@@ -430,6 +430,13 @@ Never silently change a decided item; if it must change, ask the owner and recor
 | D-23 | Web hosting | **GitHub Pages** (free, repo is public). | |
 | D-25 | Dev workflow | **Iterate by compiling/testing locally on the owner's machine; deploy Pages only at larger milestones** (tag push `mN`/`vX.Y.Z` or manual `workflow_dispatch`). CI still runs on push to main. | Owner request 2026-12-03: Pages/CI round-trips are slow. |
 | D-26 | Syntax details (M1) | **Confirmed by owner 2026-12-03:** `1/2x` = 1/(2x); `x^2y` = x²·y; parameters default to t, u, v ∈ [0, 1]; a function without parentheses takes the following implicit product (`sin 2x` = sin(2x), `sin x cos y` = sin x · cos y). | See §5 lexical rules. |
+| D-28 | Zoom | **Scroll/pinch changes the axis ranges** (box stays the same size on screen; finer meshing when zoomed in; axis-limit fields update live). Ctrl+scroll moves the camera. | Owner 2026-12-03 |
+| D-29 | Axis scaling | **Box is always drawn as a cube** (axes scaled independently) **+ "lock aspect ratio" toggle** for true proportions. | |
+| D-30 | Axes style | **Light bounding box with tick labels on its edges + x/y/z axis lines through the origin** (each toggleable). | |
+| D-31 | Expression preview | **Rows show typeset math unless being edited**; click to edit plain text, with a small live preview under the field. | |
+| D-32 | Default view | **Axis ranges −10..10 on all axes; perspective projection** (orthographic toggle). | |
+| D-33 | Math font | **Bundle a subset of a free OFL math font** (STIX Two Math or Noto Sans Math) for ∫ ∑ ∂ ∇ √ θ φ …; ~100–300 KB budget. | |
+| D-34 | Surface style default | **Mesh lines over a flat, unlit, slightly translucent fill in the expression's colour; lit shading is a toggle** (global + per expression). | Owner chose this over the shaded default. |
 | D-22 | Project folder | Stay in `~/Sync/…` for now (owner accepted). | Revisit if sync of `target/` becomes a problem. |
 
 ### Pending
