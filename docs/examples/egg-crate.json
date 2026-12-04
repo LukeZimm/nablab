@@ -1,0 +1,9 @@
+{
+  "format": "nablab",
+  "version": 1,
+  "expressions": [
+    {
+      "text": "z = 2 sin(x) cos(y)"
+    }
+  ]
+}

@@ -1,0 +1,9 @@
+{
+  "format": "nablab",
+  "version": 1,
+  "expressions": [
+    {
+      "text": "((6 + 4(v - 0.5) cos(π u)) cos(2π u), (6 + 4(v - 0.5) cos(π u)) sin(2π u), 4(v - 0.5) sin(π u))"
+    }
+  ]
+}

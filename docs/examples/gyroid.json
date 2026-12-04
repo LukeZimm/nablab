@@ -1,0 +1,30 @@
+{
+  "format": "nablab",
+  "version": 1,
+  "expressions": [
+    {
+      "text": "sin x cos y + sin y cos z + sin z cos x = 0"
+    }
+  ],
+  "display": {
+    "box": true,
+    "labels": true,
+    "axes": false,
+    "grid": false,
+    "lit": true
+  },
+  "view": {
+    "x": [
+      -6,
+      6
+    ],
+    "y": [
+      -6,
+      6
+    ],
+    "z": [
+      -6,
+      6
+    ]
+  }
+}

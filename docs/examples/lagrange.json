@@ -1,0 +1,15 @@
+{
+  "format": "nablab",
+  "version": 1,
+  "expressions": [
+    {
+      "text": "z = x y / 5",
+      "tools": {
+        "constraint": 1
+      }
+    },
+    {
+      "text": "x^2 + y^2 = 25"
+    }
+  ]
+}

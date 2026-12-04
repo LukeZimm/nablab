@@ -1,0 +1,9 @@
+{
+  "format": "nablab",
+  "version": 1,
+  "expressions": [
+    {
+      "text": "z = x^2/10 - y^2/10"
+    }
+  ]
+}

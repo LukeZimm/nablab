@@ -26,6 +26,8 @@ rfd = "0.18"
 egui_dock = { version = "0.23", features = ["serde"] }
 # PNG encoding for view export (D-39; MIT OR Apache-2.0).
 png = "0.18"
+# Markdown for the user guide (D-52; MIT): rendered in the app and turned into the website's guide page.
+pulldown-cmark = { version = "0.13", default-features = false, features = ["html"] }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 env_logger = { version = "0.11", default-features = false, features = ["auto-color", "humantime"] }
@@ -35,7 +37,7 @@ env_logger = { version = "0.11", default-features = false, features = ["auto-col
 web-time = "1"
 wasm-bindgen-futures = "0.4"
 web-sys = { version = "0.3", features = [
-    "Document", "Window", "Element", "HtmlCanvasElement", "HtmlAnchorElement", "Blob", "BlobPropertyBag", "Url",
+    "Document", "Window", "Location", "Element", "HtmlCanvasElement", "HtmlAnchorElement", "Blob", "BlobPropertyBag", "Url",
 ] }
 js-sys = "0.3"
 

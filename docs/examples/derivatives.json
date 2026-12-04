@@ -1,0 +1,12 @@
+{
+  "format": "nablab",
+  "version": 1,
+  "expressions": [
+    {
+      "text": "z = 3 sin(x/2) cos(y/2)"
+    },
+    {
+      "text": "z = d/dx (3 sin(x/2) cos(y/2))"
+    }
+  ]
+}

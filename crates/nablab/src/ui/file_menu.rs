@@ -17,6 +17,7 @@ pub const SAVE_AS: KeyboardShortcut =
 pub const OPEN: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::O);
 pub const EXPORT: KeyboardShortcut =
     KeyboardShortcut::new(Modifiers::COMMAND.plus(Modifiers::SHIFT), Key::E);
+pub const GUIDE: KeyboardShortcut = KeyboardShortcut::new(Modifiers::NONE, Key::F1);
 
 /// What the user asked for this frame.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -28,6 +29,10 @@ pub enum Request {
     ExportPng,
     /// Show the About window (version, licences).
     About,
+    /// Open the user guide (D-52).
+    Guide,
+    /// Open the examples gallery (D-52).
+    Examples,
 }
 
 /// A picked file's name and contents, or why it couldn't be read.
@@ -286,6 +291,26 @@ pub fn menu(ui: &mut Ui) -> Option<Request> {
         ui.separator();
         if item(ui, "Export view as PNG…", &EXPORT) {
             request = Some(Request::ExportPng);
+        }
+    });
+    request
+}
+
+/// The "Help" menu (guide, examples, about) plus F1 for the guide.
+pub fn help_menu(ui: &mut Ui) -> Option<Request> {
+    let mut request = ui
+        .input_mut(|i| i.consume_shortcut(&GUIDE))
+        .then_some(Request::Guide);
+    ui.menu_button("Help", |ui| {
+        let ctx = ui.ctx().clone();
+        if ui
+            .add(egui::Button::new("Guide").shortcut_text(ctx.format_shortcut(&GUIDE)))
+            .clicked()
+        {
+            request = Some(Request::Guide);
+        }
+        if ui.button("Examples").clicked() {
+            request = Some(Request::Examples);
         }
         ui.separator();
         if ui.button("About Nablab…").clicked() {

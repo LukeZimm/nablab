@@ -7,7 +7,7 @@
 > decisions, structure, or status. The owner (Luke) has final say on all design decisions — agents
 > **propose** (options + pros/cons + ★ recommendation) and record the owner's choice in §12 before implementing.
 
-Last updated: 2026-12-04 · Phase: **M8 done + deployed (m8); release workflow ready; PNG at a chosen size done (D-48); next: rest of M10 (docs), then v0.1.0 (D-49)**
+Last updated: 2026-12-04 · Phase: **M10 work done (PNG at a chosen size, guide + examples, release workflow); next: deploy (m10) and tag v0.1.0 (D-49)**
 
 ---
 
@@ -72,9 +72,10 @@ Non-goals (for now, unless owner changes them)
 | Inspection (M6) | ✅ hover readout (x, y, z) next to the cursor; click pins a marker + card (point, F/∇F or ∂z/∂x, ∂z/∂y or u, v, normal) — picks refined onto the exact surface; points say on/off each surface (F when off); lines `x = a, y = b` are drawn and list/mark their intersections with each surface. BVH ray casting, interval root isolation along lines, Newton in (u, v, t) for parametric surfaces. 157 tests |
 | Slices & docking (M7) | ✅ `slice <plane>` rows: translucent plane + darker slice curves in 3D, offset slider (↺ reset), 2D slice view (pan/zoom/double-click fit, grid, real axis names when axis-aligned) with projection modes *slice only* / *shadow* (projected triangles + silhouette; curves projected) / *contours* (~10 parallel slices, fainter with distance). Marching squares on an interval-pruned 2D lattice; parametric surfaces contoured in (u, v); curve–plane crossings as points. Docking (egui_dock, D-37): views are tabs that can be split, re-arranged or dragged out into floating windows; View menu: *New 3D view* (own camera) and presets *Side by side / Stacked / Grid (2×2) / All in tabs*; the layout and extra cameras are saved in the graph file. 208 tests |
 | Files & theme (M9, partial) | ✅ File menu (Open… Ctrl+O, Save Ctrl+S, Save as… Ctrl+Shift+S) + drag-and-drop: versioned JSON graph files (rows with colours/options/bounds/slice settings, ranges, camera, display toggles); native system dialogs (rfd), web download / browser file picker (verified in Chromium); clear messages for bad/newer files. Theme System/Light/Dark in Graph settings (D-16). Row menu *Copy as LaTeX* / *Copy as text* (IN-7). PNG export at a chosen size (D-48): File → *Export view as PNG…* (Ctrl+Shift+E, the 3D view last used) or a tab's right-click menu → size dialog (width × height, presets) → the view is drawn again offscreen at that size and shape with its labels (verified natively and as a download in Chromium/WebGL). 211 tests |
+| Docs (M10, D-52) | ✅ Beginner's guide `docs/guide.md` (built into the app: Help > Guide / F1, contents sidebar, ` ```nablab ` examples typeset with *Add to graph*; generated into the website's `guide.html`); examples gallery (Help > Examples: 18 example graphs in `docs/examples/` with a manifest and thumbnails drawn by the PNG export; website `examples.html`; `?example=<id>` opens one on the web); README expanded (links, what to know before launching, docs layout). Tests: every guide example parses and plots without errors, every internal link has a heading, every example opens cleanly. 234 tests |
 | Calculus operators + learning tools (M8) | ✅ symbolic `d/dx`, `∂`, `∇` (diff.rs: all built-in functions, piecewise/restrictions, Leibniz rule for ∫, Σ/Π; polar bodies differentiated in Cartesian form) + simplifier (like terms/factors, small fractions); rows show the worked-out result (`z = d/dx(x²y)/5` → `z = 2xy/5`); ∇ rows show the vector and say vector fields aren't plotted yet; numeric definite ∫ (composite Gauss–Legendre unrolled into the tape — works on f64/interval/dual, nested, variable limits); math toolbar (√ ∛ \|x\| d/dx ∂/∂y ∇ ∫ Σ Π piecewise) inserting templates at the cursor with the sample selected or wrapping the selection. Learning tools (D-41; calculus.rs engine + learn.rs): the pinned point's card toggles tangent plane (any surface), traces with tangent lines, gradient arrow and directional derivative (slider or drag the arrow's tip), each with its formula and numbers (`tangent plane: z = 9 + 2(x − 1) + 8(y − 2)`); an explicit surface's row menu adds level curves on the box floor, a gradient field, critical points (max/min/saddle/inconclusive via the Hessian, critical curves detected) and extrema on another row's curve (Lagrange, bordered Hessian); row tools are saved in the graph file (verified in Chromium). 219 tests |
 
-Next action: rest of M10 (docs, performance check), then tag v0.1.0 (D-49). Owner review pending for the agent defaults D-40, D-42, D-44, D-46, D-47, D-51 (§12).
+Next action: deploy the site (tag m10), then v0.1.0 (D-49; first public release, owner to give the go). Owner review pending for the agent defaults D-40, D-42, D-44, D-46, D-47, D-51, D-53 (§12).
 
 ---
 
@@ -144,6 +145,7 @@ nablab/
 ├─ rust-toolchain.toml        # stable + clippy/rustfmt + wasm32 target
 ├─ deny.toml                  # cargo-deny licence/source policy (no copyleft deps)
 ├─ about.toml, about.hbs      # cargo-about config + HTML template for third-party notices (generated in CI)
+├─ docs/                      # guide.md (user guide, D-52) + examples/ (graph files, examples.json manifest, thumbs/)
 ├─ crates/
 │  ├─ nablab-math/           # NO UI deps. Pure, heavily unit-tested.
 │  │   ├─ error.rs            # Span, ParseError (+ friendly Display messages)
@@ -178,11 +180,14 @@ nablab/
 │  │   │                      #   test, Lagrange extrema (bordered Hessian); 2×2 solver: interval subdivision + Newton
 │  └─ nablab/                 # eframe binary (native + wasm)
 │      ├─ index.html          # trunk entry for the web build (wasm-opt feature flags live here)
+│      ├─ build.rs            # bundles docs/examples/*.json + thumbnails (examples_gen.rs) — no code per example
+│      ├─ examples/           # timing.rs (mesher timings), site.rs (website guide.html + examples.html from docs/)
 │      ├─ tests/              # egui_kittest end-to-end UI tests
 │      ├─ main.rs             # native entry (run_native) + wasm entry (WebRunner on #nablab_canvas)
 │      ├─ lib.rs / app.rs     # NablabApp; `show(ui)` is the testable UI entry point
 │      ├─ state.rs            # document model (rows + cached parse/classify, ranges, display)
 │      ├─ file.rs             # saved-graph JSON format (versioned, decoupled from state types; serde)
+│      ├─ examples.rs         # example manifest + bundled graphs/thumbnails, PNG decode, `?example=` on the web
 │      ├─ export.rs           # PNG export (D-48): size dialog; view redrawn in its own egui context → temporary
 │      │                      #   egui_wgpu renderer (scene renderer lent to it) → texture → buffer read-back → png
 │      ├─ learn.rs            # learning tools (D-41): row tools (contours, gradient field, critical points,
@@ -200,7 +205,9 @@ nablab/
 │      ├─ ui/                 # expr_list.rs (rows, keyboard, bounds), settings.rs (graph settings window),
 │      │                      #   inspector.rs (pinned-point card, hover readout), file_menu.rs (open/save:
 │      │                      #   rfd dialogs natively, download/file picker on the web, drag-and-drop),
-│      │                      #   toolbar.rs (math templates, IN-2), about.rs (About window + notices link)
+│      │                      #   toolbar.rs (math templates, IN-2), about.rs (About window + notices link),
+│      │                      #   help.rs (Help menu: guide + examples windows), markdown.rs (pulldown-cmark →
+│      │                      #   blocks → egui; ```nablab try-blocks)
 │      ├─ assets/fonts/       # NablabMath-Regular.ttf (STIX Two Math subset, OFL-1.1) + OFL.txt
 │      ├─ scene.rs            # document → mesh inputs (wanted) and finished meshes → draw objects (style, frame→box)
 │      ├─ inspect.rs          # picking (probes), point membership, line intersections (cached), marker objects
@@ -472,6 +479,8 @@ wasm 2.4 MB gzipped.
   (SIL OFL-1.1). A subset is a "Modified Version", so it is renamed "Nablab Math" and ships with `OFL.txt`; the
   M10 notices dialog must list it. Regenerate with `tools/subset-math-font.sh` (add code points there when new
   symbols/icons are needed — egui 0.38's default fonts have no emoji/icon glyphs, so UI icons ⌂ ⚙ ⚠ ↺ live in it).
+- M10 added `pulldown-cmark` (MIT; Markdown for the guide, `html` feature only for the website page) and, for tests
+  only, egui_kittest's `wgpu`/`eframe` features and `pollster` (MIT/Apache).
 - M9 added `serde`/`serde_json` (MIT/Apache), `rfd` (MIT; Linux uses the XDG desktop portal, no GTK) and `png`
   (MIT/Apache); M7 added `egui_dock` (MIT).
 - Notices are generated in CI with `cargo-about` (`about.toml` = accepted licences and targets, `about.hbs` = HTML
@@ -498,7 +507,7 @@ wasm 2.4 MB gzipped.
 | M7 ✅ | Slice + projection modes (shadow / contour stack), 2D view, free docking layout | Sphere ∩ `z=0` → circle, shadows, contour stacks, 2D view; docked views, presets, layout saved/restored with the graph |
 | M8 ✅ | Calculus operators (symbolic d/dx, ∂, ∇; numeric ∫, Σ, Π) + toolbar; learning tools: Derivatives + Optimisation (§8) | Derivatives agree with dual numbers for every function; templates parse and match typed forms; `z = x² + 2y²` at (1, 2, 9): tangent plane `z = 9 + 2(x − 1) + 8(y − 2)`, D_u f along +x = 2; critical points classified max/min/saddle (many-point and critical-curve cases); Lagrange: `x² + y²` on `x + y = 1` and `xy` on `x² + y² = 2` |
 | M9 ◐ | Save/load JSON, PNG export, theme, polish | ✅ save→open round trip, bad files refused with reasons, theme, PNG; polish ongoing |
-| M10 ◐ | Release packaging, performance tuning, docs | Binaries + website published · ✅ release workflow (dry run 2026-12-04: Linux/Windows/macOS-universal archives built, 5.8–10 MB) + notices in CI and at `notices.html` on the site (m8), About window linking them; first `v*` tag (v0.1.0) when M10 is done (D-49); ✅ PNG at a chosen size (D-48); ⏳ docs |
+| M10 ◐ | Release packaging, performance tuning, docs | Binaries + website published · ✅ release workflow (dry run 2026-12-04: Linux/Windows/macOS-universal archives built, 5.8–10 MB) + notices in CI and at `notices.html` on the site (m8), About window linking them; first `v*` tag (v0.1.0) when M10 is done (D-49); ✅ PNG at a chosen size (D-48); ✅ docs: guide + examples (D-52) |
 | Later | Sliders & user functions (D-12); inequality regions (D-11); integration & vector-calculus tools; WYSIWYG editor (D-01); share links, STL/OBJ (D-15); Web Workers (D-07); full mobile layout (D-18); optional GPU ray-marched "exact" render mode (Appendix B) | |
 
 ---
@@ -550,6 +559,7 @@ Never silently change a decided item; if it must change, ask the owner and recor
 | D-48 | PNG at a chosen size (2026-12-04) | **Any width × height**: the view is drawn again offscreen at that size and shape, with its labels (completes D-39). | Alternatives were a 1×/2×/4× multiplier or the GPU scene without text. |
 | D-49 | First public release (2026-12-04) | **Publish v0.1.0 (first `v*` tag) once M10 is done.** | Alternatives: publish now, or after revisiting the licence (D-21). |
 | D-50 | Zoom modifiers (2026-12-04) | **Ctrl/⌘+scroll and pinch zoom the axis ranges everywhere (like plain scroll); Alt/⌥+scroll moves the camera.** Supersedes D-28's "Ctrl+scroll moves the camera" so a trackpad pinch on the web (sent by browsers as Ctrl+wheel) zooms the ranges. | Alternatives: web-only remap, or keep as is. |
+| D-52 | User documentation (2026-12-04) | **An examples gallery like Desmos's + a detailed, beginner-friendly user guide, both reachable from inside the app.** The guide's text lives in an easy-to-edit document (Markdown in the repo), not in code, and the app shows the copy it was built with, so it is always current. The README is expanded to point to both and to say what to know before launching. | Owner's own answer to "in-app Help window / website guide page / both / README only". Details: D-53. |
 
 ### Pending
 **D-35 — M2 defaults chosen by the agent (implemented; owner to review, change on request)**
@@ -661,6 +671,22 @@ Never silently change a decided item; if it must change, ask the owner and recor
   and the pinned point's card; no ⌂/⚙ buttons, hover readout or direction handle. The views themselves don't change.
 - Failures (no GPU, too large, GPU didn't answer in 15 s) are reported under the header.
 
+**D-53 — Docs details chosen by the agent (implemented; owner to review, change on request)**
+- Guide: one Markdown file, `docs/guide.md`, written for beginners (getting started, the screen, typing, each kind of
+  graph, moving around, looks, inspecting, slices, calculus, learning tools, views, files, keys, troubleshooting,
+  function reference). Built into the app (`include_str!`), so the app always shows its own version; the website's
+  `guide.html` is generated from the same file at each Pages deploy; GitHub shows it as-is.
+- In the app: a **Help** menu (Guide F1, Examples, About Nablab… — About moved here from File). The guide opens in a
+  window with a contents sidebar; ` ```nablab ` code blocks show typeset expressions with an **Add to graph** button
+  (fills the empty last row, then adds rows). Images aren't shown in the app (alt text instead), so the guide has none.
+- Examples: 18 graphs in 6 categories (Surfaces; Equations in x, y and z; Cylindrical and spherical; Curves and
+  parametric surfaces; Calculus; Slices and intersections) as ordinary graph files + `examples.json` (id, title,
+  category, one-line description) + 352×264 light-theme thumbnails drawn by the PNG export (an `#[ignore]` test
+  regenerates them). Gallery window: cards with thumbnail, title and description; opening one replaces the graph,
+  asking first unless the graph is empty. Website `examples.html` links to `./?example=<id>`.
+- README: links to the app, guide and examples at the top; "Before you start" (guide, examples, browser and desktop
+  requirements, unsigned-app warnings, files); quick start; docs layout.
+
 **D-42 — M8 operator defaults chosen by the agent (implemented; owner to review, change on request)**
 - Rows containing `d/dx`, `∂` or `∇` show the worked-out form typeset under the status line (`z = 2xy/5`; a bare
   expression gets `= …`). The result is simplified but not expanded or factored.
@@ -728,6 +754,12 @@ Never silently change a decided item; if it must change, ask the owner and recor
   The std `HashMap` (SipHash) was ~40 % of meshing time; `fxhash.rs` replaces it in the meshers.
 - Web screenshots with typing: `playwright-core` + system `/usr/bin/chromium` (script kept outside the repo); typing
   works after clicking into the canvas.
+- **Docs (D-52):** the guide is checked by tests: every ` ```nablab ` line must parse and classify without errors,
+  and every `#anchor` link must match a heading. kittest panics on glyphs the fonts lack — the guide can't use
+  arrows such as ↑ (write "Up arrow"). After changing examples, regenerate thumbnails:
+  `cargo test -p nablab --test ui make_example_thumbnails -- --ignored` (needs a GPU).
+- Mesh generations are global (a static counter in `jobs.rs`): fresh `MeshJobs` after opening a graph reuse row ids,
+  and per-instance counters let the GPU cache show the previous graph's mesh.
 - **PNG export (D-48):** the export draws its view in a fresh `egui::Context` (fonts installed, theme copied,
   animations off, 3 frames so Areas such as the point card are measured and shown) and renders it with a temporary
   `egui_wgpu::Renderer`; the `SceneRenderer` is moved into that renderer's callback resources for the export and moved

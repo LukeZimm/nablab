@@ -1,0 +1,24 @@
+{
+  "format": "nablab",
+  "version": 1,
+  "expressions": [
+    {
+      "text": "(r - 6)^2 + z^2 = 4"
+    }
+  ],
+  "view": {
+    "x": [
+      -10,
+      10
+    ],
+    "y": [
+      -10,
+      10
+    ],
+    "z": [
+      -10,
+      10
+    ],
+    "lock_aspect": true
+  }
+}

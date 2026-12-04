@@ -1068,11 +1068,151 @@ fn row_menu_copies_the_expression_as_latex_or_text() {
 fn about_window_shows_version_licence_and_notices() {
     // REQ: §10.4 (third-party notices reachable in every build)
     let mut h = harness();
-    h.get_by_label("File").click();
+    h.get_by_label("Help").click();
     h.run();
     h.get_by_label("About Nablab…").click();
     h.run();
     h.get_by_label(&format!("Nablab {}", env!("CARGO_PKG_VERSION")));
     h.get_by_label_contains("PolyForm Strict");
     h.get_by_label("Third-party notices and licences");
+}
+
+#[test]
+fn guide_opens_from_help_and_adds_its_examples_to_the_graph() {
+    // REQ: D-52, D-53 (guide in the app; its examples can be added)
+    let mut h = harness();
+    h.key_press(Key::Escape);
+    h.run();
+    h.key_press(Key::F1);
+    h.run();
+    assert!(h.state().help.guide_open, "F1 opens the guide");
+    h.get_by_label("Nablab guide");
+    // "Add to graph" on the first example fills the empty row.
+    h.query_all_by_role_and_label(egui::accesskit::Role::Button, "Add to graph")
+        .next()
+        .unwrap()
+        .click();
+    h.run();
+    assert_eq!(h.state().doc.rows[0].text, "z = x^2/10 - y^2/10");
+    let rows = h.state().doc.rows.len();
+    h.query_all_by_role_and_label(egui::accesskit::Role::Button, "Add to graph")
+        .nth(1)
+        .unwrap()
+        .click();
+    h.run();
+    assert_eq!(h.state().doc.rows.len(), rows + 2, "two more rows");
+    // The contents jump to a section (scrolling the first example out of view).
+    let first = h
+        .query_all_by_role_and_label(egui::accesskit::Role::Button, "Add to graph")
+        .next()
+        .unwrap()
+        .rect();
+    h.get_by_role_and_label(egui::accesskit::Role::Link, "Several views")
+        .click();
+    h.run();
+    let moved = h
+        .query_all_by_role_and_label(egui::accesskit::Role::Button, "Add to graph")
+        .next()
+        .map(|n| n.rect());
+    assert_ne!(moved, Some(first), "scrolled");
+}
+
+#[test]
+fn examples_open_from_help_and_ask_before_replacing_a_graph() {
+    // REQ: D-52, D-53 (examples gallery)
+    let mut h = harness();
+    h.key_press(Key::Escape);
+    h.run();
+    h.get_by_label("Help").click();
+    h.run();
+    h.get_by_label("Examples").click();
+    h.run();
+    assert!(h.state().help.examples_open);
+    // An empty graph is replaced right away.
+    h.get_by_role_and_label(egui::accesskit::Role::Button, "Saddle")
+        .click();
+    h.run();
+    assert!(!h.state().help.examples_open);
+    assert_eq!(h.state().doc.rows[0].text, "z = x^2/10 - y^2/10");
+    assert!(
+        h.state()
+            .files
+            .message
+            .as_ref()
+            .unwrap()
+            .0
+            .contains("Saddle")
+    );
+    // A graph with something in it: asked first.
+    h.state_mut().help.examples_open = true;
+    h.run();
+    h.get_by_role_and_label(egui::accesskit::Role::Button, "Egg crate")
+        .click();
+    h.run();
+    h.get_by_label_contains("Replace the current graph");
+    h.get_by_label("Cancel").click();
+    h.run();
+    assert_eq!(h.state().doc.rows[0].text, "z = x^2/10 - y^2/10");
+    h.get_by_role_and_label(egui::accesskit::Role::Button, "Egg crate")
+        .click();
+    h.run();
+    h.get_by_label("Replace").click();
+    h.run();
+    assert_eq!(h.state().doc.rows[0].text, "z = 2 sin(x) cos(y)");
+}
+
+/// Regenerates the gallery thumbnails in `docs/examples/thumbs/` (D-53), drawing each example with the PNG export:
+/// `cargo test -p nablab --test ui make_example_thumbnails -- --ignored`
+#[test]
+#[ignore = "writes files; run by hand after changing the examples"]
+fn make_example_thumbnails() {
+    assert!(have_gpu(), "needs a GPU");
+    let out = std::sync::Arc::new(std::sync::Mutex::new(Vec::<Vec<u8>>::new()));
+    let sink = out.clone();
+    let mut h = Harness::builder()
+        .with_size(Vec2::new(1200.0, 800.0))
+        .with_max_steps(16)
+        .with_theme(egui::Theme::Light)
+        .with_accessibility_check(false)
+        .wgpu()
+        .build_eframe(move |cc| {
+            let mut app = NablabApp::new(cc);
+            let sink = sink.clone();
+            app.png_sink = Some(Box::new(move |_: &str, png: &[u8]| {
+                sink.lock().unwrap().push(png.to_vec());
+            }));
+            app
+        });
+    h.run();
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/examples/thumbs");
+    for e in nablab::examples::list() {
+        h.state_mut().open_example(&e.id);
+        for _ in 0..3 {
+            h.run();
+        }
+        for _ in 0..200 {
+            h.run();
+            let st = h.state_mut();
+            let ids: Vec<u64> = st.doc.rows.iter().map(|r| r.id).collect();
+            if ids.iter().all(|id| !st.jobs.busy(*id)) {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        for _ in 0..5 {
+            h.run();
+        }
+        let size = [352, 264];
+        h.state_mut().exporter.queue(
+            nablab::views::Tab::View3d(0),
+            // Drawn as a 480 × 360 view, so the gizmo and labels take less room.
+            Vec2::new(480.0, 360.0),
+            size,
+            &e.id,
+        );
+        h.run();
+        h.run();
+        let png = out.lock().unwrap().pop().expect("exported");
+        std::fs::write(dir.join(format!("{}.png", e.id)), png).unwrap();
+    }
 }

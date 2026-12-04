@@ -20,6 +20,7 @@ use crate::slicing::Slicer;
 use crate::state::Document;
 use crate::ui::expr_list::{self, ListState};
 use crate::ui::file_menu::{self, FileIo, Request};
+use crate::ui::help::{self, HelpAction, HelpState};
 use crate::ui::inspector;
 use crate::ui::settings::{self, SettingsState};
 use crate::views::{Layout, Preset, Tab, View2d, View3d, view2d, viewport3d};
@@ -57,6 +58,8 @@ pub struct NablabApp {
     render_state: Option<egui_wgpu::RenderState>,
     /// Whether the About window is open.
     pub about: bool,
+    /// Guide and examples windows (D-52).
+    pub help: HelpState,
     /// Where each view was drawn last frame (for exporting it).
     pub view_rects: HashMap<Tab, Rect>,
     fonts_installed: bool,
@@ -85,6 +88,7 @@ impl Default for NablabApp {
             png_sink: None,
             render_state: None,
             about: false,
+            help: HelpState::default(),
             view_rects: HashMap::new(),
             fonts_installed: false,
         }
@@ -100,11 +104,18 @@ impl NablabApp {
         } else {
             log::warn!("no wgpu render state: 3D views will be blank");
         }
-        Self {
+        #[allow(unused_mut)]
+        let mut app = Self {
             fonts_installed: true,
             render_state: cc.wgpu_render_state.clone(),
             ..Self::default()
+        };
+        // Website links to examples: `?example=<id>` (D-53).
+        #[cfg(target_arch = "wasm32")]
+        if let Some(id) = crate::examples::from_address() {
+            app.open_example(&id);
         }
+        app
     }
 
     /// Draws the whole UI. Separate from [`eframe::App::ui`] so tests can drive it without a `Frame`.
@@ -125,8 +136,9 @@ impl NablabApp {
                     ui.heading(crate::APP_NAME);
                     ui.weak(format!("v{}", nablab_math::VERSION));
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        let help = file_menu::help_menu(ui);
                         view_request = view_menu(ui, self.layout.tabs().len());
-                        request = file_menu::menu(ui);
+                        request = file_menu::menu(ui).or(help);
                     });
                 });
                 self.file_request(ui.ctx(), request);
@@ -263,6 +275,14 @@ impl NablabApp {
         };
         settings::window(ui.ctx(), &mut self.settings, &mut self.doc, view);
         crate::ui::about::window(ui.ctx(), &mut self.about);
+        let empty = self.doc.rows.iter().all(|r| r.text.trim().is_empty());
+        let actions = [
+            help::guide_window(ui.ctx(), &mut self.help),
+            help::examples_window(ui.ctx(), &mut self.help, empty),
+        ];
+        for a in actions.into_iter().flatten() {
+            self.help_action(ui.ctx(), a);
+        }
         if let Some((tab, view, size)) = export::dialog(ui.ctx(), &mut self.exporter.dialog) {
             let name = self.export_name(tab);
             self.exporter.queue(tab, view, size, &name);
@@ -300,6 +320,50 @@ impl NablabApp {
         self.slicer = Slicer::default();
         self.learn = Learn::default();
         Ok(())
+    }
+
+    /// Does what the guide or the examples gallery asked for (D-52).
+    fn help_action(&mut self, ctx: &egui::Context, action: HelpAction) {
+        match action {
+            HelpAction::Add(lines) => {
+                self.list.editing = None;
+                for line in &lines {
+                    match self.doc.rows.last_mut() {
+                        Some(r) if r.text.trim().is_empty() => line.clone_into(&mut r.text),
+                        _ => {
+                            self.doc.push_row(line);
+                        }
+                    }
+                }
+                let n = lines.len();
+                self.files.message = Some((
+                    format!("Added {n} expression{}", if n == 1 { "" } else { "s" }),
+                    false,
+                ));
+            }
+            HelpAction::Open(e) => {
+                self.open_example(&e.id);
+            }
+            HelpAction::Url(url) => ctx.open_url(egui::OpenUrl::new_tab(url)),
+        }
+    }
+
+    /// Replaces the graph with an example (D-52).
+    pub fn open_example(&mut self, id: &str) {
+        let Some(json) = crate::examples::graph(id) else {
+            return;
+        };
+        let title = crate::examples::list()
+            .into_iter()
+            .find(|e| e.id == id)
+            .map_or_else(|| id.to_owned(), |e| e.title);
+        self.files.message = Some(match self.load_json(json) {
+            Ok(()) => {
+                self.files.name = None;
+                (format!("Opened the example “{title}”"), false)
+            }
+            Err(e) => (format!("could not open the example: {e}"), true),
+        });
     }
 
     /// Starts a PNG export of `tab`: opens the size dialog (D-48).
@@ -344,6 +408,8 @@ impl NablabApp {
             Some(Request::SaveAs) => self.files.save(&self.to_json(), true),
             Some(Request::ExportPng) => self.export(ctx, Tab::View3d(self.layout.active3d)),
             Some(Request::About) => self.about = true,
+            Some(Request::Guide) => self.help.open_guide(None),
+            Some(Request::Examples) => self.help.examples_open = true,
             None => {}
         }
         self.files.take_dropped(ctx);

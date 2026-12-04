@@ -1,0 +1,13 @@
+{
+  "format": "nablab",
+  "version": 1,
+  "expressions": [
+    {
+      "text": "z = 8 - (x^2 + 2y^2)/10",
+      "tools": {
+        "contours": true,
+        "gradient_field": true
+      }
+    }
+  ]
+}

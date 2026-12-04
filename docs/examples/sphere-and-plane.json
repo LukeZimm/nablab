@@ -1,0 +1,12 @@
+{
+  "format": "nablab",
+  "version": 1,
+  "expressions": [
+    {
+      "text": "x^2 + y^2 + z^2 = 49"
+    },
+    {
+      "text": "x + y + z = 3"
+    }
+  ]
+}

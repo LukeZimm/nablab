@@ -1,0 +1,110 @@
+[
+  {
+    "id": "saddle",
+    "title": "Saddle",
+    "category": "Surfaces",
+    "about": "A surface that curves up one way and down the other."
+  },
+  {
+    "id": "ripple",
+    "title": "Ripple",
+    "category": "Surfaces",
+    "about": "Waves spreading out from the middle, written with the distance r from the z-axis."
+  },
+  {
+    "id": "egg-crate",
+    "title": "Egg crate",
+    "category": "Surfaces",
+    "about": "A product of sine and cosine: hills and valleys in a grid."
+  },
+  {
+    "id": "monkey-saddle",
+    "title": "Monkey saddle",
+    "category": "Surfaces",
+    "about": "Three valleys meet at the origin (room for two legs and a tail)."
+  },
+  {
+    "id": "sphere-and-plane",
+    "title": "Sphere and plane",
+    "category": "Equations in x, y and z",
+    "about": "Surfaces given by equations instead of z = ...: a sphere cut by a plane."
+  },
+  {
+    "id": "hyperboloid",
+    "title": "Hyperboloid",
+    "category": "Equations in x, y and z",
+    "about": "A hyperboloid of one sheet, a classic quadric surface."
+  },
+  {
+    "id": "gyroid",
+    "title": "Gyroid",
+    "category": "Equations in x, y and z",
+    "about": "A wavy surface that splits space into two tangled tunnels."
+  },
+  {
+    "id": "torus",
+    "title": "Torus",
+    "category": "Cylindrical and spherical",
+    "about": "A doughnut, written with the cylindrical radius r."
+  },
+  {
+    "id": "bumpy-sphere",
+    "title": "Bumpy sphere",
+    "category": "Cylindrical and spherical",
+    "about": "A sphere whose radius ρ changes with the angles θ and φ."
+  },
+  {
+    "id": "helix",
+    "title": "Helix",
+    "category": "Curves and parametric surfaces",
+    "about": "A curve (x(t), y(t), z(t)) for t from 0 to 1, wound around a cylinder."
+  },
+  {
+    "id": "mobius-strip",
+    "title": "Möbius strip",
+    "category": "Curves and parametric surfaces",
+    "about": "A parametric surface with only one side."
+  },
+  {
+    "id": "restricted",
+    "title": "Restrictions and pieces",
+    "category": "Curves and parametric surfaces",
+    "about": "A surface cut off by a condition in braces, and a function defined in pieces."
+  },
+  {
+    "id": "level-curves",
+    "title": "Level curves and gradient",
+    "category": "Calculus",
+    "about": "Level curves under the surface and the gradient field: the arrows cross the curves at right angles."
+  },
+  {
+    "id": "critical-points",
+    "title": "Critical points",
+    "category": "Calculus",
+    "about": "A minimum and a saddle point, found where both partial derivatives are zero."
+  },
+  {
+    "id": "lagrange",
+    "title": "Lagrange multipliers",
+    "category": "Calculus",
+    "about": "The largest and smallest values of f = xy/5 on the circle x^2 + y^2 = 25."
+  },
+  {
+    "id": "derivatives",
+    "title": "Partial derivatives",
+    "category": "Calculus",
+    "about": "A surface and its partial derivative with respect to x, worked out symbolically."
+  },
+  {
+    "id": "slice",
+    "title": "Slicing a surface",
+    "category": "Slices and intersections",
+    "about": "A slice through a sphere opens a 2D view of the cut."
+  },
+  {
+    "id": "intersections",
+    "title": "Lines and points",
+    "category": "Slices and intersections",
+    "about": "A line x = 2, y = 3 crossing a sphere, and points on and off the surface."
+  }
+]

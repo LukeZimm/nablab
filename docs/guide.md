@@ -1,0 +1,362 @@
+# Nablab guide
+
+Nablab draws graphs in three dimensions and helps you explore multivariable calculus: surfaces, curves,
+slices, derivatives, gradients, tangent planes, critical points and more. This guide starts from the very
+beginning, so you don't need to have used a graphing calculator before.
+
+> **Tip:** boxes like the one below hold expressions you can try. In the app, press **Add to graph** to add
+> them to your graph. You can always undo by deleting the rows again (the **×** at the end of a row).
+
+```nablab
+z = x^2/10 - y^2/10
+```
+
+Want to see what Nablab can do first? Open **Help > Examples** for ready-made graphs (also on the
+[examples page](examples.html)).
+
+## Getting started
+
+1. Click the empty row in the **Expressions** list on the left. It says *Type an expression*.
+2. Type `z = x^2 + y^2` and watch the surface appear in the 3D view on the right.
+3. Drag in the 3D view to turn it around. Scroll to zoom in and out.
+4. Press **Enter** to start a new row and type another expression, for example `z = 5`.
+5. Click a surface to see the coordinates of that point and the slopes there.
+
+```nablab
+z = x^2 + y^2
+z = 5
+```
+
+That's all you need to begin. The rest of this guide explains each part in more detail.
+
+## The screen
+
+- **Expressions** (left): one row per thing to draw. Each row has a coloured dot, the expression and a short
+  note under it saying what it draws (or what's wrong).
+- **The 3D view** (right): a box with the x, y and z axes, showing everything in the list.
+- **Menus** (top left): **File** (open, save, export a picture), **View** (more views, arranging them) and
+  **Help** (this guide, examples, about).
+- **The toolbar** under *Expressions*: buttons that insert things that are awkward to type, such as square
+  roots, derivatives, integrals and sums.
+- **⌂** and **⚙** (top right of the 3D view): reset the view, and open the graph settings.
+
+## Typing expressions
+
+Type expressions the way you would write them on paper, using `^` for powers.
+
+| You type | You get |
+|---|---|
+| `x^2 + 3x - 1` | x² + 3x − 1 |
+| `2x y` or `2xy` | 2·x·y (no `*` needed) |
+| `x^2y` | x²·y (the power is just the next number or letter) |
+| `x^(2y)` | x to the power 2y (use brackets for longer powers) |
+| `1/2x` | 1/(2x) |
+| `(x + 1)/2` | half of x + 1 |
+| `sqrt(x)`, `root(3, x)` | square root, cube root |
+| `abs(x)` or `|x|` | absolute value |
+| `sin x`, `sin(2x)`, `sin^2 x` | sine of x, sine of 2x, (sin x)² |
+| `pi`, `e` | π and Euler's number e |
+| `theta`, `phi`, `rho` | the Greek letters θ, φ, ρ |
+
+A few things worth knowing:
+
+- **Multiplication is automatic.** `2x`, `xy` and `(x + 1)(x - 1)` all multiply. Letters next to each other
+  are separate variables (`xy` is x times y), except for names Nablab knows, like `sin`, `pi` or `theta`.
+- **Functions without brackets** take what follows them: `sin 2x` is sin(2x) and `sin x cos y` is
+  sin(x)·cos(y). Use brackets when in doubt.
+- **Angles are in radians**: `sin(pi/2)` is 1.
+- `e` always means the number e (about 2.718), so you can't write `2e3` for 2000.
+- **LaTeX works too**, if you know it: `\frac{x}{2}`, `\sqrt{x}`, `\sin`, `\theta`, `\cdot`. Right-click a row's
+  dot and choose **Copy as LaTeX** to get any expression back as LaTeX.
+
+While you type, the row shows a typeset preview under the text field. When you click elsewhere, the row
+shows the typeset expression; click it to edit it again.
+
+## What you can graph
+
+### Surfaces z = f(x, y)
+
+The most common kind of graph: for every point (x, y) on the floor, the surface is at height z. If you leave
+out `z =`, Nablab adds it for you.
+
+```nablab
+z = sin(x) cos(y)
+x^2/10 - y^2/10
+```
+
+You can also solve for x or y instead: `x = ...` and `y = ...` work the same way, just sideways.
+
+```nablab
+x = y^2/10 - z^2/10
+```
+
+### Equations in x, y and z
+
+Any equation in x, y and z draws the surface where it's true, like a sphere or a plane. These are sometimes
+called *implicit* surfaces.
+
+```nablab
+x^2 + y^2 + z^2 = 25
+x + y + z = 3
+```
+
+If an equation doesn't use one of the letters, the shape stretches along that axis. For example
+`x^2 + y^2 = 16` is a cylinder around the z-axis: the circle x² + y² = 16 at every height.
+
+```nablab
+x^2 + y^2 = 16
+```
+
+### Cylindrical and spherical coordinates
+
+Instead of x and y you can use the distance r from the z-axis and the angle θ (`theta`) around it, measured
+from the x-axis. With z this is *cylindrical* coordinates.
+
+```nablab
+r = 4
+z = 6 - r
+```
+
+For *spherical* coordinates use ρ (`rho`), the distance from the origin, and φ (`phi`), the angle down from
+the top (the +z direction), together with θ.
+
+```nablab
+rho = 6
+rho = 6 + sin(4theta) sin(4phi)
+```
+
+### Curves and parametric surfaces
+
+A point written with a letter in it, like (x(t), y(t), z(t)), traces a curve as t changes. Under the row you
+can change the range of t (it starts as 0 to 1).
+
+```nablab
+(6cos(8pi t), 6sin(8pi t), 20t - 10)
+```
+
+With two letters u and v you get a surface. Both go from 0 to 1 unless you change them.
+
+```nablab
+((6 + 2cos(2pi v)) cos(2pi u), (6 + 2cos(2pi v)) sin(2pi u), 2sin(2pi v))
+```
+
+### Points and lines
+
+A point is three numbers in brackets. Nablab draws it as a dot and tells you which surfaces it lies on.
+
+```nablab
+(3, 4, 0)
+```
+
+A line parallel to an axis is written as two equations separated by a comma, like `x = 2, y = 3`. Nablab
+marks and lists the places where the line crosses each surface.
+
+```nablab
+x^2 + y^2 + z^2 = 36
+x = 2, y = 3
+```
+
+### Restrictions and pieces
+
+A condition in curly braces at the end keeps only the part of the graph where the condition is true.
+
+```nablab
+z = x y / 10 {x > 0}
+```
+
+Curly braces with colons make a function in pieces: `{condition: value, otherwise}`.
+
+```nablab
+z = {x > 0: x^2/10, -x/2}
+```
+
+## Moving around the 3D view
+
+| To | Do this |
+|---|---|
+| Turn the graph around | Drag with the left mouse button |
+| Slide the graph | Drag with the right mouse button, or hold Shift and drag |
+| Zoom in or out | Scroll, or pinch on a trackpad |
+| Move the camera closer or farther | Hold Alt (Option on a Mac) and scroll |
+| Look straight along an axis | Click an axis end of the little x/y/z figure in the bottom-left corner |
+| Go back to the starting camera | Double-click the view |
+| Reset zoom and camera | Click **⌂** in the top-right corner |
+
+**Zooming changes the axis ranges**, not the size of the box: zoom in and the numbers on the axes get
+closer together while the box stays the same size. Surfaces are drawn again in more detail as you zoom in.
+
+To type exact ranges, click **⚙** (Graph settings) and fill in the smallest and largest value for each axis.
+You can type expressions there too, such as `2pi`.
+
+## Changing how things look
+
+Right-click a row's coloured dot to change that row:
+
+- **Colour** and **Opacity** (how see-through the surface is).
+- **Mesh lines**: the grid of lines drawn on a surface.
+- **Shading**: *Flat* (one even colour), *Lit* (lit from one side, which shows the shape better) or *Default*
+  (whatever the graph settings say).
+- **Learning tools** (see [Learning tools](#learning-tools)), **Copy as LaTeX**, **Copy as text** and
+  **Delete expression**.
+
+Click a row's dot to hide or show it without deleting it.
+
+The graph settings (**⚙**) control the whole graph: axis ranges, **Lock aspect ratio** (draw the axes to
+the same scale instead of always as a cube), **Perspective** or **Orthographic** projection, the bounding
+box, tick labels, axes, the grid, lit shading and the colour **Theme** (system, light or dark).
+
+## Inspecting a point
+
+- **Hover** over a surface to see the coordinates of the point under the mouse.
+- **Click** a surface to pin that point. A card shows its coordinates, the slopes ∂z/∂x and ∂z/∂y (or the
+  value of the equation and its gradient for equations in x, y and z) and the direction straight out of the
+  surface (the *normal*).
+- Press **Esc** or the **×** on the card to unpin the point.
+
+The card can also show the [learning tools at a point](#at-a-point).
+
+## Slices and 2D views
+
+A row starting with `slice` cuts everything with a plane. The cut shows up as darker curves in 3D and in its
+own 2D view, opened as a new tab next to the 3D view.
+
+```nablab
+x^2 + y^2 + z^2 = 49
+slice z = 2
+```
+
+- Under the row, drag the **offset** slider to move the plane (↺ goes back to the typed plane).
+- Choose what the 2D view shows: **slice** (only the cut), **shadow** (the whole surface squashed flat onto
+  the plane, like a shadow) or **contours** (cuts at several heights, like the contour lines on a map).
+- In the 2D view, drag to slide, scroll to zoom and double-click to fit the drawing again.
+- The plane can be tilted: `slice x + y = 0` or `slice x + 2y - z = 3`.
+
+## Calculus
+
+### Derivatives
+
+Write `d/dx` in front of an expression in brackets, or use the **d/dx** and **∂/∂y** buttons. Nablab works
+out the derivative exactly (not just as a number) and shows the result under the row.
+
+```nablab
+z = d/dx (x^2 y / 5)
+z = d/dy (sin(x) cos(y))
+```
+
+When the expression has several variables the derivative is shown with ∂, the usual symbol for a *partial*
+derivative: you differentiate with respect to one letter while treating the others as constants.
+
+### Gradient
+
+The gradient ∇f collects all the partial derivatives into a vector: (∂f/∂x, ∂f/∂y). Type `grad` or `∇`, or
+use the **∇** button. The row shows the worked-out vector. Drawing a field of gradient arrows is one of the
+[learning tools](#for-a-whole-surface).
+
+### Integrals, sums and products
+
+Definite integrals are worked out numerically for every point. The variable after `d` is the one you
+integrate over; the limits can depend on x and y.
+
+```nablab
+z = int_0^x sin(t) dt
+z = sum_{n=1}^{5} sin(n x)/n
+```
+
+Use **∫**, **Σ** and **Π** in the toolbar to insert these. Sums and products need whole-number limits.
+
+## Learning tools
+
+### At a point
+
+Click a surface written as z = f(x, y) to pin a point, then tick the boxes on its card:
+
+- **Tangent plane**: the flat plane that just touches the surface at the point, with its equation, for example
+  `z = 9 + 2(x − 1) + 8(y − 2)`.
+- **Traces**: the curves you get by walking from the point in the x direction and in the y direction, with
+  their tangent lines. Their slopes are the partial derivatives ∂z/∂x and ∂z/∂y.
+- **Gradient**: an arrow showing ∇f, the direction in which the surface climbs fastest.
+- **Directional derivative**: the slope in any direction you choose. Set the direction with the slider, or
+  drag the tip of the orange arrow in the 3D view. The card shows the working: D_u f = ∇f · u.
+
+### For a whole surface
+
+Right-click the coloured dot of a z = f(x, y) row and look under **Learning tools**:
+
+- **Level curves below**: contour lines of the surface (where it has the same height) drawn on the floor of
+  the box, like a map.
+- **Gradient field**: arrows of ∇f on the floor. They point uphill and cross the level curves at right
+  angles.
+- **Critical points**: the places where the surface is flat (∇f = 0), labelled *max*, *min* or *saddle* using
+  the second-derivative test.
+- **Constrained extrema**: pick another row (an equation in x and y, like a circle) and Nablab finds the
+  highest and lowest points of the surface along it, using Lagrange multipliers.
+
+```nablab
+z = x y / 5
+x^2 + y^2 = 25
+```
+
+Try it: add the two rows above, right-click the first row's dot and choose *on expression 2* under
+**Constrained extrema**.
+
+## Several views
+
+- **View > New 3D view** opens another 3D view with its own camera.
+- Drag a view's tab to put views side by side, above each other, or out into a separate window.
+- **View** also has ready-made arrangements: *Side by side*, *Stacked*, *Grid (2×2)* and *All in tabs*.
+- The arrangement is saved with your graph.
+
+## Saving, opening and exporting
+
+- **File > Save** (Ctrl+S) saves your graph as a `.json` file, including the colours, ranges, camera and views.
+  In the browser it downloads the file.
+- **File > Open** (Ctrl+O) opens a saved graph. You can also drop a graph file onto the window.
+- **File > Export view as PNG** (Ctrl+Shift+E) saves a picture of the 3D view at any size you choose, for
+  example 1920 × 1080. To export another view (such as a 2D slice view), right-click its tab and choose
+  **Export as PNG**.
+- **Copy as LaTeX** and **Copy as text** (right-click a row's dot) copy one expression, for example to paste into
+  a document.
+
+## Keyboard and mouse
+
+| Key | Does |
+|---|---|
+| Enter | New row below the one you're typing in |
+| Up / Down arrow | Move to the row above or below |
+| Backspace in an empty row | Delete the row |
+| Esc | Stop typing; unpin the pinned point |
+| Ctrl+S, Ctrl+Shift+S | Save, save as |
+| Ctrl+O | Open |
+| Ctrl+Shift+E | Export the 3D view as a picture |
+| F1 | This guide |
+
+On a Mac, use Cmd instead of Ctrl. The mouse controls for the 3D view are in
+[Moving around the 3D view](#moving-around-the-3d-view).
+
+## When something goes wrong
+
+- **Red text under a row** explains what Nablab didn't understand, for example a missing bracket. The part
+  of the expression it's about is named in the message.
+- **"no solutions in view"** or **"outside the visible range"**: the surface exists, just not inside the box.
+  Zoom out or change the ranges in **⚙**.
+- **"no real values in view"**: for example `sqrt(-1 - x^2)` has no real values anywhere.
+- **"very detailed: shown simplified"**: the surface has more detail than Nablab draws at once. Zoom in to see
+  a part of it more closely.
+- **"not supported yet"**: some things are planned but not done, such as defining your own functions
+  (`f(x) = ...`), sliders (`a = 2`) and inequalities that fill a region (`x^2 + y^2 < 1`).
+- If the graph looks odd, try **⌂** to reset the view.
+
+## Function reference
+
+| Kind | Functions |
+|---|---|
+| Roots and powers | `sqrt`, `root(n, x)`, `exp`, `^` |
+| Logarithms | `ln` (base e), `log` (base 10), `log_2 x` (any base) |
+| Trigonometry | `sin`, `cos`, `tan`, `sec`, `csc`, `cot` |
+| Inverse trigonometry | `asin`, `acos`, `atan`, `atan2(y, x)` (also `arcsin` and so on), `asec`, `acsc`, `acot` |
+| Hyperbolic | `sinh`, `cosh`, `tanh`, `sech`, `csch`, `coth`, `asinh`, `acosh`, `atanh` |
+| Rounding and sign | `abs`, `floor`, `ceil`, `round`, `sign` |
+| Other | `min(a, b)`, `max(a, b)`, `mod(a, b)`, `n!` (factorial) |
+| Calculus | `d/dx (...)`, `diff(f, x)`, `grad f`, `int_a^b ... dt`, `sum_{n=1}^{N} ...`, `prod_{n=1}^{N} ...` |
+| Constants | `pi` (π), `tau` (τ = 2π), `e` |
+| Coordinates | `x`, `y`, `z`, `r`, `theta` (θ), `rho` (ρ), `phi` (φ) |

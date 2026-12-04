@@ -113,7 +113,14 @@ const FRAME_BUDGET_MS: f64 = 10.0;
 #[derive(Default)]
 pub struct MeshJobs {
     slots: HashMap<u64, Slot>,
-    next_generation: u64,
+}
+
+/// Mesh generations are unique for the whole app, not per [`MeshJobs`]: after opening a graph (fresh jobs, reused row
+/// ids) a new mesh must never look like an old one already uploaded to the GPU.
+static NEXT_GENERATION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+
+fn next_generation() -> u64 {
+    NEXT_GENERATION.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
 }
 
 /// Starts the mesher for a key. Parametric ranges must already be resolved to finite bounds
@@ -234,9 +241,8 @@ impl MeshJobs {
             if let Some(mesh) = done
                 && let Some(r) = slot.running.take()
             {
-                self.next_generation += 1;
                 slot.ready = Some(Ready {
-                    generation: self.next_generation,
+                    generation: next_generation(),
                     key: r.key.clone(),
                     mesh: Arc::new(mesh),
                 });
@@ -264,11 +270,10 @@ impl MeshJobs {
             }
             match finished {
                 Some(mesh) => {
-                    self.next_generation += 1;
                     let key = r.key.clone();
                     slot.running = None;
                     slot.ready = Some(Ready {
-                        generation: self.next_generation,
+                        generation: next_generation(),
                         key,
                         mesh: Arc::new(mesh),
                     });
@@ -336,6 +341,21 @@ mod tests {
         jobs.update(&[(1, k.clone())], &noop());
         assert!(!jobs.busy(1), "no new job for the same inputs");
         assert_eq!(jobs.ready(1).unwrap().generation, g);
+    }
+
+    #[test]
+    fn generations_stay_unique_across_fresh_job_sets() {
+        // Opening a graph replaces the jobs while row ids repeat: the GPU must not mistake the new mesh for the old.
+        let mut a = MeshJobs::default();
+        a.update(&[(0, key("z = x", 10.0))], &noop());
+        a.wait_all(&noop());
+        let mut b = MeshJobs::default();
+        b.update(&[(0, key("z = y", 10.0))], &noop());
+        b.wait_all(&noop());
+        assert_ne!(
+            a.ready(0).unwrap().generation,
+            b.ready(0).unwrap().generation
+        );
     }
 
     #[test]

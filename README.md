@@ -1,15 +1,45 @@
 # Nablab ∇
 
 A 3D graphing calculator for exploring surfaces and learning multivariable calculus.
-It runs as a native desktop app and in the browser (WebAssembly). Built in Rust with egui and wgpu.
+It runs in the browser and as a desktop app for Windows, macOS and Linux. Built in Rust with egui and wgpu.
 
-> **Status:** in development. Working: explicit, implicit, parametric and polar surfaces; curves and points;
-> picking and intersections; slices with shadow/contour projections and a 2D view; docked views; symbolic
-> derivatives and numeric integrals; learning tools (tangent plane, traces, gradient, directional derivative,
-> level curves, critical points, Lagrange multipliers); open/save; PNG export at any size; light/dark theme. Next: docs, then the first
-> release (v0.1.0). Try it at
-> https://lukezimm.github.io/nablab/ (updated at milestones). See [`overview.md`](overview.md) for the full plan,
+**[Open Nablab in your browser](https://lukezimm.github.io/nablab/)** ·
+**[Guide](https://lukezimm.github.io/nablab/guide.html)** ·
+**[Examples](https://lukezimm.github.io/nablab/examples.html)**
+
+> **Status:** in development, first release (v0.1.0) coming soon. Working: explicit, implicit, parametric and polar
+> surfaces; curves and points; picking and intersections; slices with shadow/contour projections and a 2D view;
+> docked views; symbolic derivatives and numeric integrals; learning tools (tangent plane, traces, gradient,
+> directional derivative, level curves, critical points, Lagrange multipliers); open/save; PNG export at any size;
+> light/dark theme; a built-in guide and examples gallery. See [`overview.md`](overview.md) for the full plan,
 > requirements, design decisions and roadmap.
+
+## Before you start
+
+- **New to Nablab?** Read the **[guide](docs/guide.md)**. It starts from the very beginning and explains every
+  feature with examples you can add to your graph in one click. In the app it's under **Help > Guide** (F1), and
+  it's also [on the website](https://lukezimm.github.io/nablab/guide.html).
+- **Want to see what it can do?** Browse the **[examples](https://lukezimm.github.io/nablab/examples.html)**:
+  saddles, spheres, tori, a gyroid, a Möbius strip, level curves, critical points, Lagrange multipliers and more.
+  In the app they're under **Help > Examples**.
+- **In the browser:** use a recent Chrome, Edge, Firefox or Safari on a computer (phones and tablets aren't
+  supported yet). It uses WebGPU where available and WebGL 2 otherwise. Everything runs on your computer; nothing
+  is uploaded. Saving downloads a `.json` file, and opening asks for one.
+- **On the desktop:** download the archive for your system from the
+  [releases page](https://github.com/LukeZimm/nablab/releases) (from v0.1.0), unpack it and run `nablab`
+  (`nablab.exe` on Windows). It's a single file with nothing to install. You need a graphics card or driver with
+  Vulkan, Metal, DirectX 12 or OpenGL support (any computer from the last ten years or so). The app isn't signed
+  yet, so the first time you open it, macOS says the developer can't be verified (choose *Open Anyway* in
+  System Settings > Privacy & Security) and Windows may show a SmartScreen warning (*More info > Run anyway*).
+- **Your graphs** are plain `.json` files you can keep, share and open again. Pictures export as PNG at any size.
+
+## Quick start
+
+1. Click the empty row on the left and type `z = x^2 - y^2`.
+2. Drag in the 3D view to turn it, scroll to zoom, right-drag to slide.
+3. Press Enter for a new row and try `x^2 + y^2 + z^2 = 25`.
+4. Click a surface to see the point's coordinates and slopes, and tick *Tangent plane* on its card.
+5. Right-click a row's coloured dot for colours and the learning tools.
 
 ## What you can type
 
@@ -25,20 +55,29 @@ It runs as a native desktop app and in the browser (WebAssembly). Built in Rust 
 | Calculus | `z = d/dx (x^2 y)`, `∇(x^2 + y^2)`, `int_0^x sin(t) dt`, `sum_{n=1}^{10} 1/n^2` |
 
 LaTeX input works too (`\frac{1}{2}`, `\sqrt{x}`, `\int_0^1 x\,dx`). The toolbar above the list inserts √, ∫, Σ, d/dx, ∇ …
-Right-click a row's colour dot for colour, opacity, shading, *Copy as LaTeX* and — for surfaces `z = f(x, y)` — the
+Right-click a row's colour dot for colour, opacity, shading, *Copy as LaTeX* and, for surfaces `z = f(x, y)`, the
 learning tools: level curves, gradient field, critical points and extrema on a constraint curve.
 
 **Learning at a point:** click a surface to pin a point; its card shows the coordinates and partial derivatives and
 can turn on the tangent plane, traces, gradient arrow and directional derivative (drag the orange arrow's tip to turn
 it), each with its formula.
 
-**Views:** *View → New 3D view* and *Arrange views* (side by side, stacked, grid, tabs); slice rows open 2D views.
+**Views:** *View > New 3D view* and *Arrange views* (side by side, stacked, grid, tabs); slice rows open 2D views.
 Tabs can be dragged into splits or out as windows; the layout is saved with the graph.
 
 **Mouse:** drag = rotate, right-drag or Shift+drag = pan, scroll or pinch = zoom the axis ranges, Alt+scroll =
 camera distance, double-click = reset, click a surface = inspect the point. **Keys:** Enter = new row, ↑/↓ = move between
 rows, Esc = stop editing / unpin, Ctrl+S / Ctrl+O = save / open, Ctrl+Shift+E = export the view as a PNG of any size
-(a view's tab menu exports that view).
+(a view's tab menu exports that view), F1 = guide.
+
+## Documentation
+
+- [`docs/guide.md`](docs/guide.md): the user guide. The app shows the copy it was built with (Help > Guide), and the
+  website's `guide.html` is generated from it, so editing this one file updates all three.
+- [`docs/examples/`](docs/examples): the example graphs, ordinary graph files listed in `examples.json` (title,
+  category, description) with thumbnails in `thumbs/`. To add one: save a graph there, list it in `examples.json`
+  and regenerate the thumbnails with `cargo test -p nablab --test ui make_example_thumbnails -- --ignored`.
+- [`overview.md`](overview.md): requirements, architecture, design decisions and roadmap (for contributors and agents).
 
 ## Build & run
 
@@ -56,6 +95,7 @@ Web version (needs [trunk](https://trunkrs.dev): `cargo install --locked trunk`)
 cd crates/nablab
 trunk serve                         # http://127.0.0.1:8080, rebuilds on change
 trunk build --release               # static site in crates/nablab/dist/
+cargo run -p nablab --example site -- dist   # adds guide.html, examples.html and thumbnails
 ```
 
 Linux build dependencies (Debian/Ubuntu): `libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libxkbcommon-dev`.
@@ -64,4 +104,5 @@ Linux build dependencies (Debian/Ubuntu): `libxcb-render0-dev libxcb-shape0-dev 
 
 Source-available under the [PolyForm Strict License 1.0.0](LICENSE): you may use it for noncommercial purposes,
 but not modify or redistribute it. This is not an open-source licence. The licence will be revisited before public
-release. Contributions are not being accepted yet (see [CONTRIBUTING.md](CONTRIBUTING.md)).
+release. Contributions are not being accepted yet (see [CONTRIBUTING.md](CONTRIBUTING.md)). Third-party licences are
+linked from the app (Help > About Nablab) and listed on the [notices page](https://lukezimm.github.io/nablab/notices.html).

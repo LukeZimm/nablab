@@ -1,0 +1,12 @@
+{
+  "format": "nablab",
+  "version": 1,
+  "expressions": [
+    {
+      "text": "z = x y / 10 {x > 0}"
+    },
+    {
+      "text": "z = {x < 0: -x, x^2/10} - 8"
+    }
+  ]
+}

@@ -1,0 +1,9 @@
+{
+  "format": "nablab",
+  "version": 1,
+  "expressions": [
+    {
+      "text": "z = 8 sin(r)/r"
+    }
+  ]
+}

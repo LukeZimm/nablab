@@ -1,0 +1,12 @@
+{
+  "format": "nablab",
+  "version": 1,
+  "expressions": [
+    {
+      "text": "(6 cos(8π t), 6 sin(8π t), 20t - 10)"
+    },
+    {
+      "text": "x^2 + y^2 = 36"
+    }
+  ]
+}

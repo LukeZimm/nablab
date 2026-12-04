@@ -1,0 +1,18 @@
+{
+  "format": "nablab",
+  "version": 1,
+  "expressions": [
+    {
+      "text": "x^2 + y^2 + z^2 = 64"
+    },
+    {
+      "text": "x = 2, y = 3"
+    },
+    {
+      "text": "(0, 0, 8)"
+    },
+    {
+      "text": "(4, 4, 4)"
+    }
+  ]
+}

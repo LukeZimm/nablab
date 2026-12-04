@@ -33,6 +33,10 @@ jobs:
       - name: Build
         working-directory: crates/nablab
         run: trunk build --release --public-url "${{ steps.pages.outputs.base_path }}/"
+      - name: Guide and examples pages (D-52)
+        run: |
+          sudo apt-get update && sudo apt-get install -y libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libxkbcommon-dev
+          cargo run -p nablab --example site -- crates/nablab/dist
       - uses: taiki-e/install-action@v2
         with:
           tool: cargo-about
