@@ -91,6 +91,13 @@ pub enum Expr {
     },
     /// `(a, b, c)`: point or parametric tuple.
     Tuple(Vec<Expr>),
+    /// `f(a, b)` where `f` is not a built-in function or coordinate: a user function call if `f` is defined
+    /// as one, otherwise a product (`a(x + 1)` = a·(x + 1)). Resolved by [`crate::defs`] before
+    /// classifying or compiling.
+    Apply {
+        name: String,
+        args: Vec<Expr>,
+    },
 }
 
 /// An expression optionally followed by relations: `a`, `a = b`, `0 < x < 1`.
@@ -195,7 +202,7 @@ impl Expr {
                 a.collect_free(out);
                 b.collect_free(out);
             }
-            Expr::Call(_, args) | Expr::Tuple(args) => {
+            Expr::Call(_, args) | Expr::Tuple(args) | Expr::Apply { args, .. } => {
                 args.iter().for_each(|a| a.collect_free(out))
             }
             Expr::Piecewise { cases, otherwise } => {
@@ -246,7 +253,9 @@ impl Expr {
                 f(a);
                 f(b);
             }
-            Expr::Call(_, args) | Expr::Tuple(args) => args.iter().for_each(f),
+            Expr::Call(_, args) | Expr::Tuple(args) | Expr::Apply { args, .. } => {
+                args.iter().for_each(f)
+            }
             Expr::Piecewise { cases, otherwise } => {
                 for (c, v) in cases {
                     c.exprs().for_each(&mut *f);
@@ -265,6 +274,93 @@ impl Expr {
         }
     }
 
+    /// Rebuilds this node with `f` applied to each direct child.
+    pub fn try_map_children<E>(
+        &self,
+        f: &mut dyn FnMut(&Expr) -> Result<Expr, E>,
+    ) -> Result<Expr, E> {
+        let b = |x: &Expr, f: &mut dyn FnMut(&Expr) -> Result<Expr, E>| f(x).map(Box::new);
+        Ok(match self {
+            Expr::Num(_) | Expr::Const(_) | Expr::Var(_) => self.clone(),
+            Expr::Neg(a) => Expr::Neg(b(a, f)?),
+            Expr::Factorial(a) => Expr::Factorial(b(a, f)?),
+            Expr::Grad(a) => Expr::Grad(b(a, f)?),
+            Expr::Bin(op, x, y) => Expr::Bin(*op, b(x, f)?, b(y, f)?),
+            Expr::Call(func, args) => {
+                Expr::Call(*func, args.iter().map(&mut *f).collect::<Result<_, _>>()?)
+            }
+            Expr::Tuple(args) => Expr::Tuple(args.iter().map(&mut *f).collect::<Result<_, _>>()?),
+            Expr::Apply { name, args } => Expr::Apply {
+                name: name.clone(),
+                args: args.iter().map(&mut *f).collect::<Result<_, _>>()?,
+            },
+            Expr::Piecewise { cases, otherwise } => {
+                let mut out = Vec::with_capacity(cases.len());
+                for (c, v) in cases {
+                    let first = f(&c.first)?;
+                    let mut rest = Vec::with_capacity(c.rest.len());
+                    for (r, e) in &c.rest {
+                        rest.push((*r, f(e)?));
+                    }
+                    out.push((Chain { first, rest }, f(v)?));
+                }
+                Expr::Piecewise {
+                    cases: out,
+                    otherwise: match otherwise {
+                        Some(o) => Some(b(o, f)?),
+                        None => None,
+                    },
+                }
+            }
+            Expr::Deriv { var, body } => Expr::Deriv {
+                var: var.clone(),
+                body: b(body, f)?,
+            },
+            Expr::Integral { var, lo, hi, body } => Expr::Integral {
+                var: var.clone(),
+                lo: b(lo, f)?,
+                hi: b(hi, f)?,
+                body: b(body, f)?,
+            },
+            Expr::BigOp {
+                kind,
+                var,
+                lo,
+                hi,
+                body,
+            } => Expr::BigOp {
+                kind: *kind,
+                var: var.clone(),
+                lo: b(lo, f)?,
+                hi: b(hi, f)?,
+                body: b(body, f)?,
+            },
+        })
+    }
+
+    /// Replaces free occurrences of several variables at once: `x - y` with x → y, y → x gives `y - x`.
+    pub fn substitute_all(&self, with: &[(&str, &Expr)]) -> Expr {
+        // Rename to placeholders no expression can contain, then fill them in.
+        let mut e = self.clone();
+        for (i, (name, _)) in with.iter().enumerate() {
+            e = e.substitute(name, &Expr::Var(format!("\u{0}{i}")));
+        }
+        for (i, (_, w)) in with.iter().enumerate() {
+            e = e.substitute(&format!("\u{0}{i}"), w);
+        }
+        e
+    }
+
+    /// Whether a user-function call or product written `f(…)` appears anywhere ([`Expr::Apply`]).
+    pub fn contains_apply(&self) -> bool {
+        if matches!(self, Expr::Apply { .. }) {
+            return true;
+        }
+        let mut found = false;
+        self.visit_children(&mut |e| found |= e.contains_apply());
+        found
+    }
+
     /// Replaces free occurrences of variable `name` with `with`.
     pub fn substitute(&self, name: &str, with: &Expr) -> Expr {
         let sub = |e: &Expr| e.substitute(name, with);
@@ -277,6 +373,10 @@ impl Expr {
             Expr::Bin(op, a, b) => Expr::Bin(*op, Box::new(sub(a)), Box::new(sub(b))),
             Expr::Call(func, args) => Expr::Call(*func, args.iter().map(sub).collect()),
             Expr::Tuple(args) => Expr::Tuple(args.iter().map(sub).collect()),
+            Expr::Apply { name: f, args } => Expr::Apply {
+                name: f.clone(),
+                args: args.iter().map(sub).collect(),
+            },
             Expr::Piecewise { cases, otherwise } => Expr::Piecewise {
                 cases: cases
                     .iter()

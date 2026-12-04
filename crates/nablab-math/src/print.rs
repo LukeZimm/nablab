@@ -171,6 +171,12 @@ fn text(e: &Expr, out: &mut String) {
             join_text(items, out);
             out.push(')');
         }
+        Expr::Apply { name, args } => {
+            out.push_str(name);
+            out.push('(');
+            join_text(args, out);
+            out.push(')');
+        }
     }
 }
 
@@ -376,6 +382,10 @@ fn latex(e: &Expr, out: &mut String) {
             out.push_str("}\\left(");
             latex(body, out);
             out.push_str("\\right)");
+        }
+        Expr::Apply { name, args } => {
+            out.push_str(&var_latex(name));
+            latex(&Expr::Tuple(args.clone()), out);
         }
         Expr::Tuple(items) => {
             out.push_str("\\left(");

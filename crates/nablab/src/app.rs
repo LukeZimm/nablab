@@ -118,12 +118,37 @@ impl NablabApp {
         app
     }
 
+    /// Moves playing sliders on (D-58); returns whether any is playing.
+    fn animate_sliders(&mut self, ctx: &egui::Context) -> bool {
+        let dt = f64::from(ctx.input(|i| i.stable_dt)).min(0.1);
+        let mut any = false;
+        for row in &mut self.doc.rows {
+            if !row.slider.playing {
+                continue;
+            }
+            match row.slider_value() {
+                Some((name, v)) => {
+                    let next = row.slider.advance(v, dt);
+                    row.set_slider_value(&name, next);
+                    any = true;
+                }
+                None => row.slider.playing = false,
+            }
+        }
+        if any {
+            ctx.request_repaint();
+        }
+        any
+    }
+
     /// Draws the whole UI. Separate from [`eframe::App::ui`] so tests can drive it without a `Frame`.
     pub fn show(&mut self, ui: &mut egui::Ui) {
         if !self.fonts_installed {
             install_fonts(ui.ctx());
             self.fonts_installed = true;
         }
+        let animating = self.animate_sliders(ui.ctx());
+        self.doc.sync_env();
 
         egui::Panel::left("expressions")
             .resizable(true)
@@ -156,6 +181,8 @@ impl NablabApp {
                         .or_insert_with(|| n.to_owned());
                 }
                 expr_list::show(ui, &mut self.doc, &mut self.list, &self.jobs, &notes);
+                // Edits and slider moves take effect this frame.
+                self.doc.sync_env();
             });
 
         // Slice views follow the visible slice rows.
@@ -290,6 +317,8 @@ impl NablabApp {
         }
 
         // After all edits of this frame (typing, zooming): start/refresh meshing jobs.
+        self.doc.sync_env();
+        self.jobs.finish_outdated = animating || self.list.sliding;
         let wanted = scene::wanted(&mut self.doc);
         let ctx = ui.ctx().clone();
         self.jobs.update(&wanted, &move || ctx.request_repaint());

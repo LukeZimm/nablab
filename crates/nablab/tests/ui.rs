@@ -36,7 +36,9 @@ fn text_inputs(h: &Harness<'_, NablabApp>) -> usize {
 
 /// Types into the row currently being edited.
 fn type_expr(h: &mut Harness<'_, NablabApp>, text: &str) {
-    h.get_by_role(egui::accesskit::Role::TextInput)
+    h.query_all_by_role(egui::accesskit::Role::TextInput)
+        .find(|n| n.is_focused())
+        .expect("a focused text field")
         .type_text(text);
     h.run();
 }
@@ -72,8 +74,8 @@ fn bad_input_shows_error_and_unsupported_input_explains_why() {
     type_expr(&mut h, "x + ");
     h.get_by_label_contains("⚠");
     let mut h = harness();
-    type_expr(&mut h, "a = 2");
-    h.get_by_label_contains("⚠");
+    type_expr(&mut h, "x^2 + y^2 < 1");
+    h.get_by_label_contains("coming later");
 }
 
 #[test]
@@ -1162,7 +1164,7 @@ fn examples_open_from_help_and_ask_before_replacing_a_graph() {
 }
 
 /// Regenerates the gallery thumbnails in `docs/examples/thumbs/` (D-53), drawing each example with the PNG export:
-/// `cargo test -p nablab --test ui make_example_thumbnails -- --ignored`
+/// `cargo test -p nablab --test ui make_example_thumbnails -- --ignored` (set `NABLAB_THUMBS=id,…` for only some)
 #[test]
 #[ignore = "writes files; run by hand after changing the examples"]
 fn make_example_thumbnails() {
@@ -1185,7 +1187,14 @@ fn make_example_thumbnails() {
         });
     h.run();
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/examples/thumbs");
+    // NABLAB_THUMBS=id,id… redraws only those.
+    let only: Option<Vec<String>> = std::env::var("NABLAB_THUMBS")
+        .ok()
+        .map(|v| v.split(',').map(str::to_owned).collect());
     for e in nablab::examples::list() {
+        if only.as_ref().is_some_and(|o| !o.contains(&e.id)) {
+            continue;
+        }
         h.state_mut().open_example(&e.id);
         for _ in 0..3 {
             h.run();
@@ -1215,4 +1224,95 @@ fn make_example_thumbnails() {
         let png = out.lock().unwrap().pop().expect("exported");
         std::fs::write(dir.join(format!("{}.png", e.id)), png).unwrap();
     }
+}
+
+#[test]
+fn undefined_letters_offer_sliders_and_enter_makes_them_all() {
+    // REQ: IN-9, D-57
+    let mut h = harness();
+    type_expr(&mut h, "z = a x^2");
+    h.get_by_label_contains("'a' is not defined");
+    h.get_by_label("add slider:");
+    h.get_by_role_and_label(egui::accesskit::Role::Button, "a")
+        .click();
+    h.run();
+    let texts = |h: &Harness<'_, NablabApp>| -> Vec<String> {
+        h.state().doc.rows.iter().map(|r| r.text.clone()).collect()
+    };
+    assert_eq!(texts(&h), ["z = a x^2", "a = 1"]);
+    assert!(h.query_by_label_contains("⚠").is_none());
+    h.get_by_label("Value of a");
+    h.get_by_label_contains("surface, z as a function");
+
+    // Enter in a row with several undefined letters adds a slider for each, then a new row.
+    let mut h = harness();
+    type_expr(&mut h, "z = k x + m y");
+    h.key_press(Key::Enter);
+    h.run();
+    assert_eq!(texts(&h), ["z = k x + m y", "k = 1", "m = 1", ""]);
+    assert_eq!(h.state().list.editing, Some(h.state().doc.rows[3].id));
+    h.get_by_label("Value of k");
+    h.get_by_label("Value of m");
+}
+
+#[test]
+fn a_slider_drives_the_rows_that_use_it() {
+    // REQ: IN-9, D-58
+    let mut h = harness();
+    type_expr(&mut h, "a = 2");
+    h.key_press(Key::Enter);
+    h.run();
+    type_expr(&mut h, "f(x, y) = a x y");
+    h.key_press(Key::Escape);
+    h.run();
+    // The function of x and y is drawn (D-59).
+    h.get_by_label_contains("surface, z as a function");
+    let plot =
+        |h: &mut Harness<'_, NablabApp>| h.state_mut().doc.rows[1].analysis().plot().cloned();
+    let before = plot(&mut h);
+    // Keyboard on the slider moves the value; the row's text follows.
+    h.get_by_label("Value of a").focus();
+    h.run();
+    h.key_press(Key::ArrowRight);
+    h.run();
+    let text = h.state().doc.rows[0].text.clone();
+    assert_ne!(text, "a = 2", "slider didn't move");
+    assert!(text.starts_with("a = 2."), "{text}");
+    assert_ne!(plot(&mut h), before);
+
+    // Play animates the value; Pause stops it.
+    h.get_by_label("Play a").click();
+    for _ in 0..5 {
+        h.step();
+    }
+    assert!(h.state().doc.rows[0].slider.playing);
+    let moved = h.state().doc.rows[0].text.clone();
+    assert_ne!(moved, text);
+    h.get_by_label("Pause a").click();
+    h.run();
+    assert!(!h.state().doc.rows[0].slider.playing);
+}
+
+#[test]
+fn slider_ends_and_step_are_editable() {
+    // REQ: D-58
+    let mut h = harness();
+    type_expr(&mut h, "b = 3");
+    h.key_press(Key::Escape);
+    h.run();
+    h.get_by_label("Highest of b").click();
+    h.run();
+    h.get_by_label("Highest of b").type_text("5");
+    h.run();
+    assert_eq!(h.state().doc.rows[0].slider.max, "5");
+    h.get_by_label("Slider settings for b").click();
+    h.run();
+    h.get_by_label("Step of b").click();
+    h.run();
+    h.get_by_label("Step of b").type_text("0.5");
+    h.run();
+    assert_eq!(h.state().doc.rows[0].slider.step, "0.5");
+    h.get_by_label("2×").click();
+    h.run();
+    assert_eq!(h.state().doc.rows[0].slider.speed, 2.0);
 }

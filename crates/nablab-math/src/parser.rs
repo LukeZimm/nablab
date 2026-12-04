@@ -314,10 +314,23 @@ impl Parser {
                         body: Box::new(body),
                     });
                 }
-                let name = self.ident("a variable")?;
+                let mut name = self.ident("a variable")?;
                 if self.eat(&Tok::Underscore) {
                     let sub = self.subscript_text()?;
-                    return Ok(Expr::Var(format!("{name}_{sub}")));
+                    name = format!("{name}_{sub}");
+                }
+                // `f(…)`: a user function call or a product, decided once definitions are known (crate::defs).
+                if self.peek() == Some(&Tok::LParen) && !crate::classify::is_reserved_var(&name) {
+                    self.pos += 1;
+                    let saved = self.abs_depth;
+                    self.abs_depth = 0;
+                    let mut args = vec![self.expr(0)?];
+                    while self.eat(&Tok::Comma) {
+                        args.push(self.expr(0)?);
+                    }
+                    self.abs_depth = saved;
+                    self.expect(&Tok::RParen, "')'")?;
+                    return Ok(Expr::Apply { name, args });
                 }
                 Ok(Expr::Var(name))
             }

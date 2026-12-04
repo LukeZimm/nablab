@@ -10,7 +10,8 @@ It runs in the browser and as a desktop app for Windows, macOS and Linux. Built 
 > **Status:** in development, first release (v0.1.0) coming soon. Working: explicit, implicit, parametric and polar
 > surfaces; curves and points; picking and intersections; slices with shadow/contour projections and a 2D view;
 > docked views; symbolic derivatives and numeric integrals; learning tools (tangent plane, traces, gradient,
-> directional derivative, level curves, critical points, Lagrange multipliers); open/save; PNG export at any size;
+> directional derivative, level curves, critical points, Lagrange multipliers); sliders (with animation) and your
+> own functions; open/save; PNG export at any size;
 > light/dark theme; a built-in guide and examples gallery. See [`overview.md`](overview.md) for the full plan,
 > requirements, design decisions and roadmap.
 
@@ -53,6 +54,8 @@ It runs in the browser and as a desktop app for Windows, macOS and Linux. Built 
 | Slice | `slice z = 1`, `slice x + 2y - z = 3` (opens a 2D view; shadow and contour modes) |
 | Restriction | `z = x y {x > 0}`, piecewise `{x > 0: x, -x}` |
 | Calculus | `z = d/dx (x^2 y)`, `∇(x^2 + y^2)`, `int_0^x sin(t) dt`, `sum_{n=1}^{10} 1/n^2` |
+| Slider | `a = 2` (any letter that isn't x, y, z, r, θ, φ, ρ, t, u, v); then `z = a x^2`. Enter in a row that uses an undefined letter adds its slider; ▶ animates it |
+| Your own function | `f(x, y) = x y` (also drawn), `g(t) = t^2`, then `z = f(x, y) + g(y)` |
 
 LaTeX input works too (`\frac{1}{2}`, `\sqrt{x}`, `\int_0^1 x\,dx`). The toolbar above the list inserts √, ∫, Σ, d/dx, ∇ …
 Right-click a row's colour dot for colour, opacity, shading, *Copy as LaTeX* and, for surfaces `z = f(x, y)`, the

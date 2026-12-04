@@ -66,6 +66,33 @@ pub struct ExprFile {
     /// Learning tools turned on for the row (D-41).
     #[serde(skip_serializing_if = "is_default")]
     pub tools: ToolsFile,
+    /// Parameter rows: the slider's range, step and speed (D-58); the value is in `text`.
+    #[serde(skip_serializing_if = "is_default")]
+    pub slider: SliderFile,
+}
+
+/// Saved [`Slider`](crate::state::Slider) settings (empty = default).
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+#[serde(default)]
+pub struct SliderFile {
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub min: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub max: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub step: String,
+    pub speed: f64,
+}
+
+impl Default for SliderFile {
+    fn default() -> Self {
+        Self {
+            min: String::new(),
+            max: String::new(),
+            step: String::new(),
+            speed: 1.0,
+        }
+    }
 }
 
 /// Saved [`RowTools`](crate::learn::RowTools); the constraint row is stored by its position in the list.
@@ -95,6 +122,7 @@ impl Default for ExprFile {
             slice_offset: 0.0,
             projection: ProjectionFile::None,
             tools: ToolsFile::default(),
+            slider: SliderFile::default(),
         }
     }
 }
@@ -266,6 +294,12 @@ pub fn to_file(doc: &Document, camera: &Camera, layout: Option<&SavedLayout>) ->
                         .constraint
                         .and_then(|c| doc.rows.iter().position(|o| o.id == c)),
                 },
+                slider: SliderFile {
+                    min: r.slider.min.clone(),
+                    max: r.slider.max.clone(),
+                    step: r.slider.step.clone(),
+                    speed: r.slider.speed,
+                },
             })
             .collect(),
         view: ViewFile::from(&doc.view_box),
@@ -345,6 +379,17 @@ pub fn from_file(file: &GraphFile) -> Result<Loaded, LoadError> {
                     .filter(|&c| c < n && c != i)
                     .map(|c| c as u64),
             };
+            r.slider = crate::state::Slider {
+                min: e.slider.min.clone(),
+                max: e.slider.max.clone(),
+                step: e.slider.step.clone(),
+                speed: if e.slider.speed.is_finite() && e.slider.speed > 0.0 {
+                    e.slider.speed.min(16.0)
+                } else {
+                    1.0
+                },
+                ..Default::default()
+            };
             r
         })
         .collect();
@@ -418,7 +463,7 @@ fn parse_hex(s: &str) -> Option<Color32> {
 
 #[cfg(test)]
 mod tests {
-    // REQ: UI-9, D-41 (row tools are saved)
+    // REQ: UI-9, D-41 (row tools are saved), D-58 (slider settings are saved)
     use super::*;
 
     fn sample() -> (Document, Camera) {
@@ -438,6 +483,12 @@ mod tests {
         r.show_lines = false;
         doc.rows[0].tools.critical_points = true;
         doc.rows[0].tools.constraint = Some(id);
+        let id = doc.push_row("a = 2");
+        let r = doc.row_mut(id).unwrap();
+        r.slider.min = "0".into();
+        r.slider.max = "2pi".into();
+        r.slider.step = "0.5".into();
+        r.slider.speed = 2.0;
         doc.view_box.ranges[2] = AxisRange::new(-3.0, 7.0).unwrap();
         doc.view_box.lock_aspect = true;
         doc.display.show_grid = false;
@@ -463,6 +514,7 @@ mod tests {
             assert_eq!(x.bounds, y.bounds);
             assert_eq!(x.slice_shift, y.slice_shift);
             assert_eq!(x.projection, y.projection);
+            assert_eq!(x.slider, y.slider);
             assert_eq!(x.tools.contours, y.tools.contours);
             assert_eq!(x.tools.critical_points, y.tools.critical_points);
             let pos = |d: &Document, c: Option<u64>| {

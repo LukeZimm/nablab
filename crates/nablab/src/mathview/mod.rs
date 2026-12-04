@@ -453,6 +453,9 @@ pub fn expr_node(e: &Expr) -> Node {
             at(body, P_MUL),
         ]),
         Expr::Tuple(items) => fenced(Delim::Paren, args_row(items)),
+        Expr::Apply { name, args } => {
+            row(vec![var_node(name), fenced(Delim::Paren, args_row(args))])
+        }
     }
 }
 

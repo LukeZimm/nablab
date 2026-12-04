@@ -140,6 +140,21 @@ pub fn display_param(name: &str) -> &str {
     }
 }
 
+/// A defined name as typed and shown: Greek letters as symbols (`alpha_1` → `α_1`).
+pub fn display_name(name: &str) -> String {
+    let (base, sub) = match name.split_once('_') {
+        Some((b, s)) => (b, Some(s)),
+        None => (name, None),
+    };
+    let mut out =
+        nablab_math::names::greek_char(base).map_or_else(|| base.to_owned(), String::from);
+    if let Some(sub) = sub {
+        out.push('_');
+        out.push_str(sub);
+    }
+    out
+}
+
 /// Whether a plot's parameter bounds are editable in its row (tuples; polar forms use their natural ranges).
 pub fn has_editable_bounds(plot: &Plot) -> bool {
     match plot {

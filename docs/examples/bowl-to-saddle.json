@@ -1,0 +1,17 @@
+{
+  "format": "nablab",
+  "version": 1,
+  "expressions": [
+    {
+      "text": "z = (a x^2 + b y^2)/10"
+    },
+    {
+      "text": "a = 1",
+      "slider": { "min": "-2", "max": "2" }
+    },
+    {
+      "text": "b = -1",
+      "slider": { "min": "-2", "max": "2" }
+    }
+  ]
+}

@@ -9,6 +9,7 @@ use std::f64::consts::{PI, TAU};
 use std::fmt;
 
 use crate::ast::{BinOp, Chain, Expr, Rel, Statement};
+use crate::defs::{Definition, Env, ResolveError, UserFn, definition, resolve};
 use crate::diff::{DiffError, expand_derivatives, expand_statement, statement_has_derivatives};
 use crate::names::Func;
 use crate::num::Dual;
@@ -87,10 +88,12 @@ pub enum Plot {
 #[derive(Debug, Clone, PartialEq)]
 pub enum Diagnostic {
     UnknownVariable(String),
-    /// `a = 2` (sliders come later, D-12).
-    ParameterNotSupported(String),
-    /// `f(x) = …` (user functions come later, D-12).
-    FunctionNotSupported(String),
+    /// The row defines a parameter or a function (of inputs other than x and y) and draws nothing itself.
+    Definition(String),
+    /// Names used but defined nowhere (sorted; the row offers sliders for them, D-57).
+    Undefined(Vec<String>),
+    /// A problem with the definitions the row uses.
+    Resolve(ResolveError),
     /// Inequality regions come later (D-11).
     InequalityNotSupported,
     /// `1 = 2`
@@ -121,12 +124,9 @@ impl fmt::Display for Diagnostic {
         use Diagnostic::*;
         match self {
             UnknownVariable(v) => write!(f, "Unknown variable '{v}'"),
-            ParameterNotSupported(v) => {
-                write!(f, "Parameters/sliders like '{v} = …' are coming later")
-            }
-            FunctionNotSupported(v) => {
-                write!(f, "Function definitions like '{v}(x) = …' are coming later")
-            }
+            Definition(v) => write!(f, "defines {v}"),
+            Undefined(names) => write!(f, "{} not defined", crate::defs::undefined_phrase(names)),
+            Resolve(e) => write!(f, "{e}"),
             InequalityNotSupported => write!(f, "Inequality regions are coming later"),
             NeverTrue => write!(f, "This equation is never true"),
             AlwaysTrue => write!(f, "This equation is always true"),
@@ -169,6 +169,11 @@ const CART: [&str; 3] = ["x", "y", "z"];
 const COORD: [&str; 4] = ["r", "rho", "theta", "phi"];
 const PARAMS: [&str; 3] = ["t", "u", "v"];
 
+/// Names with a fixed meaning (coordinates and tuple parameters), which can't be defined or called.
+pub fn is_reserved_var(v: &str) -> bool {
+    is_cart(v) || is_coord(v) || is_param(v)
+}
+
 fn is_cart(v: &str) -> bool {
     CART.contains(&v)
 }
@@ -208,6 +213,37 @@ pub fn to_cartesian(e: &Expr) -> Expr {
 
 /// Classifies one expression-list row.
 pub fn classify(stmt: &Statement) -> Result<Plot, Diagnostic> {
+    classify_with(stmt, &Env::default())
+}
+
+/// Classifies a row given the graph's definitions (IN-9): parameters become numbers, functions are inlined.
+/// A definition row gives [`Diagnostic::Definition`], except a function of x and y, which is drawn as
+/// z = f(x, y) (D-59).
+pub fn classify_with(stmt: &Statement, env: &Env) -> Result<Plot, Diagnostic> {
+    let surface;
+    let stmt = match definition(stmt) {
+        Some(Definition::Function { name, params, body }) => {
+            let f = UserFn { params, body };
+            if !f.is_surface() {
+                return Err(Diagnostic::Definition(name));
+            }
+            surface = Statement::Relations(vec![Chain::relation(Expr::var("z"), Rel::Eq, f.body)]);
+            &surface
+        }
+        Some(def) => return Err(Diagnostic::Definition(def.name().to_owned())),
+        None => stmt,
+    };
+    let resolved = resolve(stmt, env).map_err(|e| match e {
+        ResolveError::Derivative(d) => Diagnostic::Derivative(d),
+        other => Diagnostic::Resolve(other),
+    })?;
+    if !resolved.undefined.is_empty() {
+        return Err(Diagnostic::Undefined(resolved.undefined));
+    }
+    classify_unresolved(&resolved.statement)
+}
+
+fn classify_unresolved(stmt: &Statement) -> Result<Plot, Diagnostic> {
     if let Statement::Relations(chains) = stmt
         && let [c] = chains.as_slice()
         && !c.is_relation()
@@ -384,24 +420,6 @@ fn classify_equation(lhs: &Expr, rhs: &Expr) -> Result<Plot, Diagnostic> {
     }
     let lvars = lhs.free_vars();
     let rvars = rhs.free_vars();
-
-    // Friendly messages for definitions that are not supported yet.
-    if let Some(name) = as_var(lhs)
-        && !is_cart(name)
-        && !is_coord(name)
-        && !is_param(name)
-    {
-        return Err(Diagnostic::ParameterNotSupported(name.into()));
-    }
-    if let Expr::Bin(crate::ast::BinOp::Mul, f, _) = lhs
-        && let Some(name) = as_var(f)
-        && !is_cart(name)
-        && !is_coord(name)
-        && !is_param(name)
-        && name.len() == 1
-    {
-        return Err(Diagnostic::FunctionNotSupported(name.into()));
-    }
 
     let mut all = lvars.clone();
     all.extend(rvars.iter().cloned());

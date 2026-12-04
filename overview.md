@@ -7,7 +7,7 @@
 > decisions, structure, or status. The owner (Luke) has final say on all design decisions — agents
 > **propose** (options + pros/cons + ★ recommendation) and record the owner's choice in §12 before implementing.
 
-Last updated: 2026-12-04 · Phase: **M10 done and deployed (m10: PNG at a chosen size, guide + examples pages); next: tag v0.1.0 (D-49)**
+Last updated: 2026-12-04 · Phase: **M10 done and deployed (m10); sliders & user functions done (D-55…D-60); next: accessibility (D-56); v0.1.0 after owner review (D-54)**
 
 ---
 
@@ -72,10 +72,11 @@ Non-goals (for now, unless owner changes them)
 | Inspection (M6) | ✅ hover readout (x, y, z) next to the cursor; click pins a marker + card (point, F/∇F or ∂z/∂x, ∂z/∂y or u, v, normal) — picks refined onto the exact surface; points say on/off each surface (F when off); lines `x = a, y = b` are drawn and list/mark their intersections with each surface. BVH ray casting, interval root isolation along lines, Newton in (u, v, t) for parametric surfaces. 157 tests |
 | Slices & docking (M7) | ✅ `slice <plane>` rows: translucent plane + darker slice curves in 3D, offset slider (↺ reset), 2D slice view (pan/zoom/double-click fit, grid, real axis names when axis-aligned) with projection modes *slice only* / *shadow* (projected triangles + silhouette; curves projected) / *contours* (~10 parallel slices, fainter with distance). Marching squares on an interval-pruned 2D lattice; parametric surfaces contoured in (u, v); curve–plane crossings as points. Docking (egui_dock, D-37): views are tabs that can be split, re-arranged or dragged out into floating windows; View menu: *New 3D view* (own camera) and presets *Side by side / Stacked / Grid (2×2) / All in tabs*; the layout and extra cameras are saved in the graph file. 208 tests |
 | Files & theme (M9, partial) | ✅ File menu (Open… Ctrl+O, Save Ctrl+S, Save as… Ctrl+Shift+S) + drag-and-drop: versioned JSON graph files (rows with colours/options/bounds/slice settings, ranges, camera, display toggles); native system dialogs (rfd), web download / browser file picker (verified in Chromium); clear messages for bad/newer files. Theme System/Light/Dark in Graph settings (D-16). Row menu *Copy as LaTeX* / *Copy as text* (IN-7). PNG export at a chosen size (D-48): File → *Export view as PNG…* (Ctrl+Shift+E, the 3D view last used) or a tab's right-click menu → size dialog (width × height, presets) → the view is drawn again offscreen at that size and shape with its labels (verified natively and as a download in Chromium/WebGL). 211 tests |
+| Sliders & functions (IN-9, D-55…D-60) | ✅ `a = 2` defines a parameter: a slider under the row (editable ends, step, ▶ animation back and forth with a speed, all saved except playing); `b = 2a` shows its value; `f(x, y) = …` defines a function used as `f(…)` in any row and drawn as z = f(x, y) (functions of other inputs only define). Definitions work in any order (`nablab-math/src/defs.rs`: duplicates, cycles, undefined names and parameters that use x/y/z reported on their rows); rows using undefined letters show "add slider" buttons and Enter adds them all (D-57). Rows re-classify only when the definitions change (`Document::sync_env`); while a slider moves, slow meshes finish before the next starts (D-60). Guide section + 3 gallery examples. 249 tests |
 | Docs (M10, D-52) | ✅ Beginner's guide `docs/guide.md` (built into the app: Help > Guide / F1, contents sidebar, ` ```nablab ` examples typeset with *Add to graph*; generated into the website's `guide.html`); examples gallery (Help > Examples: 18 example graphs in `docs/examples/` with a manifest and thumbnails drawn by the PNG export; website `examples.html`; `?example=<id>` opens one on the web); README expanded (links, what to know before launching, docs layout). Tests: every guide example parses and plots without errors, every internal link has a heading, every example opens cleanly. 234 tests |
 | Calculus operators + learning tools (M8) | ✅ symbolic `d/dx`, `∂`, `∇` (diff.rs: all built-in functions, piecewise/restrictions, Leibniz rule for ∫, Σ/Π; polar bodies differentiated in Cartesian form) + simplifier (like terms/factors, small fractions); rows show the worked-out result (`z = d/dx(x²y)/5` → `z = 2xy/5`); ∇ rows show the vector and say vector fields aren't plotted yet; numeric definite ∫ (composite Gauss–Legendre unrolled into the tape — works on f64/interval/dual, nested, variable limits); math toolbar (√ ∛ \|x\| d/dx ∂/∂y ∇ ∫ Σ Π piecewise) inserting templates at the cursor with the sample selected or wrapping the selection. Learning tools (D-41; calculus.rs engine + learn.rs): the pinned point's card toggles tangent plane (any surface), traces with tangent lines, gradient arrow and directional derivative (slider or drag the arrow's tip), each with its formula and numbers (`tangent plane: z = 9 + 2(x − 1) + 8(y − 2)`); an explicit surface's row menu adds level curves on the box floor, a gradient field, critical points (max/min/saddle/inconclusive via the Hessian, critical curves detected) and extrema on another row's curve (Lagrange, bordered Hessian); row tools are saved in the graph file (verified in Chromium). 219 tests |
 
-Next action: tag v0.1.0 (D-49; first public release, owner to give the go). The site was deployed at m10 on 2026-12-04 (app, `guide.html`, `examples.html`, `notices.html`, `?example=` links checked live). Owner review pending for the agent defaults D-40, D-42, D-44, D-46, D-47, D-51, D-53 (§12).
+Next action: the accessibility pass (D-56). v0.1.0 waits for the owner's review of the live site and the agent defaults (D-54); sliders aren't on the live site until the next deploy. The site was deployed at m10 on 2026-12-04 (app, `guide.html`, `examples.html`, `notices.html`, `?example=` links checked live). Owner review pending for the agent defaults D-40, D-42, D-44, D-46, D-47, D-51, D-53, D-61 (§12).
 
 ---
 
@@ -95,7 +96,7 @@ Scope tags: **v1** = first full version, **later** = planned after v1.
 | IN-6 | Axis-limit inputs per axis, e.g. `0 < x < 10`, `-500 < y < 500`. | v1 | Geometry clipped to box; invalid limits rejected with message. |
 | IN-7 | LaTeX math subset accepted as input (paste from Desmos/papers) and "Copy as LaTeX" output (D-17). | v1 | Round-trip tests: natural ⇄ LaTeX ⇄ AST. |
 | IN-8 | Equations missing a variable are extruded surfaces in 3D (`x²+y²=1` → cylinder), curves in 2D views (D-05). | v1 | Classification test; cylinder mesh test. |
-| IN-9 | Parameters/sliders (`a = 2`) and user functions (`f(x,y)=…`) — Desmos-style (D-12). | later | — |
+| IN-9 | Parameters/sliders (`a = 2`) and user functions (`f(x,y)=…`) — Desmos-style (D-12, D-55). | ✅ | defs.rs tests, state.rs tests, UI tests (sliders, add slider, Enter) |
 | IN-10 | Inequalities as shaded solid regions (D-11). | later | — |
 
 ### 3.2 Interface (UI)
@@ -155,6 +156,8 @@ nablab/
 │  │   ├─ ast.rs              # Expr, Chain (a = b < c), Statement; free_vars, substitute
 │  │   ├─ print.rs            # Expr → canonical text and → LaTeX (both re-parse to the same AST)
 │  │   ├─ classify.rs         # Statement → Plot | Diagnostic; to_cartesian (r, ρ, θ, φ); planes/lines
+│  │   ├─ defs.rs             # parameters + user functions (IN-9): definitions, Env (dependency order, cycles,
+│  │   │                      #   duplicates), resolve (inline f(…), work out derivatives, substitute values)
 │  │   ├─ tape.rs             # Expr → flat SSA ops (constant folding, CSE, Σ/Π unrolling); eval<T: Num>
 │  │   ├─ num/                # Num trait + f64 impl; interval.rs (outward rounding); dual.rs (gradients)
 │  │   ├─ special.rs          # gamma / factorial / digamma
@@ -259,7 +262,7 @@ Each row in the expression list is one *statement*. Natural syntax is primary; a
 | Line query | `x=1, y=1` or `(1,1,0) + t(0,0,1)` | intersection markers |
 | Plane (slice) | `slice z = 0`, `slice x + 2y - z = 3` (typed, D-19) | 2D view + 3D overlay |
 | Restriction | `z = x y {x > 0}` | clip by condition |
-| Parameter / function def | `a = 2`, `f(x,y) = …` | **later** (D-12) — v1 reports "not supported yet" |
+| Parameter / function def | `a = 2`, `b = 2a`, `f(x,y) = …`, `g(t) = t^2` | parameter (slider when the value is a number) or function; `f(x, y)` also drawn as z = f(x, y) (D-55…D-59). `a(x+1)` is a product unless `a` is a function |
 | Inequality / region | `x^2+y^2+z^2 < 1` | **later** (D-11) — v1 reports "not supported yet" |
 
 Lexical rules (natural syntax):
@@ -509,7 +512,8 @@ guide and pulldown-cmark), within the 6 MB budget.
 | M8 ✅ | Calculus operators (symbolic d/dx, ∂, ∇; numeric ∫, Σ, Π) + toolbar; learning tools: Derivatives + Optimisation (§8) | Derivatives agree with dual numbers for every function; templates parse and match typed forms; `z = x² + 2y²` at (1, 2, 9): tangent plane `z = 9 + 2(x − 1) + 8(y − 2)`, D_u f along +x = 2; critical points classified max/min/saddle (many-point and critical-curve cases); Lagrange: `x² + y²` on `x + y = 1` and `xy` on `x² + y² = 2` |
 | M9 ◐ | Save/load JSON, PNG export, theme, polish | ✅ save→open round trip, bad files refused with reasons, theme, PNG; polish ongoing |
 | M10 ◐ | Release packaging, performance tuning, docs | Binaries + website published · ✅ release workflow (dry run 2026-12-04: Linux/Windows/macOS-universal archives built, 5.8–10 MB) + notices in CI and at `notices.html` on the site (m8), About window linking them; first `v*` tag (v0.1.0) when M10 is done (D-49); ✅ PNG at a chosen size (D-48); ✅ docs: guide + examples (D-52); ✅ deployed at m10 (2026-12-04) |
-| Later | Sliders & user functions (D-12); inequality regions (D-11); integration & vector-calculus tools; WYSIWYG editor (D-01); share links, STL/OBJ (D-15); Web Workers (D-07); full mobile layout (D-18); optional GPU ray-marched "exact" render mode (Appendix B) | |
+| M11 ✅ | Sliders & user functions (D-55…D-60) | Parameters with animated sliders, user functions, add-slider buttons; guide + examples updated |
+| Later | Inequality regions (D-11); integration & vector-calculus tools; WYSIWYG editor (D-01); share links, STL/OBJ (D-15); Web Workers (D-07); full mobile layout (D-18); optional GPU ray-marched "exact" render mode (Appendix B) | |
 
 ---
 
@@ -561,6 +565,13 @@ Never silently change a decided item; if it must change, ask the owner and recor
 | D-49 | First public release (2026-12-04) | **Publish v0.1.0 (first `v*` tag) once M10 is done.** | Alternatives: publish now, or after revisiting the licence (D-21). |
 | D-50 | Zoom modifiers (2026-12-04) | **Ctrl/⌘+scroll and pinch zoom the axis ranges everywhere (like plain scroll); Alt/⌥+scroll moves the camera.** Supersedes D-28's "Ctrl+scroll moves the camera" so a trackpad pinch on the web (sent by browsers as Ctrl+wheel) zooms the ranges. | Alternatives: web-only remap, or keep as is. |
 | D-52 | User documentation (2026-12-04) | **An examples gallery like Desmos's + a detailed, beginner-friendly user guide, both reachable from inside the app.** The guide's text lives in an easy-to-edit document (Markdown in the repo), not in code, and the app shows the copy it was built with, so it is always current. The README is expanded to point to both and to say what to know before launching. | Owner's own answer to "in-app Help window / website guide page / both / README only". Details: D-53. |
+| D-54 | v0.1.0 timing (2026-12-04) | **Hold the v0.1.0 tag until the owner has reviewed the live site and the agent defaults** (D-40, D-42, D-44, D-46, D-47, D-51, D-53). Refines D-49. | Alternatives: tag now, or revisit the licence (D-21) first. Work continues on `main` meanwhile; the tag can point at the reviewed commit. |
+| D-55 | Next feature (2026-12-04) | **Sliders & user functions** (IN-9) come next, after M10. Replaces D-12's "not yet". | Alternatives: integration & vector tools, share links + STL/OBJ, inequality regions (D-11). Details to be decided before implementing. |
+| D-56 | Accessibility (2026-12-04) | **Full accessibility pass, without spoken descriptions**: every control reachable and usable by keyboard (Tab order, arrow keys rotate/pan the 3D view, +/− zoom), screen-reader names on all widgets (AccessKit), a high-contrast theme, adjustable text size and colour-blind-safe palettes. | Answers the §13 question. Alternatives: basic keyboard nav only; not a priority yet; full pass with spoken descriptions of surfaces/points. |
+| D-57 | Undefined letters (2026-12-04) | **A row using an undefined letter shows an "add slider" button under its message, and pressing Enter on that row creates sliders for all its undefined letters.** | Owner's own answer to "offer a button / create automatically / error only". |
+| D-58 | Slider rows (2026-12-04) | **Slider under the row with editable min/max (default −10..10) and step, plus a ▶ button that animates the value back and forth with a speed setting.** | Alternatives: no play button; fixed-range slider only. |
+| D-59 | User functions (2026-12-04) | **Define and plot**: `f(x, y) = …` can be used in other rows (`z = f(x, y) + 1`, `f(1, 2)`) and is drawn as z = f(x, y) when its inputs are x and y (hidden with the dot like any row); functions of other inputs only define. | Like Desmos 3D. Alternative: define only. |
+| D-60 | Live re-meshing (2026-12-04) | **Full detail while a slider moves** (rows may update less often than every frame); the owner will judge the performance. | Alternative: coarse while moving, refine when it stops. Revisit after trying it. |
 
 ### Pending
 **D-35 — M2 defaults chosen by the agent (implemented; owner to review, change on request)**
@@ -672,6 +683,23 @@ Never silently change a decided item; if it must change, ask the owner and recor
   and the pinned point's card; no ⌂/⚙ buttons, hover readout or direction handle. The views themselves don't change.
 - Failures (no GPU, too large, GPU didn't answer in 15 s) are reported under the header.
 
+**D-61 — Sliders & functions details chosen by the agent (implemented; owner to review, change on request)**
+- Names: a parameter or function name is any letter (or Greek letter, with an optional subscript `a_1`) except
+  x, y, z, r, ρ, θ, φ, t, u, v; `e` and `π` are constants. `f(…)` right after such a letter is a call if `f` is a
+  function, otherwise a product (`a(x + 1)`, and `a(x)^2` = a·x²).
+- The slider row's text is the source of truth: moving the slider rewrites `a = 2.35` (rounded to 1/1000 of the
+  range, or to the step's decimals); new sliders are `a = 1`, inserted right below the row that needs them.
+- Slider layout: ▶/⏸, the lowest value field, the slider, the highest value field, and a ⋯ menu with step (empty =
+  any value) and speed (0.25×–4×; 1× = one sweep in 4 s). Icons are drawn (the bundled fonts have no ▶ ⋯). A value
+  outside the range widens it. Dragging the slider pauses the animation.
+- Enter in a row with undefined letters adds their sliders and then a new empty row below them (as Enter normally
+  does). Buttons: one per letter plus "all" when there are several.
+- A parameter can't use x, y, z…; a parameter row whose value isn't a plain number (`b = 2a`) has no slider and
+  shows `= value`; a function of other inputs shows "function g". Parameter rows keep their colour dot (it does
+  nothing for them).
+- Derivatives in a function body are worked out when it's defined; a row's worked-out derivative (D-42) writes
+  functions out and keeps parameters as letters.
+
 **D-53 — Docs details chosen by the agent (implemented; owner to review, change on request)**
 - Guide: one Markdown file, `docs/guide.md`, written for beginners (getting started, the screen, typing, each kind of
   graph, moving around, looks, inspecting, slices, calculus, learning tools, views, files, keys, troubleshooting,
@@ -705,7 +733,7 @@ Never silently change a decided item; if it must change, ask the owner and recor
 ---
 
 ## 13. Open questions
-- Keyboard-only workflow / accessibility expectations?
+- (none)
 
 ---
 
@@ -724,6 +752,11 @@ Never silently change a decided item; if it must change, ask the owner and recor
 ---
 
 ## 14b. Dev environment notes & gotchas
+- Definitions (IN-9) are resolved before classification: `classify_with(stmt, env)` inlines functions, works out
+  derivatives, then substitutes parameter values as numbers, so a `MeshKey` changes exactly when a row's meaning does
+  (moving `a` re-meshes only rows that use it). `ExprRow` caches the parse by text and the classification by the
+  `Arc<Env>` pointer; `Document::sync_env` (every frame, cheap) swaps the Arc only when the env actually changed.
+- kittest: the bundled fonts lack ▶ ⏸ ⋯ (it panics on missing glyphs), so the slider's icons are painted.
 - egui_dock's splitter widgets have no accessible name, which kittest's accessibility check rejects: UI tests with
   several docked views use `docked_harness()` (check off); single-view tests keep the check.
 - Slice tabs follow the *rows* that are slices (not computed results), else a freshly loaded layout loses its slice

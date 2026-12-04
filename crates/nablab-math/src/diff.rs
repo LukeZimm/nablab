@@ -188,6 +188,11 @@ fn d(e: &Expr, var: &str) -> Result<Expr, DiffError> {
         }
         Expr::Call(f, args) => call_rule(*f, args, var)?,
         Expr::Factorial(_) => return Err(DiffError::Unsupported("x! (factorial)".into())),
+        Expr::Apply { name, .. } => {
+            return Err(DiffError::Unsupported(format!(
+                "{name}(…) before {name} is defined"
+            )));
+        }
         Expr::Piecewise { cases, otherwise } => Expr::Piecewise {
             cases: cases
                 .iter()
@@ -425,6 +430,10 @@ fn map_children(
             Expr::Call(*func, args.iter().map(&mut *f).collect::<Result<_, _>>()?)
         }
         Expr::Tuple(args) => Expr::Tuple(args.iter().map(&mut *f).collect::<Result<_, _>>()?),
+        Expr::Apply { name, args } => Expr::Apply {
+            name: name.clone(),
+            args: args.iter().map(&mut *f).collect::<Result<_, _>>()?,
+        },
         Expr::Piecewise { cases, otherwise } => Expr::Piecewise {
             cases: cases
                 .iter()

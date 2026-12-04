@@ -1,0 +1,17 @@
+{
+  "format": "nablab",
+  "version": 1,
+  "expressions": [
+    {
+      "text": "f(x, y) = 8 exp(-(x^2 + y^2)/6)",
+      "visible": false
+    },
+    {
+      "text": "z = f(x - c, y) - f(x + c, y)"
+    },
+    {
+      "text": "c = 3",
+      "slider": { "min": "0", "max": "6" }
+    }
+  ]
+}

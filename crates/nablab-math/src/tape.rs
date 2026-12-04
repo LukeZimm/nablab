@@ -289,6 +289,7 @@ impl Compiler<'_> {
             }
             Expr::Integral { var, lo, hi, body } => self.integral(var, lo, hi, body)?,
             Expr::Tuple(_) => return Err(CompileError::Unsupported("Vector arithmetic")),
+            Expr::Apply { name, .. } => return Err(CompileError::UnknownVariable(name.clone())),
         })
     }
 

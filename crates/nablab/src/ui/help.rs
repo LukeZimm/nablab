@@ -236,7 +236,6 @@ fn weak(ui: &egui::Ui) -> Color32 {
 mod tests {
     // REQ: D-52, D-53 — the guide is the document in docs/, and every example in it works.
     use super::*;
-    use crate::state::Analysis;
 
     #[test]
     fn the_guide_has_contents_and_its_examples_all_work() {
@@ -248,15 +247,25 @@ mod tests {
         assert!(h2.len() >= 8, "{h2:?}");
         let lines = markdown::try_lines(&blocks);
         assert!(lines.len() >= 20, "{} examples", lines.len());
-        for l in lines {
-            let a = Analysis::of(&l.text);
-            assert!(
-                a.error().is_none(),
-                "guide example {:?}: {:?}",
-                l.text,
-                a.error()
-            );
-            assert!(l.node.is_some());
+        // Each box is added to the graph as a whole, so its rows are checked together (sliders, functions).
+        for b in &blocks {
+            let Block::Try(lines) = b else { continue };
+            let mut doc = crate::state::Document::default();
+            doc.rows[0].text.clone_from(&lines[0].text);
+            for l in &lines[1..] {
+                doc.push_row(&l.text);
+            }
+            doc.sync_env();
+            for (row, l) in doc.rows.iter_mut().zip(lines) {
+                let a = row.analysis();
+                assert!(
+                    a.error().is_none(),
+                    "guide example {:?}: {:?}",
+                    l.text,
+                    a.error()
+                );
+                assert!(l.node.is_some());
+            }
         }
     }
 

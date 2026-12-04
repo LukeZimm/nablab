@@ -78,15 +78,15 @@ fn diagnostics_table() {
         ("1 + 1 = 2", |d| matches!(d, Diagnostic::AlwaysTrue)),
         (
             "a = 2",
-            |d| matches!(d, Diagnostic::ParameterNotSupported(v) if v == "a"),
+            |d| matches!(d, Diagnostic::Definition(v) if v == "a"),
         ),
         (
             "f(x) = x^2",
-            |d| matches!(d, Diagnostic::FunctionNotSupported(v) if v == "f"),
+            |d| matches!(d, Diagnostic::Definition(v) if v == "f"),
         ),
         (
             "z = a x",
-            |d| matches!(d, Diagnostic::UnknownVariable(v) if v == "a"),
+            |d| matches!(d, Diagnostic::Undefined(v) if v.as_slice() == ["a"]),
         ),
         ("x^2 + y^2 < 1", |d| {
             matches!(d, Diagnostic::InequalityNotSupported)

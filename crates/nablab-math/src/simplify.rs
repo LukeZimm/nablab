@@ -44,6 +44,10 @@ fn simp(e: &Expr) -> Expr {
             build_product(coef, factors)
         }
         Expr::Bin(BinOp::Pow, a, b) => power(simp(a), simp(b)),
+        Expr::Apply { name, args } => Expr::Apply {
+            name: name.clone(),
+            args: args.iter().map(simp).collect(),
+        },
         Expr::Call(f, args) => {
             let args: Vec<Expr> = args.iter().map(simp).collect();
             let call = Expr::Call(*f, args);

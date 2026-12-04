@@ -106,5 +106,23 @@
     "title": "Lines and points",
     "category": "Slices and intersections",
     "about": "A line x = 2, y = 3 crossing a sphere, and points on and off the surface."
+  },
+  {
+    "id": "bowl-to-saddle",
+    "title": "Bowl to saddle",
+    "category": "Sliders and functions",
+    "about": "Drag a and b: when they have the same sign it's a bowl, otherwise a saddle."
+  },
+  {
+    "id": "travelling-wave",
+    "title": "Travelling wave",
+    "category": "Sliders and functions",
+    "about": "Press play on s and the wave moves along the x-axis."
+  },
+  {
+    "id": "two-bumps",
+    "title": "Two bumps",
+    "category": "Sliders and functions",
+    "about": "One function f used twice: a hill and a hollow that c moves apart."
   }
 ]

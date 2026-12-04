@@ -170,6 +170,55 @@ Curly braces with colons make a function in pieces: `{condition: value, otherwis
 z = {x > 0: x^2/10, -x/2}
 ```
 
+## Sliders and your own functions
+
+A letter that isn't x, y or z (or another name with a fixed meaning) can be a **parameter**: a number you
+change with a slider. Try this, then drag the sliders:
+
+```nablab
+z = a x^2/10 + b y^2/10
+a = 1
+b = -1
+```
+
+- When a row uses a letter that has no value yet, the row says so and offers **add slider** buttons. Pressing
+  **Enter** in that row adds a slider for every such letter at once.
+- A row like `a = 1` shows a slider under it. Drag it, or click it and use the arrow keys. Every row that uses
+  `a` changes as you move it.
+- The small boxes at the two ends of the slider set its lowest and highest values (−10 and 10 unless you
+  change them). The **three dots** button sets a **step** (for example `1`, so the slider only takes whole
+  numbers) and the speed of the animation.
+- The **play** button (the triangle) animates the slider: the value sweeps back and forth so you can watch the
+  graph change. Press it again to pause.
+- A parameter can also be worked out from others. `c = 2a + 1` shows its value under the row.
+- You can use Greek letters (type `alpha` to get α) and subscripts (`a_1`).
+
+Some letters always mean the same thing and can't be parameters: x, y and z; r, ρ (rho), θ (theta) and φ (phi)
+([cylindrical and spherical coordinates](#cylindrical-and-spherical-coordinates)); and t, u and v
+([curves and parametric surfaces](#curves-and-parametric-surfaces)). `e` and `π` are always the constants.
+
+### Your own functions
+
+Name a function and its inputs, then use it in other rows:
+
+```nablab
+f(x, y) = x^2/10 - y^2/10
+z = f(x, y) + 4
+z = f(y, x) - 4
+```
+
+- A function of `x` and `y` is also drawn as the surface z = f(x, y). Click its coloured dot to hide it if you
+  only want to use it in other rows.
+- A function of other inputs only defines it. After `g(t) = t^2/10` you can write `z = g(x) + g(y)` or `g(3)`.
+- Functions can use parameters and other functions, and the rows can be in any order.
+- `a(x + 1)` means "a times (x + 1)", unless you have defined a function called `a`.
+
+```nablab
+g(t) = t^2/10
+z = g(x) - g(y) + k
+k = 0
+```
+
 ## Moving around the 3D view
 
 | To | Do this |
@@ -325,6 +374,7 @@ Try it: add the two rows above, right-click the first row's dot and choose *on e
 | Up / Down arrow | Move to the row above or below |
 | Backspace in an empty row | Delete the row |
 | Esc | Stop typing; unpin the pinned point |
+| Left / Right arrow on a slider | Move the slider (click it first) |
 | Ctrl+S, Ctrl+Shift+S | Save, save as |
 | Ctrl+O | Open |
 | Ctrl+Shift+E | Export the 3D view as a picture |
@@ -342,8 +392,12 @@ On a Mac, use Cmd instead of Ctrl. The mouse controls for the 3D view are in
 - **"no real values in view"**: for example `sqrt(-1 - x^2)` has no real values anywhere.
 - **"very detailed: shown simplified"**: the surface has more detail than Nablab draws at once. Zoom in to see
   a part of it more closely.
-- **"not supported yet"**: some things are planned but not done, such as defining your own functions
-  (`f(x) = ...`), sliders (`a = 2`) and inequalities that fill a region (`x^2 + y^2 < 1`).
+- **"'a' is not defined"**: the row uses a letter with no value. Press **Enter** in the row, or the **add
+  slider** button, to give it a slider (see [Sliders and your own functions](#sliders-and-your-own-functions)).
+- **"defined more than once"** or **"defined in terms of each other"**: two rows define the same name, or
+  definitions go round in a circle (`a = b` and `b = a`). Change one of them.
+- **"not supported yet"**: some things are planned but not done yet, such as inequalities that fill a region
+  (`x^2 + y^2 < 1`).
 - If the graph looks odd, try **⌂** to reset the view.
 
 ## Function reference

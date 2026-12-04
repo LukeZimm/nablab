@@ -113,6 +113,9 @@ const FRAME_BUDGET_MS: f64 = 10.0;
 #[derive(Default)]
 pub struct MeshJobs {
     slots: HashMap<u64, Slot>,
+    /// While a slider moves (D-60): let a job for outdated inputs finish before starting one for the latest, so
+    /// slow surfaces still update now and then instead of restarting every frame.
+    pub finish_outdated: bool,
 }
 
 /// Mesh generations are unique for the whole app, not per [`MeshJobs`]: after opening a graph (fresh jobs, reused row
@@ -179,7 +182,7 @@ impl MeshJobs {
             let in_flight = slot.running.as_ref().is_some_and(|r| &r.key == key);
             if up_to_date {
                 slot.running = None;
-            } else if !in_flight {
+            } else if !in_flight && !(self.finish_outdated && slot.running.is_some()) {
                 slot.running = Self::start(key, repaint);
             }
         }
@@ -296,6 +299,12 @@ impl MeshJobs {
         self.slots.get(&id).is_some_and(|s| s.running.is_some())
     }
 
+    /// Whether the running job for this row is for `key`.
+    #[cfg(test)]
+    fn running_key(&self, id: u64) -> Option<&MeshKey> {
+        self.slots.get(&id)?.running.as_ref().map(|r| &r.key)
+    }
+
     /// Blocks until all running jobs finish (tests only; native).
     #[cfg(not(target_arch = "wasm32"))]
     pub fn wait_all(&mut self, repaint: &(impl Fn() + Send + Sync + Clone + 'static)) {
@@ -327,6 +336,31 @@ mod tests {
 
     fn noop() -> impl Fn() + Send + Sync + Clone + 'static {
         || {}
+    }
+
+    #[test]
+    fn a_moving_slider_lets_the_running_job_finish() {
+        // REQ: D-60
+        let mut jobs = MeshJobs {
+            finish_outdated: true,
+            ..Default::default()
+        };
+        let slow = |a: f64| key(&format!("z = sin({a} x y) + cos(7x) sin(9y)"), 10.0);
+        jobs.update(&[(1, slow(1.0))], &noop());
+        jobs.update(&[(1, slow(1.1))], &noop());
+        // Still working on the first value (unless it already finished and the latest started).
+        if jobs.busy(1) && jobs.ready(1).is_none() {
+            assert_eq!(jobs.running_key(1), Some(&slow(1.0)));
+        }
+        jobs.wait_all(&noop());
+        jobs.update(&[(1, slow(1.1))], &noop());
+        jobs.wait_all(&noop());
+        assert_eq!(jobs.ready(1).map(|r| &r.key), Some(&slow(1.1)));
+        // Without a slider moving, the newest inputs replace the running job at once.
+        jobs.finish_outdated = false;
+        jobs.update(&[(1, slow(1.2))], &noop());
+        jobs.update(&[(1, slow(1.3))], &noop());
+        assert_eq!(jobs.running_key(1), Some(&slow(1.3)));
     }
 
     #[test]

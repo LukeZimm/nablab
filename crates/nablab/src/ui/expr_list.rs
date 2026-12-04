@@ -26,6 +26,8 @@ pub struct ListState {
     /// A selection to put into a row's text field once it has focus (egui collapses selections in fields that are
     /// still gaining focus), with the number of focused frames left to apply it.
     pub pending_selection: Option<(u64, egui::text::CCursorRange, u8)>,
+    /// A parameter slider is being dragged this frame (D-60).
+    pub sliding: bool,
 }
 
 impl ListState {
@@ -43,6 +45,8 @@ enum Action {
     InsertAfter(usize),
     Remove(u64, usize),
     Move(usize, isize),
+    /// Add sliders for these names below the row (D-57); `then_new_row`: Enter was pressed.
+    AddSliders(u64, Vec<String>, bool),
 }
 
 /// `notes`: extra text per row from the inspector (point membership, line intersections).
@@ -68,6 +72,7 @@ pub fn show(
     });
     crate::ui::toolbar::show(ui, doc, st);
     ui.separator();
+    st.sliding = false;
 
     let mut action = None;
     let n = doc.rows.len();
@@ -108,6 +113,16 @@ pub fn show(
             let j = i as isize + d;
             if j >= 0 && (j as usize) < doc.rows.len() {
                 st.edit(doc.rows[j as usize].id);
+            }
+        }
+        Some(Action::AddSliders(id, names, then_new_row)) => {
+            let added = doc.add_sliders(id, &names);
+            if then_new_row {
+                let last = added.last().copied().unwrap_or(id);
+                if let Some(i) = doc.index_of(last) {
+                    let new = doc.insert_row(i + 1, "");
+                    st.edit(new);
+                }
             }
         }
         None => {}
@@ -291,7 +306,13 @@ fn row_ui(
                     remember_empty(ui, id, row.text.is_empty());
                     if resp.lost_focus() {
                         if ui.input(|inp| inp.key_pressed(Key::Enter)) {
-                            action = Some(Action::InsertAfter(i));
+                            // Enter also makes sliders for every undefined name (D-57).
+                            let undefined = row.analysis().undefined();
+                            action = Some(if undefined.is_empty() {
+                                Action::InsertAfter(i)
+                            } else {
+                                Action::AddSliders(id, undefined, true)
+                            });
                         } else if st.editing == Some(id) && action.is_none() {
                             st.editing = None;
                             if !ui.input(|inp| inp.key_pressed(Key::Escape)) {
@@ -354,15 +375,40 @@ fn row_ui(
         Analysis::Parsed { expanded, .. } => expanded.clone(),
         _ => None,
     };
+    let undefined = row.analysis().undefined();
+    let def = row.analysis().def().cloned();
+    let slider = row.slider_value();
     ui.horizontal(|ui| {
         ui.add_space(44.0);
         ui.vertical(|ui| {
+            if let Some((name, value)) = slider {
+                slider_controls(ui, st, id, &name, value, row);
+            }
             if let Some(err) = error {
                 ui.label(
                     RichText::new(format!("⚠ {err}"))
                         .small()
                         .color(ui.visuals().error_fg_color),
                 );
+                if !undefined.is_empty()
+                    && let Some(names) = add_slider_buttons(ui, id, &undefined)
+                {
+                    action = Some(Action::AddSliders(id, names, false));
+                }
+            } else if let Some(d) = def.as_ref().filter(|_| plot.is_none()) {
+                // A definition that draws nothing: say what it is (a slider row shows its slider instead).
+                let note = match &d.status {
+                    Some(nablab_math::defs::DefStatus::Value(v)) if !d.slider => {
+                        Some(format!("= {}", crate::state::format_value(*v)))
+                    }
+                    Some(nablab_math::defs::DefStatus::Function { .. }) => {
+                        Some(format!("function {}", scene::display_name(&d.name)))
+                    }
+                    _ => None,
+                };
+                if let Some(note) = note {
+                    ui.label(RichText::new(note).small().color(color.gamma_multiply(0.9)));
+                }
             } else if let Some(p) = &plot {
                 let (text, warn) = match scene::resolve_ranges(p, &row.bounds, &view_box) {
                     Err(e) => (format!("⚠ {e}"), true),
@@ -400,6 +446,211 @@ fn row_ui(
         });
     });
     action
+}
+
+/// "add slider: a b all" under a row that uses undefined names (D-57). Returns the names to add.
+fn add_slider_buttons(ui: &mut Ui, id: u64, names: &[String]) -> Option<Vec<String>> {
+    let mut out = None;
+    ui.horizontal_wrapped(|ui| {
+        ui.push_id(("add_slider", id), |ui| {
+            ui.label(RichText::new("add slider:").small());
+            for n in names {
+                if ui
+                    .small_button(scene::display_name(n))
+                    .on_hover_text(format!(
+                        "Add a row {} = 1 with a slider",
+                        scene::display_name(n)
+                    ))
+                    .clicked()
+                {
+                    out = Some(vec![n.clone()]);
+                }
+            }
+            if names.len() > 1
+                && ui
+                    .small_button("all")
+                    .on_hover_text("Add a slider for each (or press Enter in the row)")
+                    .clicked()
+            {
+                out = Some(names.to_vec());
+            }
+        });
+    });
+    out
+}
+
+/// Under a parameter row `a = 2`: play/pause, the slider between its editable ends, and a menu with the step
+/// and animation speed (D-58).
+fn slider_controls(
+    ui: &mut Ui,
+    st: &mut ListState,
+    id: u64,
+    name: &str,
+    value: f64,
+    row: &mut crate::state::ExprRow,
+) {
+    let shown = scene::display_name(name);
+    ui.horizontal(|ui| {
+        ui.push_id(("slider", id), |ui| {
+            ui.spacing_mut().item_spacing.x = 4.0;
+            let (icon, label) = if row.slider.playing {
+                (Icon::Pause, format!("Pause {shown}"))
+            } else {
+                (Icon::Play, format!("Play {shown}"))
+            };
+            let resp = icon_button(ui, icon, &label).on_hover_text(if row.slider.playing {
+                format!("Pause {shown}")
+            } else {
+                format!("Animate {shown} back and forth")
+            });
+            if resp.clicked() {
+                row.slider.playing = !row.slider.playing;
+                row.slider.exact = None;
+            }
+            let (lo, hi, step) = row.slider.range(value);
+            let end = |ui: &mut Ui, text: &mut String, hint: f64, which: &str| {
+                let bad = !text.trim().is_empty()
+                    && crate::views::viewport3d::parse_limit(text).is_none();
+                let mut edit = egui::TextEdit::singleline(text)
+                    .id(Id::unique(("slider_end", id, which)))
+                    .desired_width(34.0)
+                    .font(egui::TextStyle::Small)
+                    .hint_text(crate::views::viewport3d::format_limit(hint));
+                if bad {
+                    edit = edit.text_color(ui.visuals().error_fg_color);
+                }
+                ui.add(edit)
+                    .on_hover_text(format!("{which} of the slider"))
+                    .widget_info(|| {
+                        egui::WidgetInfo::labeled(
+                            egui::Role::TextInput,
+                            true,
+                            format!("{which} of {shown}"),
+                        )
+                    });
+            };
+            end(
+                ui,
+                &mut row.slider.min,
+                crate::state::Slider::DEFAULT_MIN,
+                "Lowest",
+            );
+            let menu_width = 22.0;
+            let max_width = 34.0 + 8.0;
+            ui.spacing_mut().slider_width =
+                (ui.available_width() - max_width - menu_width - 8.0).max(40.0);
+            let mut v = value;
+            let mut slider = egui::Slider::new(&mut v, lo..=hi)
+                .show_value(false)
+                .clamping(egui::SliderClamping::Always);
+            if let Some(s) = step {
+                slider = slider.step_by(s);
+            }
+            let resp = ui.add(slider);
+            resp.widget_info(|| egui::WidgetInfo::slider(true, v, format!("Value of {shown}")));
+            if resp.dragged() || resp.changed() {
+                st.sliding = true;
+                row.slider.playing = false;
+                row.slider.exact = None;
+            }
+            if resp.changed() {
+                row.set_slider_value(name, v);
+            }
+            end(
+                ui,
+                &mut row.slider.max,
+                crate::state::Slider::DEFAULT_MAX,
+                "Highest",
+            );
+            let menu = icon_button(ui, Icon::More, &format!("Slider settings for {shown}"))
+                .on_hover_text("Step and animation speed");
+            egui::Popup::menu(&menu)
+                .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+                .show(|ui| {
+                    ui.horizontal(|ui| {
+                        ui.label("Step");
+                        let bad = !row.slider.step.trim().is_empty()
+                            && crate::views::viewport3d::parse_limit(&row.slider.step)
+                                .is_none_or(|s| s <= 0.0);
+                        let mut edit = egui::TextEdit::singleline(&mut row.slider.step)
+                            .id(Id::unique(("slider_step", id)))
+                            .desired_width(60.0)
+                            .hint_text("any");
+                        if bad {
+                            edit = edit.text_color(ui.visuals().error_fg_color);
+                        }
+                        ui.add(edit).widget_info(|| {
+                            egui::WidgetInfo::labeled(
+                                egui::Role::TextInput,
+                                true,
+                                format!("Step of {shown}"),
+                            )
+                        });
+                    });
+                    ui.horizontal(|ui| {
+                        ui.label("Speed");
+                        for (s, label) in [
+                            (0.25, "0.25×"),
+                            (0.5, "0.5×"),
+                            (1.0, "1×"),
+                            (2.0, "2×"),
+                            (4.0, "4×"),
+                        ] {
+                            ui.selectable_value(&mut row.slider.speed, s, label);
+                        }
+                    });
+                });
+        });
+    });
+}
+
+#[derive(Clone, Copy)]
+enum Icon {
+    Play,
+    Pause,
+    More,
+}
+
+/// A small button with a drawn icon (the bundled fonts have no ▶ or ⋯), named `label` for screen readers.
+fn icon_button(ui: &mut Ui, icon: Icon, label: &str) -> egui::Response {
+    let (rect, resp) = ui.allocate_exact_size(Vec2::splat(18.0), Sense::click());
+    let visuals = ui.style().interact(&resp);
+    if resp.hovered() || resp.has_focus() {
+        ui.painter().rect_filled(rect, 3.0, visuals.weak_bg_fill);
+    }
+    let c = rect.center();
+    let color = visuals.fg_stroke.color;
+    let p = ui.painter();
+    match icon {
+        Icon::Play => {
+            p.add(egui::Shape::convex_polygon(
+                vec![
+                    c + Vec2::new(-3.5, -5.0),
+                    c + Vec2::new(5.0, 0.0),
+                    c + Vec2::new(-3.5, 5.0),
+                ],
+                color,
+                Stroke::NONE,
+            ));
+        }
+        Icon::Pause => {
+            for dx in [-2.5, 2.5] {
+                p.rect_filled(
+                    egui::Rect::from_center_size(c + Vec2::new(dx, 0.0), Vec2::new(2.5, 10.0)),
+                    0.5,
+                    color,
+                );
+            }
+        }
+        Icon::More => {
+            for dx in [-4.5, 0.0, 4.5] {
+                p.circle_filled(c + Vec2::new(dx, 0.0), 1.4, color);
+            }
+        }
+    }
+    let label = label.to_owned();
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &label));
+    resp
 }
 
 /// Under a slice row: the plane's offset slider and the projection mode (D-10).

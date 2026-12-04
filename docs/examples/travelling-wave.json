@@ -1,0 +1,13 @@
+{
+  "format": "nablab",
+  "version": 1,
+  "expressions": [
+    {
+      "text": "z = 3 sin(x - s) cos(y/3)"
+    },
+    {
+      "text": "s = 0",
+      "slider": { "min": "0", "max": "2pi" }
+    }
+  ]
+}
