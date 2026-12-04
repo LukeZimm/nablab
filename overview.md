@@ -7,7 +7,7 @@
 > decisions, structure, or status. The owner (Luke) has final say on all design decisions — agents
 > **propose** (options + pros/cons + ★ recommendation) and record the owner's choice in §12 before implementing.
 
-Last updated: 2026-12-03 · Phase: **M0 done locally — waiting on GitHub repo creation; next M1**
+Last updated: 2026-12-03 · Phase: **M0 done — next M1 (expression engine)**
 
 ---
 
@@ -61,10 +61,11 @@ Non-goals (for now, unless owner changes them)
 |---|---|
 | Requirements captured | ✅ (§3, Appendix A) |
 | Design decisions | ✅ all v1 decisions made |
-| Repo / workspace skeleton | ✅ local git repo, 3-crate workspace, CI + Pages workflows (not pushed yet: no GitHub repo) |
+| Repo / workspace skeleton | ✅ https://github.com/LukeZimm/nablab (public), 3-crate workspace, CI + Pages workflows |
+| Website | https://lukezimm.github.io/nablab/ (deployed by `pages.yml` on push to main) |
 | App | ✅ M0 shell runs natively and in the browser (verified headless Chromium); 4 tests pass |
 
-Next action: owner creates GitHub repo `nablab` → push → enable Pages (Settings → Pages → Source: GitHub Actions) → start **M1**.
+Next action: start **M1** (§11).
 
 ---
 
@@ -373,7 +374,7 @@ Commands (created in M0): `cargo test --workspace`, `cargo clippy --workspace --
 
 | M | Scope | Exit criteria |
 |---|---|---|
-| M0 ✅ (push pending) | git init + public GitHub repo, PolyForm Strict LICENSE + CONTRIBUTING note, workspace skeleton (3 crates), CI (test/clippy/fmt/wasm + licence check), Pages deploy, eframe+wgpu window native & web, CLAUDE.md | Empty app runs on desktop & in browser via Pages; CI green |
+| M0 ✅ | git init + public GitHub repo, PolyForm Strict LICENSE + CONTRIBUTING note, workspace skeleton (3 crates), CI (test/clippy/fmt/wasm + licence check), Pages deploy, eframe+wgpu window native & web, CLAUDE.md | Empty app runs on desktop & in browser via Pages; CI green |
 | M1 | Expression engine: natural lexer, LaTeX-subset lexer, Pratt parser, AST, errors, LaTeX emitter, tape, f64/Interval/Dual eval, classification | ≥100-case parser table; LaTeX round trip; property tests |
 | M2 | 3D viewport: wgpu render-to-texture, turntable camera, axes/grid/labels, bounding box, axis-limit inputs, expression list UI with plain-text editor + rendered preview | Orbit/pan/zoom works; kittest camera & UI tests |
 | M3 | Explicit surfaces: adaptive quadtree, discontinuity handling, colours, lighting, job system (threads + time-slicing) | `z=x²−y²`, `z=tan x`, hemisphere render correctly |
