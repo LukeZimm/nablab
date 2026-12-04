@@ -2,6 +2,7 @@
 
 use eframe::egui::{self, Align2, Vec2};
 
+use crate::file;
 use crate::inspect::{Inspector, world_ray};
 use crate::jobs::MeshJobs;
 use crate::mathview::install_fonts;
@@ -9,6 +10,7 @@ use crate::scene;
 use crate::slicing::Slicer;
 use crate::state::Document;
 use crate::ui::expr_list::{self, ListState};
+use crate::ui::file_menu::{self, FileIo, Request};
 use crate::ui::inspector;
 use crate::ui::settings::{self, SettingsState};
 use crate::views::{View2d, View3d, view2d, viewport3d};
@@ -29,6 +31,8 @@ pub struct NablabApp {
     pub views2d: std::collections::HashMap<u64, View2d>,
     /// What the 3D view did last frame (for tests and, later, re-meshing).
     pub last_interaction: viewport3d::Interaction,
+    /// Open/save state (M9).
+    pub files: FileIo,
     fonts_installed: bool,
 }
 
@@ -47,6 +51,7 @@ impl Default for NablabApp {
             slicer: Slicer::default(),
             views2d: std::collections::HashMap::new(),
             last_interaction: viewport3d::Interaction::default(),
+            files: FileIo::default(),
             fonts_installed: false,
         }
     }
@@ -79,10 +84,16 @@ impl NablabApp {
             .default_size(340.0)
             .min_size(220.0)
             .show(ui, |ui| {
+                let mut request = None;
                 ui.horizontal(|ui| {
                     ui.heading(crate::APP_NAME);
                     ui.weak(format!("v{}", nablab_math::VERSION));
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        request = file_menu::menu(ui);
+                    });
                 });
+                self.file_request(ui.ctx(), request);
+                self.file_message(ui);
                 ui.add_space(4.0);
                 expr_list::show(
                     ui,
@@ -141,6 +152,67 @@ impl NablabApp {
         self.jobs.update(&wanted, &move || ctx.request_repaint());
         self.inspector.update(&mut self.doc, &self.jobs);
         self.slicer.update(&mut self.doc, &self.jobs);
+    }
+
+    /// The graph as saved JSON.
+    pub fn to_json(&self) -> String {
+        file::to_json(&self.doc, &self.view.camera)
+    }
+
+    /// Replaces the graph with a saved one; on error nothing changes.
+    pub fn load_json(&mut self, text: &str) -> Result<(), file::LoadError> {
+        let (doc, camera) = file::from_json(text)?;
+        self.doc = doc;
+        self.view.camera = camera;
+        self.list = ListState::default();
+        // Old meshes, picks and slices belong to the old rows (ids are reused).
+        self.jobs = MeshJobs::default();
+        self.inspector = Inspector::default();
+        self.slicer = Slicer::default();
+        self.views2d.clear();
+        Ok(())
+    }
+
+    fn file_request(&mut self, ctx: &egui::Context, request: Option<Request>) {
+        match request {
+            Some(Request::Open) => self.files.open(ctx),
+            Some(Request::Save) => self.files.save(&self.to_json(), false),
+            Some(Request::SaveAs) => self.files.save(&self.to_json(), true),
+            None => {}
+        }
+        self.files.take_dropped(ctx);
+        if let Some(opened) = self.files.take_opened() {
+            self.files.message = Some(
+                match opened.map(|(name, text)| (self.load_json(&text), name)) {
+                    Ok((Ok(()), name)) => {
+                        self.files.name = Some(name.clone());
+                        (format!("Opened {name}"), false)
+                    }
+                    Ok((Err(e), name)) => (format!("could not open {name}: {e}"), true),
+                    Err(e) => (e, true),
+                },
+            );
+        }
+    }
+
+    /// The last open/save result, under the header (× dismisses it).
+    fn file_message(&mut self, ui: &mut egui::Ui) {
+        let Some((text, error)) = &self.files.message else {
+            return;
+        };
+        let mut close = false;
+        ui.horizontal(|ui| {
+            let text = if *error {
+                egui::RichText::new(format!("⚠ {text}")).color(ui.visuals().error_fg_color)
+            } else {
+                egui::RichText::new(text).weak()
+            };
+            ui.add(egui::Label::new(text).wrap());
+            close = ui.small_button("×").on_hover_text("Dismiss").clicked();
+        });
+        if close {
+            self.files.message = None;
+        }
     }
 
     /// One floating window with a 2D view per visible slice row. (Interim placement until the docking layout,

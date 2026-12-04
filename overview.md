@@ -7,7 +7,7 @@
 > decisions, structure, or status. The owner (Luke) has final say on all design decisions — agents
 > **propose** (options + pros/cons + ★ recommendation) and record the owner's choice in §12 before implementing.
 
-Last updated: 2026-12-04 · Phase: **M7 mostly done (slices, projections, 2D view) — docking waits on D-37; then M8/M9**
+Last updated: 2026-12-04 · Phase: **M7 mostly done (docking waits on D-37); M9 save/open + theme done (PNG export waits on D-39); next M8**
 
 ---
 
@@ -71,9 +71,10 @@ Non-goals (for now, unless owner changes them)
 | Parametric (M5) | ✅ one (u,v) quadtree mesher for explicit **and** parametric surfaces (incl. polar forms `ρ = f(θ,φ)`, `r = f(θ,z)`, `z = f(r,θ)`); adaptive curve mesher (thick lines); points as round dots; editable `0 ≤ t ≤ 1` bounds under tuple rows (any constant expression, e.g. `2pi`); restrictions on tuples `(…){t < 3}`; translucent surfaces drawn back faces first, then front faces. 147 tests |
 | Inspection (M6) | ✅ hover readout (x, y, z) next to the cursor; click pins a marker + card (point, F/∇F or ∂z/∂x, ∂z/∂y or u, v, normal) — picks refined onto the exact surface; points say on/off each surface (F when off); lines `x = a, y = b` are drawn and list/mark their intersections with each surface. BVH ray casting, interval root isolation along lines, Newton in (u, v, t) for parametric surfaces. 157 tests |
 | Slices (M7, partial) | ✅ `slice <plane>` rows: translucent plane + darker slice curves in 3D, offset slider (↺ reset), 2D slice view (pan/zoom/double-click fit, grid, real axis names when axis-aligned) with projection modes *slice only* / *shadow* (projected triangles + silhouette; curves projected) / *contours* (~10 parallel slices, fainter with distance). Marching squares on an interval-pruned 2D lattice; parametric surfaces contoured in (u, v); curve–plane crossings as points. ⏳ Docking (D-04) waits on the crate choice D-37 — 2D views are floating windows meanwhile. 165 tests |
+| Files & theme (M9, partial) | ✅ File menu (Open… Ctrl+O, Save Ctrl+S, Save as… Ctrl+Shift+S) + drag-and-drop: versioned JSON graph files (rows with colours/options/bounds/slice settings, ranges, camera, display toggles); native system dialogs (rfd), web download / browser file picker (verified in Chromium); clear messages for bad/newer files. Theme System/Light/Dark in Graph settings (D-16). ⏳ PNG export waits on D-39. 175 tests |
 
 Next action: owner picks the docking crate (**D-37**, §12) → finish M7 (docking, preset layouts, layout saved with the
-graph). Meanwhile: **M9** decided parts (save/load JSON, PNG export, theme) and **M8** (calculus operators).
+graph). Owner also picks the PNG export approach (**D-39**). Meanwhile: **M8** (calculus operators, learning tools).
 
 ---
 
@@ -177,7 +178,8 @@ nablab/
 │      ├─ tests/              # egui_kittest end-to-end UI tests
 │      ├─ main.rs             # native entry (run_native) + wasm entry (WebRunner on #nablab_canvas)
 │      ├─ lib.rs / app.rs     # NablabApp; `show(ui)` is the testable UI entry point
-│      ├─ state.rs            # document model (rows + cached parse/classify, ranges, display) — serde JSON in M9
+│      ├─ state.rs            # document model (rows + cached parse/classify, ranges, display)
+│      ├─ file.rs             # saved-graph JSON format (versioned, decoupled from state types; serde)
 │      ├─ mathview/           # typesetter: mod.rs AST→display tree, layout.rs boxes (TeX-like, testable with a
 │      │                      #   fake font), widget.rs egui painting + font registration (reused by future WYSIWYG)
 │      ├─ views/              # viewport3d.rs: input, box/grid/axes/ticks/labels/gizmo; view2d.rs: 2D slice view
@@ -187,7 +189,8 @@ nablab/
 │      ├─ camera.rs           # turntable camera, projection math, project/unproject/rays
 │      ├─ ranges.rs           # axis ranges (ViewBox), world⇄box mapping, zoom/pan of ranges, nice ticks
 │      ├─ ui/                 # expr_list.rs (rows, keyboard, bounds), settings.rs (graph settings window),
-│      │                      #   inspector.rs (pinned-point card, hover readout)
+│      │                      #   inspector.rs (pinned-point card, hover readout), file_menu.rs (open/save:
+│      │                      #   rfd dialogs natively, download/file picker on the web, drag-and-drop)
 │      ├─ assets/fonts/       # NablabMath-Regular.ttf (STIX Two Math subset, OFL-1.1) + OFL.txt
 │      ├─ scene.rs            # document → mesh inputs (wanted) and finished meshes → draw objects (style, frame→box)
 │      ├─ inspect.rs          # picking (probes), point membership, line intersections (cached), marker objects
@@ -371,7 +374,7 @@ polar angle from +z (Desmos 3D / math-textbook convention).
 | Projection (setting) ✅ M7 | Buttons under the slice row: *slice* / *shadow* / *contours*. **Shadow**: curves projected orthogonally; surfaces show shadow region bounded by silhouette (where ∇F ⟂ plane normal). **Contour stack**: N parallel slices at spacing Δ projected onto the plane (contour map along any direction; levels at a nice step, ~10 across the box, fainter with distance). | `slice.rs`: shadow = mesh triangles projected + silhouette (zero set of n·N̂ on the mesh, where the surface turns edge-on); curves projected segment by segment. |
 | Axis limits | Per-axis `min < x < max`; zoom-to-fit; lock aspect ratio. | |
 | Display options | Per-expression colour, opacity, mesh lines (on by default), lit shading (off by default, D-34), colour-by-height, show/hide; global axes/grid/labels; theme (D-16). | |
-| Save / export | Save/load `.json`; PNG export of any view at chosen resolution. | `state.rs`, `render/` |
+| Save / export | Save/load `.json` ✅ M9 (File menu, Ctrl+S/O, drag-and-drop; format below); PNG export of any view at chosen resolution (⏳ D-39). | `file.rs`, `ui/file_menu.rs`, `render/` |
 
 ---
 
@@ -444,6 +447,7 @@ Commands (created in M0): `cargo test --workspace`, `cargo clippy --workspace --
   (SIL OFL-1.1). A subset is a "Modified Version", so it is renamed "Nablab Math" and ships with `OFL.txt`; the
   M10 notices dialog must list it. Regenerate with `tools/subset-math-font.sh` (add code points there when new
   symbols/icons are needed — egui 0.38's default fonts have no emoji/icon glyphs, so UI icons ⌂ ⚙ ⚠ ↺ live in it).
+- M9 added `serde`/`serde_json` (MIT/Apache) and `rfd` (MIT; Linux uses the XDG desktop portal, no GTK).
 - `cargo-deny` (in CI since M0) rejects licences outside the allowlist in `deny.toml`. M10 adds `cargo-about`
   (generates a third-party notices file shown in an in-app "About → Licences" dialog and shipped with releases).
 
@@ -462,7 +466,7 @@ Commands (created in M0): `cargo test --workspace`, `cargo clippy --workspace --
 | M6 ✅ | Inspection: picking, typed points, line intersections, inspector panel | Sphere pick exact; sphere ∩ `x=0, y=0` → z = ±1; points on/off |
 | M7 ◐ | Slice + projection modes (shadow / contour stack), 2D view, free docking layout | ✅ sphere ∩ `z=0` → circle, shadows, contour stacks, 2D view; ⏳ docking (D-37) |
 | M8 | Calculus operators (symbolic d/dx, ∂, ∇; numeric ∫, Σ, Π) + toolbar; learning tools: Derivatives + Optimisation (§8) | |
-| M9 | Save/load JSON, PNG export, theme, polish | |
+| M9 ◐ | Save/load JSON, PNG export, theme, polish | ✅ save→open round trip, bad files refused with reasons, theme; ⏳ PNG (D-39) |
 | M10 | Release packaging, performance tuning, docs | Binaries + website published |
 | Later | Sliders & user functions (D-12); inequality regions (D-11); integration & vector-calculus tools; WYSIWYG editor (D-01); share links, STL/OBJ (D-15); Web Workers (D-07); full mobile layout (D-18); optional GPU ray-marched "exact" render mode (Appendix B) | |
 
@@ -562,6 +566,32 @@ Until decided, each slice row opens a floating egui window (interim, see D-38).
 - 2D view: drag = pan, scroll = zoom about the cursor, double-click = fit the plane's footprint in the box (outlined);
   shadow fill at 12 % of the row colour; contour stack ≈ 10 levels at a nice step, alpha 0.85 → 0.25 with distance.
 
+**D-39 — PNG export: how the image is made — owner to choose** (UI-9 asks for "a PNG of a chosen size")
+- **A. Offscreen render at a chosen size** ★ — "Export PNG…" asks for a size (presets 1×/2×/4× the view, or width ×
+  height) and re-renders that view (3D: surfaces, lines, box, grid, tick labels; 2D: curves, grid, labels) into an
+  offscreen texture, then saves it; no hover tips/cards/buttons. Sharp at any size (posters, papers). Cons: the most
+  work — egui must paint the labels into the offscreen image at the export scale; background colour follows the theme
+  (could offer transparent).
+- **B. Screenshot of the view as shown** — crops eframe's frame capture to the view. Simple, exactly what's on screen
+  (incl. cards/markers). Cons: size fixed to the on-screen size × display scale, so it does not meet "chosen size";
+  floating slice windows overlapping the 3D view would be in the picture.
+- **C. B now, A later** — quick result first; A replaces it at M10.
+
+**D-40 — M9 file/theme defaults chosen by the agent (implemented; owner to review, change on request)**
+- "File" menu button at the right of the "Nablab vX" header: Open… (Ctrl+O), Save (Ctrl+S), Save as… (Ctrl+Shift+S).
+  No "New graph" yet (there is no undo, so it would be easy to lose work). Dropping a `.json` file on the window opens it.
+- Native: Save writes to the file last opened/saved without asking; Save as… always asks. Web: Save and Save as…
+  both download `graph.json` (or the name of the file last opened).
+- Opening replaces the graph immediately (no "unsaved changes?" prompt yet). Result shown under the header:
+  "Opened x.json" / "Saved x.json", errors in red with ⚠; × dismisses.
+- The file stores the camera of the 3D view (azimuth/elevation in degrees, distance, orthographic) but not panel
+  sizes or window positions (layout joins it with D-37). File format:
+  `{"format": "nablab", "version": 1, "expressions": [{"text", "color": "#rrggbb", "visible", "opacity", "mesh_lines",
+  "shading", "bounds"?, "slice_offset"?, "projection"?}], "view": {"x": [lo, hi], "y", "z", "lock_aspect"}, "camera":
+  {…}, "display": {"box", "labels", "axes", "grid", "lit"}}`. Unknown fields are ignored, missing ones default.
+- Theme: "Theme: System / Light / Dark" in Graph settings; default System; the choice is not remembered between
+  launches yet (it's a personal setting, not saved in graph files).
+
 **D-27 — Remaining M1 syntax defaults (implemented; not yet reviewed by owner, change on request)**
 - `root(n, x)` argument order (index first) · no scientific notation, `e` always Euler's number · Σ/Π limit 10 000 terms.
 
@@ -569,6 +599,7 @@ Until decided, each slice row opens a floating egui window (interim, see D-38).
 
 ## 13. Open questions
 - **Docking crate (D-37, §12):** egui_tiles ★ or egui_dock? Needed to finish M7.
+- **PNG export (D-39, §12):** offscreen render at a chosen size ★, screenshot of the view, or screenshot now + offscreen later?
 - **Pinch vs Ctrl+scroll on the web (D-28):** browsers report a trackpad pinch as Ctrl+wheel, so on the website a pinch
   currently moves the camera instead of zooming the ranges (native apps get a real pinch event and behave per D-28).
   Options: (a) keep as is; (b) on web treat Ctrl+wheel as range zoom and use another modifier (e.g. Alt+scroll) for

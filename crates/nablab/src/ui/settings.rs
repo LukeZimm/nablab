@@ -1,6 +1,7 @@
-//! Graph settings window: axis ranges (REQ: IN-6), aspect lock (D-29), projection (D-32) and display toggles (D-30).
+//! Graph settings window: axis ranges (REQ: IN-6), aspect lock (D-29), projection (D-32), display toggles (D-30)
+//! and theme (D-16).
 
-use eframe::egui::{self, Align2, RichText, Ui};
+use eframe::egui::{self, Align2, RichText, ThemePreference, Ui};
 
 use crate::camera::Projection;
 use crate::ranges::ViewBox;
@@ -109,11 +110,27 @@ fn contents(ui: &mut Ui, st: &mut SettingsState, doc: &mut Document, view: &mut 
         &mut doc.display.lit,
         "Lit shading (surfaces set to Default)",
     );
+    theme_choice(ui);
     ui.separator();
     if ui.button("Reset view").clicked() {
         reset_view(&mut doc.view_box, view);
         st.error = None;
     }
+}
+
+/// Theme (D-16): follow the system (default) or force light/dark.
+fn theme_choice(ui: &mut Ui) {
+    ui.horizontal(|ui| {
+        ui.label("Theme");
+        let before = ui.ctx().options(|o| o.theme_preference);
+        let mut pref = before;
+        ui.selectable_value(&mut pref, ThemePreference::System, "System");
+        ui.selectable_value(&mut pref, ThemePreference::Light, "Light");
+        ui.selectable_value(&mut pref, ThemePreference::Dark, "Dark");
+        if pref != before {
+            ui.ctx().set_theme(pref);
+        }
+    });
 }
 
 /// Default ranges and camera (keeps the aspect-lock and projection choices).

@@ -257,6 +257,24 @@ impl Document {
         }
     }
 
+    /// A document with the given rows (ids are reassigned in order), ranges and display toggles.
+    pub fn from_parts(rows: Vec<ExprRow>, view_box: ViewBox, display: Display) -> Self {
+        let mut d = Self {
+            rows,
+            next_id: 0,
+            view_box,
+            display,
+        };
+        for r in &mut d.rows {
+            r.id = d.next_id;
+            d.next_id += 1;
+        }
+        if d.rows.is_empty() {
+            d.push_row("");
+        }
+        d
+    }
+
     pub fn index_of(&self, id: u64) -> Option<usize> {
         self.rows.iter().position(|r| r.id == id)
     }

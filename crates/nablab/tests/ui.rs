@@ -532,3 +532,94 @@ fn slice_rows_open_a_2d_view_with_projection_modes() {
     h.run();
     assert!(h.query_by_label("2D slice view").is_none());
 }
+
+#[test]
+fn file_menu_offers_open_and_save() {
+    // REQ: UI-9
+    let mut h = harness();
+    h.get_by_label("File").click();
+    h.run();
+    h.get_by_label_contains("Open…");
+    h.get_by_label_contains("Save as…");
+}
+
+#[test]
+fn opening_a_saved_graph_replaces_the_document() {
+    // REQ: UI-9, D-15
+    let mut h = harness();
+    type_expr(&mut h, "z = x y");
+    h.key_press(Key::Escape);
+    h.run();
+    h.state_mut().view.camera.projection = Projection::Orthographic;
+    let saved = h.state().to_json();
+
+    // Start over, then "pick" the saved file.
+    let mut h = harness();
+    type_expr(&mut h, "x^2 + y^2 + z^2 = 1");
+    h.key_press(Key::Escape);
+    h.run();
+    h.state().files.inject("mine.json", &saved);
+    h.run();
+    assert_eq!(h.state().doc.rows.len(), 1);
+    assert_eq!(h.state().doc.rows[0].text, "z = x y");
+    assert_eq!(h.state().view.camera.projection, Projection::Orthographic);
+    h.get_by_label("Opened mine.json");
+    h.state_mut().jobs.wait_all(&|| {});
+    h.run();
+    assert!(h.state().jobs.ready(h.state().doc.rows[0].id).is_some());
+    assert_eq!(h.state().to_json(), saved);
+
+    // A broken file leaves the graph alone and says why.
+    h.state().files.inject("bad.json", "{ nope");
+    h.run();
+    assert_eq!(h.state().doc.rows[0].text, "z = x y");
+    h.get_by_label_contains("could not open bad.json");
+}
+
+#[test]
+fn theme_follows_the_system_and_can_be_forced() {
+    // REQ: D-16
+    // (The test harness itself forces a theme, so start from an explicit choice.)
+    let mut h = harness();
+    h.get_by_label("⚙").click();
+    h.run();
+    h.get_by_label("Dark").click();
+    h.run();
+    assert_eq!(h.ctx.theme(), egui::Theme::Dark);
+    h.get_by_label("Light").click();
+    h.run();
+    assert_eq!(h.ctx.theme(), egui::Theme::Light);
+    assert!(!h.ctx.global_style().visuals.dark_mode);
+    h.get_by_label("System").click();
+    h.run();
+    assert_eq!(
+        h.ctx.options(|o| o.theme_preference),
+        egui::ThemePreference::System
+    );
+}
+
+#[test]
+fn dropping_a_graph_file_opens_it() {
+    // REQ: UI-9
+    let mut h = harness();
+    let json = r#"{"format":"nablab","version":1,"expressions":[{"text":"z = 1"}]}"#;
+    #[derive(Debug)]
+    struct MemFile(std::path::PathBuf, Vec<u8>);
+    impl egui::DroppedFile for MemFile {
+        fn path(&self) -> &std::path::Path {
+            &self.0
+        }
+        fn bytes(&self) -> Result<Vec<u8>, String> {
+            Ok(self.1.clone())
+        }
+    }
+    h.input_mut()
+        .dropped_files
+        .push(std::sync::Arc::new(MemFile(
+            "dropped.json".into(),
+            json.into(),
+        )));
+    h.run();
+    assert_eq!(h.state().doc.rows[0].text, "z = 1");
+    h.get_by_label("Opened dropped.json");
+}
