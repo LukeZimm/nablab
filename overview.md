@@ -444,6 +444,12 @@ Commands (created in M0): `cargo test --workspace`, `cargo clippy --workspace --
 | Frame time while orbiting | < 8 ms on integrated GPU |
 | wasm download (gzipped) | < 6 MB |
 
+Measured 2026-12-04 (owner's machine, native release, `cargo run --release -p nablab --example timing`, default
+ranges): typical explicit/implicit/polar/parametric surfaces 2–25 ms; `z = tan(xy/10)` 84 ms (cell budget reached);
+`z = ∫_0^x sin(ty/5) dt` 156 ms (64-node quadrature per evaluation); stress case `sin(x) y = cos(zy)` 577 ms (over
+budget; 400k-cell cap reached, shown simplified) — candidates if needed: parallel octree, lower cap on the web.
+wasm 2.4 MB gzipped.
+
 ### 10.4 Licences of dependencies
 - egui/eframe/wgpu and most of the Rust ecosystem are MIT/Apache-2.0: compatible with any project licence, but every
   distributed binary/website must include their copyright + licence notices.
