@@ -380,7 +380,7 @@ polar angle from +z (Desmos 3D / math-textbook convention).
 
 | Tool | Behaviour | Implementation |
 |---|---|---|
-| Camera | Turntable (z stays up): left-drag rotate, right/middle-drag or Shift+drag pan, scroll = zoom the axis ranges about the cursor (D-28), Ctrl+scroll = camera distance, double-click reset; perspective (default) ↔ orthographic; cube box with aspect lock (D-29); axis gizmo click-to-snap views. Touch later. | `camera.rs` |
+| Camera | Turntable (z stays up): left-drag rotate, right/middle-drag or Shift+drag pan, scroll = zoom the axis ranges about the cursor (D-28; Ctrl+scroll and pinch too, D-50), Alt+scroll = camera distance, double-click reset; perspective (default) ↔ orthographic; cube box with aspect lock (D-29); axis gizmo click-to-snap views. Touch later. | `camera.rs` |
 | Hover/click inspect ✅ M6 | Hover: (x, y, z) next to the cursor. Click a surface → pinned dark marker + card in the view's top-left: point, then ∂z/∂x, ∂z/∂y (explicit) / F, ∇F (implicit) / u, v (parametric), and the unit normal; × or Esc unpins; clicking empty space unpins; the pin is dropped when its row changes. | Ray → each visible mesh's BVH (built once per mesh, in the mesh frame; only hits inside the box count) → nearest → refined: roots of F (explicit: dep − f) along the ray within ±3 % of the view, or Newton in (u, v, t) from the barycentric (u, v) for parametric surfaces. |
 | Typed point ✅ M6 | `(1,2,3)` plotted (9 pt dot); the row says "on N" / "off N (F = …)" for each visible explicit/implicit surface (N = row number). | Exact test: \|F\| ≤ 1e-9·(1 + \|∇F\|·size). Parametric surfaces are not tested yet. |
 | Typed line ✅ M6 | `x = a, y = b` (two planes) drawn 2 pt wide across the box; the row lists "meets N at (…), (…)" (count only beyond 3) and the points are marked with dots in the line's colour. | `query::line_roots`: interval isolation of F(p + s·d) over the part of the line inside the box, bisection + Newton, poles/jumps rejected, tangential zeros accepted; parametric surfaces via BVH line hits + Newton in (u, v, s). Cached per line row until the line, view or surfaces change. Lines `p + t·d` (vector arithmetic) and curve intersections: later. |
@@ -534,7 +534,7 @@ Never silently change a decided item; if it must change, ask the owner and recor
 | D-23 | Web hosting | **GitHub Pages** (free, repo is public). | |
 | D-25 | Dev workflow | **Iterate by compiling/testing locally on the owner's machine; deploy Pages only at larger milestones** (tag push `mN`/`vX.Y.Z` or manual `workflow_dispatch`). CI still runs on push to main. | Owner request 2026-12-03: Pages/CI round-trips are slow. |
 | D-26 | Syntax details (M1) | **Confirmed by owner 2026-12-03:** `1/2x` = 1/(2x); `x^2y` = x²·y; parameters default to t, u, v ∈ [0, 1]; a function without parentheses takes the following implicit product (`sin 2x` = sin(2x), `sin x cos y` = sin x · cos y). | See §5 lexical rules. |
-| D-28 | Zoom | **Scroll/pinch changes the axis ranges** (box stays the same size on screen; finer meshing when zoomed in; axis-limit fields update live). Ctrl+scroll moves the camera. | Owner 2026-12-03 |
+| D-28 | Zoom | **Scroll/pinch changes the axis ranges** (box stays the same size on screen; finer meshing when zoomed in; axis-limit fields update live). ~~Ctrl+scroll moves the camera~~ → Alt+scroll, see D-50. | Owner 2026-12-03 |
 | D-29 | Axis scaling | **Box is always drawn as a cube** (axes scaled independently) **+ "lock aspect ratio" toggle** for true proportions. | |
 | D-30 | Axes style | **Light bounding box with tick labels on its edges + x/y/z axis lines through the origin** (each toggleable). | |
 | D-31 | Expression preview | **Rows show typeset math unless being edited**; click to edit plain text, with a small live preview under the field. | |
@@ -546,6 +546,9 @@ Never silently change a decided item; if it must change, ask the owner and recor
 | D-39 | PNG export (2026-12-04) | **Screenshot of the view now, offscreen render at a chosen size later** (M10). | Offscreen = re-render the view at 1×/2×/4× or W×H incl. labels. |
 | D-41 | Learning tools UI (2026-12-04) | **From the picked point and the row menu**: the pinned-point card toggles tangent plane, x/y traces with tangent lines + slopes, gradient arrow, directional derivative (draggable direction), with formulas and numbers; the row menu offers contours below the surface, gradient field, critical points (max/min/saddle via Hessian) and constrained extrema (pick the constraint row). | Alternatives were typed tool rows or a Learn panel. |
 | D-43 | Trailing restrictions (2026-12-04) | **A `{…}` at the very end of a statement restricts the whole statement** and is displayed after it (Desmos-style): `z = x y / 10 {x > 0}`. | |
+| D-48 | PNG at a chosen size (2026-12-04) | **Any width × height**: the view is drawn again offscreen at that size and shape, with its labels (completes D-39). | Alternatives were a 1×/2×/4× multiplier or the GPU scene without text. |
+| D-49 | First public release (2026-12-04) | **Publish v0.1.0 (first `v*` tag) once M10 is done.** | Alternatives: publish now, or after revisiting the licence (D-21). |
+| D-50 | Zoom modifiers (2026-12-04) | **Ctrl/⌘+scroll and pinch zoom the axis ranges everywhere (like plain scroll); Alt/⌥+scroll moves the camera.** Supersedes D-28's "Ctrl+scroll moves the camera" so a trackpad pinch on the web (sent by browsers as Ctrl+wheel) zooms the ranges. | Alternatives: web-only remap, or keep as is. |
 
 ### Pending
 **D-35 — M2 defaults chosen by the agent (implemented; owner to review, change on request)**
@@ -665,17 +668,7 @@ Never silently change a decided item; if it must change, ask the owner and recor
 ---
 
 ## 13. Open questions
-- **Pinch vs Ctrl+scroll on the web (D-28):** browsers report a trackpad pinch as Ctrl+wheel, so on the website a pinch
-  currently moves the camera instead of zooming the ranges (native apps get a real pinch event and behave per D-28).
-  Options: (a) keep as is; (b) on web treat Ctrl+wheel as range zoom and use another modifier (e.g. Alt+scroll) for
-  the camera everywhere ★; (c) same as (b) but only on web.
 - Keyboard-only workflow / accessibility expectations?
-- **PNG export at a chosen size (D-39 part 2, M10):** the 3D scene is drawn by wgpu but its text (tick labels, axis
-  names, gizmo, critical-point labels, pinned card) by egui, so an offscreen render must redo both. Options:
-  (a) *resolution multiplier* 1× / 2× / 4× of the view exactly as it looks (same aspect ratio) — simplest of the
-  full-fidelity ones; (b) *any width × height* (e.g. 1920 × 1080, default = view size × 2), the view re-laid out for
-  that shape, with labels — matches UI-9's "PNG of given size" ★; (c) any size but GPU scene only (no text) —
-  quickest, but unlabeled axes. Also: include the pinned-point card and axis gizmo, or only the graph?
 
 ---
 

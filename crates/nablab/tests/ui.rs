@@ -236,13 +236,24 @@ fn scroll_zooms_axis_ranges_not_camera() {
 }
 
 #[test]
-fn ctrl_scroll_moves_camera() {
+fn alt_scroll_moves_camera_and_ctrl_scroll_zooms_ranges() {
+    // D-50: Alt+scroll = camera distance; Ctrl/Cmd+scroll (how browsers report a trackpad pinch) and pinch = ranges.
     let mut h = harness();
     let c = view_centre(&h);
     let ranges = h.state().doc.view_box.ranges;
-    wheel(&mut h, c, -200.0, Modifiers::CTRL);
+    wheel(&mut h, c, -200.0, Modifiers::ALT);
     assert!(h.state().view.camera.distance > 1.0);
     assert_eq!(h.state().doc.view_box.ranges, ranges);
+    let cam = h.state().view.camera;
+    wheel(&mut h, c, 200.0, Modifiers::CTRL);
+    assert!(h.state().doc.view_box.ranges[0].width() < 20.0);
+    assert_eq!(h.state().view.camera, cam);
+    wheel(&mut h, c, 200.0, Modifiers::COMMAND);
+    assert!(h.state().doc.view_box.ranges[0].width() < 19.0);
+    h.event(Event::Zoom(0.5));
+    h.run();
+    assert!(h.state().doc.view_box.ranges[0].width() > 19.0, "pinch out zooms out");
+    assert_eq!(h.state().view.camera, cam);
 }
 
 #[test]

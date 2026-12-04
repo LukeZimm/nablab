@@ -1,8 +1,9 @@
 //! The 3D view (REQ: UI-1): mouse interaction, decorations (box, grid, origin axes, ticks, labels, gizmo) and the
 //! GPU paint callback.
 //!
-//! Controls (§7, D-28): left-drag rotates; right/middle-drag or Shift+left-drag pans (shifts the axis ranges);
-//! scroll or pinch zooms the axis ranges about the point under the cursor; Ctrl/Cmd+scroll moves the camera;
+//! Controls (§7, D-28, D-50): left-drag rotates; right/middle-drag or Shift+left-drag pans (shifts the axis ranges);
+//! scroll or pinch zooms the axis ranges about the point under the cursor; Ctrl/Cmd+scroll too (a trackpad pinch on the web);
+//! Alt/Option+scroll moves the camera;
 //! double-click resets the camera; clicking a gizmo axis looks along it.
 
 use eframe::egui::{self, Align2, Color32, FontId, Pos2, Rect, Sense, Stroke, Ui, Vec2};
@@ -116,7 +117,9 @@ pub fn show(
                             egui::MouseWheelUnit::Line => delta.y * 40.0,
                             egui::MouseWheelUnit::Page => delta.y * rect.height(),
                         });
-                        if modifiers.command || modifiers.ctrl {
+                        // D-50: Alt/⌥+scroll moves the camera; plain and Ctrl/⌘+scroll (a trackpad pinch on the
+                        // web) zoom the ranges.
+                        if modifiers.alt {
                             wheel_camera += dy;
                         } else {
                             wheel_ranges += dy;

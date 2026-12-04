@@ -1,7 +1,7 @@
 //! Turntable camera (z always up) looking at the centre of the box, perspective or orthographic (D-32).
 //!
 //! The camera works in *box space* (see [`crate::ranges`]). Rotating moves the camera; scrolling changes the axis
-//! ranges instead (D-28), and Ctrl+scroll changes [`Camera::distance`].
+//! ranges instead (D-28), and Alt+scroll (D-50) changes [`Camera::distance`].
 //! Screen coordinates are egui points relative to the viewport's top-left corner, y down.
 
 use glam::{DMat4, DVec2, DVec3, DVec4};
@@ -10,7 +10,7 @@ use glam::{DMat4, DVec2, DVec3, DVec4};
 pub const FOV_Y: f64 = 30.0 * std::f64::consts::PI / 180.0;
 /// Extra room around the box so tick labels fit.
 pub const FIT_MARGIN: f64 = 1.12;
-/// Limits of the camera-distance multiplier (Ctrl+scroll). The lower limit keeps the camera outside the box.
+/// Limits of the camera-distance multiplier (Alt+scroll). The lower limit keeps the camera outside the box.
 pub const MIN_DISTANCE: f64 = 0.4;
 pub const MAX_DISTANCE: f64 = 6.0;
 /// Radians of rotation per point dragged.
@@ -91,7 +91,7 @@ impl Camera {
         self.pitch = (self.pitch + dy * ORBIT_SPEED).clamp(-HALF_PI, HALF_PI);
     }
 
-    /// Multiplies the camera distance (Ctrl+scroll), clamped.
+    /// Multiplies the camera distance (Alt+scroll), clamped.
     pub fn dolly(&mut self, factor: f64) {
         if factor.is_finite() && factor > 0.0 {
             self.distance = (self.distance * factor).clamp(MIN_DISTANCE, MAX_DISTANCE);
