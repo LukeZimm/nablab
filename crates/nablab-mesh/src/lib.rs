@@ -3,6 +3,7 @@
 //!
 //! This crate must never depend on egui, eframe or wgpu (see `overview.md` §15).
 
+pub mod calculus;
 pub mod curve;
 mod fxhash;
 pub mod implicit;
