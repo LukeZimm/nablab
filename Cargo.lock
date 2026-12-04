@@ -2067,9 +2067,11 @@ dependencies = [
  "glam",
  "log",
  "nablab-math",
+ "nablab-mesh",
  "naga",
  "wasm-bindgen-futures",
  "web-sys",
+ "web-time",
 ]
 
 [[package]]

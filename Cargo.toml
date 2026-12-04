@@ -11,6 +11,7 @@ publish = false
 
 [workspace.dependencies]
 nablab-math = { path = "crates/nablab-math" }
+nablab-mesh = { path = "crates/nablab-mesh" }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

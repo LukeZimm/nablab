@@ -2,7 +2,9 @@
 
 use eframe::egui::{self, Align2, Vec2};
 
+use crate::jobs::MeshJobs;
 use crate::mathview::install_fonts;
+use crate::scene;
 use crate::state::Document;
 use crate::ui::expr_list::{self, ListState};
 use crate::ui::settings::{self, SettingsState};
@@ -14,6 +16,8 @@ pub struct NablabApp {
     pub list: ListState,
     pub view: View3d,
     pub settings: SettingsState,
+    /// Meshing jobs, one per drawable row.
+    pub jobs: MeshJobs,
     /// What the 3D view did last frame (for tests and, later, re-meshing).
     pub last_interaction: viewport3d::Interaction,
     fonts_installed: bool,
@@ -29,6 +33,7 @@ impl Default for NablabApp {
             list,
             view: View3d::new(0),
             settings: SettingsState::default(),
+            jobs: MeshJobs::default(),
             last_interaction: viewport3d::Interaction::default(),
             fonts_installed: false,
         }
@@ -67,9 +72,10 @@ impl NablabApp {
                     ui.weak(format!("v{}", nablab_math::VERSION));
                 });
                 ui.add_space(4.0);
-                expr_list::show(ui, &mut self.doc, &mut self.list);
+                expr_list::show(ui, &mut self.doc, &mut self.list, &self.jobs);
             });
 
+        let objects = scene::objects(&self.doc, &self.jobs);
         egui::CentralPanel::default()
             .frame(egui::Frame::NONE.fill(ui.visuals().extreme_bg_color))
             .show(ui, |ui| {
@@ -80,6 +86,7 @@ impl NablabApp {
                     &mut self.view,
                     &mut self.doc.view_box,
                     self.doc.display,
+                    objects,
                 );
 
                 // Overlay buttons, top-right of the view.
@@ -105,6 +112,11 @@ impl NablabApp {
             });
 
         settings::window(ui.ctx(), &mut self.settings, &mut self.doc, &mut self.view);
+
+        // After all edits of this frame (typing, zooming): start/refresh meshing jobs.
+        let wanted = scene::wanted(&mut self.doc);
+        let ctx = ui.ctx().clone();
+        self.jobs.update(&wanted, &move || ctx.request_repaint());
     }
 }
 

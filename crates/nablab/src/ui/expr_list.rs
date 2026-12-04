@@ -6,8 +6,9 @@
 use eframe::egui::{self, Color32, Id, Key, RichText, Sense, Stroke, Ui, Vec2};
 use nablab_math::statement_to_text;
 
+use crate::jobs::MeshJobs;
 use crate::mathview::MathLabel;
-use crate::state::{Analysis, Document, plot_kind};
+use crate::state::{Analysis, Document, Shading, plot_kind};
 
 /// Transient UI state of the list (not saved).
 #[derive(Clone, Debug, Default)]
@@ -35,7 +36,7 @@ enum Action {
     Move(usize, isize),
 }
 
-pub fn show(ui: &mut Ui, doc: &mut Document, st: &mut ListState) {
+pub fn show(ui: &mut Ui, doc: &mut Document, st: &mut ListState, jobs: &MeshJobs) {
     ui.horizontal(|ui| {
         ui.strong("Expressions");
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -57,7 +58,7 @@ pub fn show(ui: &mut Ui, doc: &mut Document, st: &mut ListState) {
         .auto_shrink([false, true])
         .show(ui, |ui| {
             for i in 0..n {
-                if let Some(a) = row_ui(ui, doc, st, i) {
+                if let Some(a) = row_ui(ui, doc, st, jobs, i) {
                     action = Some(a);
                 }
                 ui.separator();
@@ -119,7 +120,13 @@ fn swatch(ui: &mut Ui, color: Color32, visible: bool, index: usize) -> egui::Res
     resp.on_hover_text("Click to show/hide · right-click to change colour")
 }
 
-fn row_ui(ui: &mut Ui, doc: &mut Document, st: &mut ListState, i: usize) -> Option<Action> {
+fn row_ui(
+    ui: &mut Ui,
+    doc: &mut Document,
+    st: &mut ListState,
+    jobs: &MeshJobs,
+    i: usize,
+) -> Option<Action> {
     let mut action = None;
     let row = &mut doc.rows[i];
     let id = row.id;
@@ -138,6 +145,15 @@ fn row_ui(ui: &mut Ui, doc: &mut Document, st: &mut ListState, i: usize) -> Opti
                 &mut row.color,
                 egui::color_picker::Alpha::Opaque,
             );
+            ui.separator();
+            ui.add(egui::Slider::new(&mut row.opacity, 0.1..=1.0).text("Opacity"));
+            ui.checkbox(&mut row.show_lines, "Mesh lines");
+            ui.horizontal(|ui| {
+                ui.label("Shading:");
+                ui.radio_value(&mut row.shading, Shading::Auto, "Default");
+                ui.radio_value(&mut row.shading, Shading::Flat, "Flat");
+                ui.radio_value(&mut row.shading, Shading::Lit, "Lit");
+            });
         });
 
         // Delete button pinned right; the expression takes the remaining width (never more, so the panel
@@ -246,7 +262,7 @@ fn row_ui(ui: &mut Ui, doc: &mut Document, st: &mut ListState, i: usize) -> Opti
                 );
             } else if let Some(p) = analysis.plot() {
                 ui.label(
-                    RichText::new(plot_kind(p))
+                    RichText::new(status_text(p, jobs, id))
                         .small()
                         .color(color.gamma_multiply(0.9)),
                 );
@@ -270,4 +286,33 @@ fn resp_was_empty(ui: &Ui, id: u64) -> bool {
 
 fn remember_empty(ui: &Ui, id: u64, empty: bool) {
     ui.data_mut(|d| d.insert_temp(Id::unique(("expr_was_empty", id)), empty));
+}
+
+/// "What this row draws", plus meshing progress or why nothing is visible.
+pub fn status_text(p: &nablab_math::Plot, jobs: &MeshJobs, id: u64) -> String {
+    use nablab_math::Plot;
+    use nablab_mesh::EmptyReason;
+    let kind = plot_kind(p);
+    let note = match p {
+        Plot::Explicit { .. } => match jobs.ready(id) {
+            Some(r) if !jobs.busy(id) => match r.mesh.empty {
+                Some(EmptyReason::NoRealValues) => Some("no real values in view"),
+                Some(EmptyReason::OutsideView) => Some("outside the visible range"),
+                None => None,
+            },
+            None if jobs.busy(id) => Some("meshing…"),
+            _ => None,
+        },
+        Plot::Implicit { .. } => Some("drawing arrives in M4"),
+        Plot::ParametricCurve { .. } | Plot::ParametricSurface { .. } | Plot::Point(_) => {
+            Some("drawing arrives in M5")
+        }
+        Plot::Line { .. } => Some("drawing arrives in M6"),
+        Plot::Slice { .. } => Some("drawing arrives in M7"),
+        Plot::Value(_) => None,
+    };
+    match note {
+        Some(n) => format!("{kind} · {n}"),
+        None => kind,
+    }
 }

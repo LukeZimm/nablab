@@ -137,6 +137,29 @@ impl ViewBox {
         (scale, offset)
     }
 
+    /// Affine map from the normalised frame of a mesh computed over `domain` (each axis of `domain` spans
+    /// `[-1, 1]`) to the current box: `b = p * scale + offset`.
+    pub fn frame_to_box(&self, domain: &[[f64; 2]; 3]) -> ([f64; 3], [f64; 3]) {
+        let s = self.box_scale();
+        let mut scale = [0.0; 3];
+        let mut offset = [0.0; 3];
+        for i in 0..3 {
+            let (c_m, h_m) = (
+                0.5 * (domain[i][0] + domain[i][1]),
+                0.5 * (domain[i][1] - domain[i][0]),
+            );
+            let (c, h) = (self.ranges[i].center(), self.ranges[i].half());
+            scale[i] = h_m / h * s[i];
+            offset[i] = (c_m - c) / h * s[i];
+        }
+        (scale, offset)
+    }
+
+    /// The ranges as plain `[min, max]` pairs.
+    pub fn as_array(&self) -> [[f64; 2]; 3] {
+        self.ranges.map(|r| [r.min, r.max])
+    }
+
     /// Scales every range by `factor` about the world point `anchor` (D-28). `factor < 1` zooms in.
     /// The factor is reduced if a range would leave the allowed width; returns the factor actually applied.
     pub fn zoom_about(&mut self, anchor: [f64; 3], factor: f64) -> f64 {
@@ -345,6 +368,27 @@ mod tests {
         let before = v;
         v.translate([f64::NAN, 0.0, 0.0]);
         assert_eq!(v, before);
+    }
+
+    #[test]
+    fn mesh_frame_maps_onto_current_box() {
+        // A mesh computed for the old ranges must land where the same world points are now.
+        let mut v = ViewBox::default();
+        let old = v.as_array();
+        v.zoom_about([2.0, 1.0, -3.0], 0.5);
+        v.translate([1.0, 0.0, 0.5]);
+        for lock in [false, true] {
+            v.lock_aspect = lock;
+            let (scale, offset) = v.frame_to_box(&old);
+            for w in [[0.0, 0.0, 0.0], [3.0, -4.0, 9.0]] {
+                let p: [f64; 3] = std::array::from_fn(|i| {
+                    (w[i] - 0.5 * (old[i][0] + old[i][1])) / (0.5 * (old[i][1] - old[i][0]))
+                });
+                let b: [f64; 3] = std::array::from_fn(|i| p[i] * scale[i] + offset[i]);
+                let want = v.to_box(w);
+                assert!((0..3).all(|i| close(b[i], want[i])), "{b:?} vs {want:?}");
+            }
+        }
     }
 
     #[test]

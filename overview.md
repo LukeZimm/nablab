@@ -7,7 +7,7 @@
 > decisions, structure, or status. The owner (Luke) has final say on all design decisions — agents
 > **propose** (options + pros/cons + ★ recommendation) and record the owner's choice in §12 before implementing.
 
-Last updated: 2026-12-04 · Phase: **M2 done (3D view, expression list) — next M3 (explicit surfaces)**
+Last updated: 2026-12-04 · Phase: **M3 done (explicit surfaces) — next M4 (implicit surfaces)**
 
 ---
 
@@ -66,8 +66,9 @@ Non-goals (for now, unless owner changes them)
 | App | ✅ M0 shell runs natively and in the browser (verified headless Chromium) |
 | Math engine (M1) | ✅ lexer (natural + LaTeX), Pratt parser, text/LaTeX printers, tape compiler (fold + CSE), f64/Interval/Dual evaluation, classification. ~5.3k lines incl. tests; 50+ tests incl. property tests |
 | 3D view + expression list (M2) | ✅ wgpu offscreen MSAA view (thick-line shader), turntable camera (perspective/ortho), cube box + aspect lock, grid, origin axes, tick labels, axis gizmo, scroll = zoom ranges, settings window (typed limits accepting `2pi` etc.), expression rows with typeset math (own typesetter + bundled STIX Two Math subset), live errors, kind/value line. 41 unit + 17 kittest UI tests. wasm 5.7 MB / 2.35 MB gzipped |
+| Explicit surfaces (M3) | ✅ `z=f(x,y)` / `x=…` / `y=…`: incremental anisotropic adaptive quadtree (interval pruning, crack-free fans, NaN-rim bisection, jump/asymptote detection → no walls), mesh lines clipped to the box, background jobs (native thread per row, web time-slicing) that keep the old mesh until the new one is ready, surface pipeline (translucent flat fill, optional lit shading), row context menu (colour, opacity, mesh lines, shading). 123 tests. wasm 5.8 MB / 2.38 MB gzipped |
 
-Next action: **M3** (§11): explicit surfaces — adaptive quadtree meshing, discontinuities, D-34 surface style, job system.
+Next action: **M4** (§11): implicit surfaces (D-06 stage 1), impossible-plot diagnostics, cylindrical/spherical.
 
 ---
 
@@ -152,15 +153,16 @@ nablab/
 │  │   └─ tests/              # parse_table (100+), latex, roundtrip (proptest), eval, numbers (interval
 │  │                          #   soundness + dual vs finite differences, proptest), classify
 │  ├─ nablab-mesh/           # depends on nablab-math. No UI deps.
-│  │   ├─ mesh.rs             # Mesh/Polyline types (f32 positions/normals, u32 indices)
-│  │   ├─ explicit.rs         # z=f(x,y) (and x=…, y=…) adaptive quadtree
+│  │   ├─ mesh.rs             # Domain (world ⇄ normalised [-1,1]³ frame), SurfaceMesh (f32 positions/normals in the
+│  │   │                      #   normalised frame, u32 indices, mesh-line segments, stats, EmptyReason)
+│  │   ├─ explicit.rs         # z=f(x,y) (and x=…, y=…): incremental (`step(budget)`) anisotropic adaptive quadtree
+│  │   ├─ tests/              # explicit.rs: accuracy, cracks, walls, rims, budgets, incremental = one-shot
 │  │   ├─ implicit.rs         # F(x,y,z)=0 (algorithm per D-06)
 │  │   ├─ parametric.rs       # curves r(t), surfaces r(u,v)
 │  │   ├─ implicit2d.rs       # F(s,t)=0 curves (slices, 2D views)
 │  │   ├─ slice.rs            # plane slicing, shadow projection, contour stacks
 │  │   ├─ query.rs            # ray picking, line ∩ surface, point-on-surface
 │  │   ├─ calculus.rs         # tangent planes, critical points, Hessian classification, Lagrange
-│  │   └─ budget.rs           # incremental/cancellable work budgets (native threads + wasm time-slicing)
 │  └─ nablab/                 # eframe binary (native + wasm)
 │      ├─ index.html          # trunk entry for the web build (wasm-opt feature flags live here)
 │      ├─ tests/              # egui_kittest end-to-end UI tests
@@ -171,12 +173,13 @@ nablab/
 │      │                      #   fake font), widget.rs egui painting + font registration (reused by future WYSIWYG)
 │      ├─ views/              # viewport3d.rs: input, box/grid/axes/ticks/labels/gizmo; (M7) 2D views, docking
 │      ├─ render/             # wgpu: per-view offscreen MSAA target, lines.wgsl (screen-space thick lines),
-│      │                      #   blit.wgsl (copy into egui's pass); (M3) surfaces; (M9) PNG export
+│      │                      #   surface.wgsl (fill, lit shading, box clip), blit.wgsl (copy into egui's pass); (M9) PNG export
 │      ├─ camera.rs           # turntable camera, projection math, project/unproject/rays
 │      ├─ ranges.rs           # axis ranges (ViewBox), world⇄box mapping, zoom/pan of ranges, nice ticks
 │      ├─ ui/                 # expr_list.rs (rows, keyboard), settings.rs (graph settings window)
 │      ├─ assets/fonts/       # NablabMath-Regular.ttf (STIX Two Math subset, OFL-1.1) + OFL.txt
-│      └─ jobs.rs             # meshing scheduler, cache, cancellation
+│      ├─ scene.rs            # document → mesh inputs (wanted) and finished meshes → draw objects (style, frame→box)
+│      └─ jobs.rs             # meshing jobs per row (D-07): native threads + cancel flag, web time-slicing
 ├─ tools/subset-math-font.sh  # regenerates the bundled math font subset (pyftsubset)
 └─ .github/workflows/         # ci.yml (fmt, clippy, deny, tests on Linux/Windows/macOS, web build), pages.yml (deploy)
 ```
@@ -264,11 +267,24 @@ Lexical rules (natural syntax):
 6. Diagnostics: unknown variables, wrong arity, `1=2` ("never true"), `1=1` ("always true"), not-yet-supported kinds.
 
 ### 6.2 Explicit surfaces `z = f(x,y)` (`explicit.rs`)
-- Coarse grid (e.g. 24×24) → **adaptive quadtree** refinement where midpoint error vs bilinear interpolation exceeds a
-  screen-space tolerance, corner normals diverge, or a cell straddles a NaN boundary (trace edges like a hemisphere rim).
-- **Discontinuities/asymptotes** (`tan x`, `1/(xy)`): interval evaluation over a cell is unbounded / jump is huge ⇒ do
-  not connect across (no vertical "walls").
-- 2:1 balanced quadtree + stitching (no cracks/T-junctions). Clip to domain box faces.
+As built (M3):
+- Meshes live in the normalised frame of their domain (the view ranges when the job started); the renderer maps that
+  frame onto the current box, so an old mesh stays correctly placed while a re-mesh for new ranges runs.
+- 32×32 base cells on a lattice of 32·2⁵ points per axis; each cell is first tested with **interval arithmetic** and
+  skipped if undefined everywhere or entirely above/below the visible range.
+- **Anisotropic refinement:** 9 samples per cell (values + dual-number gradients); a cell splits along a only, b only,
+  or both, depending on which direction's midpoint error (tolerance 0.2 % of the dependent half-range) or corner
+  normal angle (> 0.35 rad) is too large. Undefined samples or an unbounded interval split both ways. Caps: depth 5,
+  120 000 cells (`budget_hit` noted in stats).
+- **Jumps/asymptotes** (`tan x`, `floor x`, `1/x`): a finest-level cell that still wants refining is dropped when an
+  edge's secant slope is inconsistent with its end-point derivatives, or the interval is unbounded while the samples
+  differ a lot ⇒ no vertical "walls" and no bridges across steps.
+- **Crack-free without balancing:** every leaf is triangulated as a fan over all lattice corners on its boundary that
+  belong to any leaf (T-junctions become fan vertices). Partly defined leaves get a rim polygon whose rim points are
+  found by bisection on the leaf edges, so a hemisphere's edge is smooth and on the circle.
+- **Mesh lines** (D-34): sampled per constant-coordinate line at a nice spacing (~16 per axis), split where undefined,
+  clipped where the surface leaves the box (|d| ≤ 1.02 in the frame) so `tan x` shows no bars.
+- Box clipping of the fill is exact in the fragment shader (discard outside the box).
 
 ### 6.3 Implicit surfaces `F(x,y,z) = 0` (`implicit.rs`) — D-06
 Own implementation, staged (Appendix B explains the method and alternatives):
@@ -293,8 +309,10 @@ polar angle from +z (Desmos 3D / math-textbook convention).
 - Progressive display: coarse mesh < 50 ms, refinement follows.
 
 ### 6.7 Threading (D-07)
-- Native: background worker thread pool for meshing; UI thread never blocks.
-- Web (v1): time-sliced meshing on the main thread (few ms/frame) through the same cancellable `budget.rs` API.
+- Native: one background thread per job, cancelled via an atomic flag checked between 4 000-evaluation steps when
+  the job is superseded (drop); the UI thread never blocks.
+- Web (v1): the same incremental job is stepped on the main thread for ≤ 10 ms per frame (`web_time`).
+- A row's finished mesh stays on screen until its replacement is ready (zooming never blanks a surface).
 - Web (later, if needed): Web Workers with wasm threads — the job API must not assume a single thread.
 
 ---
@@ -396,7 +414,7 @@ Commands (created in M0): `cargo test --workspace`, `cargo clippy --workspace --
 | M0 ✅ | git init + public GitHub repo, PolyForm Strict LICENSE + CONTRIBUTING note, workspace skeleton (3 crates), CI (test/clippy/fmt/wasm + licence check), Pages deploy, eframe+wgpu window native & web, CLAUDE.md | Empty app runs on desktop & in browser via Pages; CI green |
 | M1 ✅ | Expression engine: natural lexer, LaTeX-subset lexer, Pratt parser, AST, errors, LaTeX emitter, tape, f64/Interval/Dual eval, classification | ≥100-case parser table; LaTeX round trip; property tests |
 | M2 ✅ | 3D viewport: wgpu render-to-texture, turntable camera, axes/grid/labels, bounding box, axis-limit inputs, expression list UI with plain-text editor + rendered preview | Orbit/pan/zoom works; kittest camera & UI tests |
-| M3 | Explicit surfaces: adaptive quadtree, discontinuity handling, colours, lighting, job system (threads + time-slicing) | `z=x²−y²`, `z=tan x`, hemisphere render correctly |
+| M3 ✅ | Explicit surfaces: adaptive quadtree, discontinuity handling, colours, lighting, job system (threads + time-slicing) | `z=x²−y²`, `z=tan x`, hemisphere render correctly |
 | M4 | Implicit surfaces (per D-06), impossible-plot diagnostics, extrusion, cylindrical/spherical | Sphere/torus/cylinder/`sin(x)y=cos(zy)`; §9 meshing tests |
 | M5 | Parametric curves & surfaces, points, restrictions `{}` | |
 | M6 | Inspection: picking, typed points, line intersections, inspector panel | |
@@ -460,6 +478,11 @@ Never silently change a decided item; if it must change, ask the owner and recor
 - Tick labels: x/y on the lowest box edges on screen, z on the leftmost vertical edge; axis names at the + ends.
 - Camera: 30° vertical FOV, default view azimuth 30°, elevation 22°; double-click resets the camera; "⌂" resets ranges
   and camera; gizmo (bottom-left) click = look along that axis.
+- (M3) Surface fill opacity 0.8 by default; mesh lines a darker shade of the row colour (×0.55, alpha 0.75), about 16
+  per axis at nice spacings; mesh lines on by default. Lighting off globally by default (settings: "Lit shading");
+  each row's Shading is Default / Flat / Lit. Lit = two-sided light from over the viewer's shoulder,
+  brightness 0.45 + 0.55·|n·l|. Row swatch right-click menu: colour, opacity slider, mesh lines, shading.
+- (M3) Row status line shows "meshing…", "no real values in view", or "outside the visible range" when relevant.
 
 **D-27 — Remaining M1 syntax defaults (implemented; not yet reviewed by owner, change on request)**
 - `root(n, x)` argument order (index first) · no scientific notation, `e` always Euler's number · Σ/Π limit 10 000 terms.
@@ -504,6 +527,9 @@ Never silently change a decided item; if it must change, ask the owner and recor
   `with_step_dt(1/60)` for double-click tests. egui reports `lost_focus()` on two consecutive frames, so commit-on-blur
   logic must track focus itself (see `ui/settings.rs`). kittest's accessibility check requires every widget to have
   a name (TextEdits get one from `hint_text`).
+- **Mesh/render gotchas (M3):** draw surfaces first (depth write), then lines without depth write but with a small
+  depth bias — otherwise grid lines punch holes into translucent surfaces. Mesh lines must be clipped to the box
+  separately (the fragment discard only clips at box faces, so near-vertical lines become bars).
 - Web screenshots with typing: `playwright-core` + system `/usr/bin/chromium` (script kept outside the repo); typing
   works after clicking into the canvas.
 - Headless check of the web build: serve `dist/` and run `chromium --headless=new --enable-unsafe-swiftshader --screenshot …`.

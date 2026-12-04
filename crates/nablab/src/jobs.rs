@@ -1,0 +1,319 @@
+//! Meshing jobs (D-07): one job per expression row, restarted when its geometry inputs change.
+//!
+//! Native: each job runs on its own thread and is cancelled (between work steps) when superseded.
+//! Web: jobs are time-sliced on the UI thread, a few milliseconds per frame, using the same incremental mesher.
+//! The finished mesh stays on display until a newer one replaces it, so zooming never blanks a surface.
+
+use std::collections::HashMap;
+use std::sync::Arc;
+
+use nablab_math::Plot;
+use nablab_mesh::{Domain, ExplicitJob, ExplicitSettings, Step, SurfaceMesh};
+
+/// Everything a mesh depends on. A new job starts whenever this changes.
+#[derive(Clone, Debug, PartialEq)]
+pub struct MeshKey {
+    pub plot: Plot,
+    pub domain: Domain,
+    pub settings: ExplicitSettings,
+}
+
+impl MeshKey {
+    /// Whether this kind of plot can be meshed yet (explicit surfaces from M3; more kinds in M4/M5).
+    pub fn supported(plot: &Plot) -> bool {
+        matches!(plot, Plot::Explicit { .. })
+    }
+}
+
+/// A finished mesh.
+#[derive(Clone, Debug)]
+pub struct Ready {
+    /// Unique per mesh; the renderer re-uploads when it changes.
+    pub generation: u64,
+    pub key: MeshKey,
+    pub mesh: Arc<SurfaceMesh>,
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+struct Running {
+    key: MeshKey,
+    cancel: Arc<std::sync::atomic::AtomicBool>,
+    rx: std::sync::mpsc::Receiver<SurfaceMesh>,
+}
+
+#[cfg(target_arch = "wasm32")]
+struct Running {
+    key: MeshKey,
+    job: Option<ExplicitJob>,
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+impl Drop for Running {
+    fn drop(&mut self) {
+        self.cancel
+            .store(true, std::sync::atomic::Ordering::Relaxed);
+    }
+}
+
+#[derive(Default)]
+struct Slot {
+    running: Option<Running>,
+    ready: Option<Ready>,
+}
+
+/// Evaluations per work step: a step takes well under a millisecond, so cancellation is prompt.
+const STEP_EVALS: usize = 4_000;
+/// Time budget per frame for web time-slicing.
+#[cfg(target_arch = "wasm32")]
+const FRAME_BUDGET_MS: f64 = 10.0;
+
+#[derive(Default)]
+pub struct MeshJobs {
+    slots: HashMap<u64, Slot>,
+    next_generation: u64,
+}
+
+fn build_job(key: &MeshKey) -> Option<ExplicitJob> {
+    match &key.plot {
+        Plot::Explicit { dep, expr } => ExplicitJob::new(*dep, expr, key.domain, key.settings).ok(),
+        _ => None,
+    }
+}
+
+impl MeshJobs {
+    /// Brings jobs in line with what should be drawn: `wanted` lists (row id, key). Rows not listed are dropped.
+    /// `repaint` is called (possibly from a worker thread) when a result is ready.
+    pub fn update(
+        &mut self,
+        wanted: &[(u64, MeshKey)],
+        repaint: &(impl Fn() + Send + Sync + Clone + 'static),
+    ) {
+        self.slots
+            .retain(|id, _| wanted.iter().any(|(w, _)| w == id));
+        for (id, key) in wanted {
+            let slot = self.slots.entry(*id).or_default();
+            let up_to_date = slot.ready.as_ref().is_some_and(|r| &r.key == key);
+            let in_flight = slot.running.as_ref().is_some_and(|r| &r.key == key);
+            if up_to_date {
+                slot.running = None;
+            } else if !in_flight {
+                slot.running = Self::start(key, repaint);
+            }
+        }
+        self.poll(repaint);
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn start(
+        key: &MeshKey,
+        repaint: &(impl Fn() + Send + Sync + Clone + 'static),
+    ) -> Option<Running> {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        let mut job = build_job(key)?;
+        let cancel = Arc::new(AtomicBool::new(false));
+        let (tx, rx) = std::sync::mpsc::channel();
+        let flag = cancel.clone();
+        let repaint = repaint.clone();
+        let spawned = std::thread::Builder::new()
+            .name("nablab-mesh".into())
+            .spawn(move || {
+                loop {
+                    if flag.load(Ordering::Relaxed) {
+                        return;
+                    }
+                    if let Step::Done(m) = job.step(STEP_EVALS) {
+                        if tx.send(*m).is_ok() {
+                            repaint();
+                        }
+                        return;
+                    }
+                }
+            });
+        if let Err(e) = spawned {
+            log::error!("could not start meshing thread: {e}");
+            return None;
+        }
+        Some(Running {
+            key: key.clone(),
+            cancel,
+            rx,
+        })
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    fn start(
+        key: &MeshKey,
+        _repaint: &(impl Fn() + Send + Sync + Clone + 'static),
+    ) -> Option<Running> {
+        Some(Running {
+            key: key.clone(),
+            job: Some(build_job(key)?),
+        })
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn poll(&mut self, _repaint: &(impl Fn() + Send + Sync + Clone + 'static)) {
+        for slot in self.slots.values_mut() {
+            let done = slot.running.as_ref().and_then(|r| r.rx.try_recv().ok());
+            if let Some(mesh) = done
+                && let Some(r) = slot.running.take()
+            {
+                self.next_generation += 1;
+                slot.ready = Some(Ready {
+                    generation: self.next_generation,
+                    key: r.key.clone(),
+                    mesh: Arc::new(mesh),
+                });
+            }
+        }
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    fn poll(&mut self, repaint: &(impl Fn() + Send + Sync + Clone + 'static)) {
+        let start = web_time::Instant::now();
+        let mut busy = false;
+        for slot in self.slots.values_mut() {
+            let Some(r) = slot.running.as_mut() else {
+                continue;
+            };
+            let Some(job) = r.job.as_mut() else {
+                continue;
+            };
+            let mut finished = None;
+            while start.elapsed().as_secs_f64() * 1000.0 < FRAME_BUDGET_MS {
+                if let Step::Done(m) = job.step(STEP_EVALS) {
+                    finished = Some(*m);
+                    break;
+                }
+            }
+            match finished {
+                Some(mesh) => {
+                    self.next_generation += 1;
+                    let key = r.key.clone();
+                    slot.running = None;
+                    slot.ready = Some(Ready {
+                        generation: self.next_generation,
+                        key,
+                        mesh: Arc::new(mesh),
+                    });
+                }
+                None => busy = true,
+            }
+        }
+        if busy {
+            repaint();
+        }
+    }
+
+    /// The latest finished mesh for a row (possibly for older inputs while a new one is computed).
+    pub fn ready(&self, id: u64) -> Option<&Ready> {
+        self.slots.get(&id).and_then(|s| s.ready.as_ref())
+    }
+
+    /// Whether a newer mesh is being computed for this row.
+    pub fn busy(&self, id: u64) -> bool {
+        self.slots.get(&id).is_some_and(|s| s.running.is_some())
+    }
+
+    /// Blocks until all running jobs finish (tests only; native).
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn wait_all(&mut self, repaint: &(impl Fn() + Send + Sync + Clone + 'static)) {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+        while self.slots.values().any(|s| s.running.is_some())
+            && std::time::Instant::now() < deadline
+        {
+            std::thread::sleep(std::time::Duration::from_millis(2));
+            self.poll(repaint);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    // REQ: D-07, UI-8
+    use super::*;
+    use nablab_math::{classify, parse_statement};
+
+    fn key(src: &str, h: f64) -> MeshKey {
+        MeshKey {
+            plot: classify(&parse_statement(src).unwrap()).unwrap(),
+            domain: Domain::new([[-h, h]; 3]),
+            settings: ExplicitSettings::default(),
+        }
+    }
+
+    fn noop() -> impl Fn() + Send + Sync + Clone + 'static {
+        || {}
+    }
+
+    #[test]
+    fn job_produces_mesh_and_is_reused_while_inputs_match() {
+        let mut jobs = MeshJobs::default();
+        let k = key("z = x y / 10", 10.0);
+        jobs.update(&[(1, k.clone())], &noop());
+        assert!(jobs.busy(1));
+        jobs.wait_all(&noop());
+        let g = jobs.ready(1).unwrap().generation;
+        assert!(!jobs.ready(1).unwrap().mesh.is_empty());
+        jobs.update(&[(1, k.clone())], &noop());
+        assert!(!jobs.busy(1), "no new job for the same inputs");
+        assert_eq!(jobs.ready(1).unwrap().generation, g);
+    }
+
+    #[test]
+    fn changed_inputs_restart_and_keep_old_mesh_meanwhile() {
+        let mut jobs = MeshJobs::default();
+        jobs.update(&[(1, key("z = x", 10.0))], &noop());
+        jobs.wait_all(&noop());
+        let first = jobs.ready(1).unwrap().generation;
+        // Zoom: same expression, new domain.
+        jobs.update(&[(1, key("z = x", 5.0))], &noop());
+        assert!(jobs.busy(1));
+        assert_eq!(
+            jobs.ready(1).unwrap().generation,
+            first,
+            "old mesh still shown"
+        );
+        jobs.wait_all(&noop());
+        let r = jobs.ready(1).unwrap();
+        assert!(r.generation > first);
+        assert_eq!(r.key.domain.ranges[0], [-5.0, 5.0]);
+    }
+
+    #[test]
+    fn rapid_changes_cancel_superseded_jobs_and_rows_can_be_dropped() {
+        let mut jobs = MeshJobs::default();
+        for h in 1..30 {
+            jobs.update(&[(7, key("z = sin(5x) cos(5y)", f64::from(h)))], &noop());
+        }
+        jobs.wait_all(&noop());
+        assert_eq!(jobs.ready(7).unwrap().key.domain.ranges[0], [-29.0, 29.0]);
+        jobs.update(&[], &noop());
+        assert!(jobs.ready(7).is_none());
+    }
+
+    #[test]
+    fn repaint_is_requested_when_done() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let count = Arc::new(AtomicUsize::new(0));
+        let c = count.clone();
+        let repaint = move || {
+            c.fetch_add(1, Ordering::Relaxed);
+        };
+        let mut jobs = MeshJobs::default();
+        jobs.update(&[(1, key("z = x^2", 3.0))], &repaint);
+        jobs.wait_all(&repaint);
+        assert!(count.load(Ordering::Relaxed) >= 1);
+    }
+
+    #[test]
+    fn unsupported_plots_start_no_job() {
+        assert!(!MeshKey::supported(
+            &classify(&parse_statement("x^2+y^2+z^2=1").unwrap()).unwrap()
+        ));
+        let mut jobs = MeshJobs::default();
+        jobs.update(&[(1, key("x^2 + y^2 + z^2 = 1", 3.0))], &noop());
+        assert!(!jobs.busy(1));
+        assert!(jobs.ready(1).is_none());
+    }
+}

@@ -105,6 +105,10 @@ fn contents(ui: &mut Ui, st: &mut SettingsState, doc: &mut Document, view: &mut 
     ui.checkbox(&mut doc.display.show_labels, "Tick labels");
     ui.checkbox(&mut doc.display.show_axes, "Axes through the origin");
     ui.checkbox(&mut doc.display.show_grid, "Grid on the xy-plane");
+    ui.checkbox(
+        &mut doc.display.lit,
+        "Lit shading (surfaces set to Default)",
+    );
     ui.separator();
     if ui.button("Reset view").clicked() {
         reset_view(&mut doc.view_box, view);

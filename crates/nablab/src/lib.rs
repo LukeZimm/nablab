@@ -2,9 +2,11 @@
 
 mod app;
 pub mod camera;
+pub mod jobs;
 pub mod mathview;
 pub mod ranges;
 pub mod render;
+pub mod scene;
 pub mod state;
 pub mod ui;
 pub mod views;

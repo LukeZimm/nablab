@@ -11,7 +11,7 @@ use glam::{DVec2, DVec3};
 
 use crate::camera::{Camera, CameraFrame, ViewDir};
 use crate::ranges::{self, AxisRange, ViewBox};
-use crate::render::{LineInstance, SceneFrame, ViewCallback};
+use crate::render::{LineInstance, SceneFrame, SceneObject, ViewCallback};
 use crate::state::Display;
 
 /// Scroll distance (points) that zooms by a factor of e.
@@ -59,6 +59,7 @@ pub fn show(
     view: &mut View3d,
     view_box: &mut ViewBox,
     display: Display,
+    objects: Vec<SceneObject>,
 ) -> Interaction {
     let response = ui.interact(
         rect,
@@ -156,18 +157,21 @@ pub fn show(
     let style = DecorationStyle::from_visuals(ui.visuals());
     let ppp = ui.ctx().pixels_per_point();
     let ticks = axis_ticks(view_box, &frame);
-    let lines = decorations(view_box, display, &ticks, &style, ppp);
+    let deco = decorations(view_box, display, &ticks, &style);
     let size_px = [
         (rect.width() * ppp).round().max(1.0) as u32,
         (rect.height() * ppp).round().max(1.0) as u32,
     ];
+    let light = (frame.back * 0.75 + frame.up * 0.55 + frame.right * 0.35).normalize();
     let scene = SceneFrame {
         view_id: view.id,
         size_px,
+        pixels_per_point: ppp,
         view_proj: frame.view_proj_f32(),
-        world_scale: [1.0; 3],
-        world_offset: [0.0; 3],
-        lines,
+        box_scale: view_box.box_scale().map(|v| v as f32),
+        light: light.to_array().map(|v| v as f32),
+        decorations: deco,
+        objects,
     };
     let painter = ui.painter_at(rect);
     painter.add(egui_wgpu::Callback::new_paint_callback(
@@ -306,7 +310,6 @@ pub fn decorations(
     display: Display,
     ticks: &[AxisTicks; 3],
     style: &DecorationStyle,
-    ppp: f32,
 ) -> Vec<LineInstance> {
     let s = view_box.box_scale();
     let mut out = Vec::new();
@@ -315,9 +318,23 @@ pub fn decorations(
             a: a.map(|v| v as f32),
             b: b.map(|v| v as f32),
             color: rgba(color),
-            width_px: width_pt * ppp,
+            width_pt,
         });
     };
+
+    if display.show_axes {
+        let o = view_box.to_box([0.0; 3]);
+        for a in 0..3 {
+            let (b, c) = ((a + 1) % 3, (a + 2) % 3);
+            if view_box.ranges[b].contains(0.0) && view_box.ranges[c].contains(0.0) {
+                let mut p = o;
+                let mut q = o;
+                p[a] = -s[a];
+                q[a] = s[a];
+                seg(p, q, style.axis, 1.6);
+            }
+        }
+    }
 
     if display.show_box {
         for a in 0..3 {
@@ -359,20 +376,6 @@ pub fn decorations(
                 p[other] = -s[other];
                 q[other] = s[other];
                 seg(p, q, style.grid, 1.0);
-            }
-        }
-    }
-
-    if display.show_axes {
-        let o = view_box.to_box([0.0; 3]);
-        for a in 0..3 {
-            let (b, c) = ((a + 1) % 3, (a + 2) % 3);
-            if view_box.ranges[b].contains(0.0) && view_box.ranges[c].contains(0.0) {
-                let mut p = o;
-                let mut q = o;
-                p[a] = -s[a];
-                q[a] = s[a];
-                seg(p, q, style.axis, 1.6);
             }
         }
     }
@@ -610,30 +613,31 @@ mod tests {
             show_labels: false,
             show_axes: false,
             show_grid: false,
+            lit: false,
         };
-        assert!(decorations(&vb, none, &t, &st, 1.0).is_empty());
+        assert!(decorations(&vb, none, &t, &st).is_empty());
         let only_box = Display {
             show_box: true,
             ..none
         };
-        assert_eq!(decorations(&vb, only_box, &t, &st, 1.0).len(), 12);
+        assert_eq!(decorations(&vb, only_box, &t, &st).len(), 12);
         let only_axes = Display {
             show_axes: true,
             ..none
         };
-        assert_eq!(decorations(&vb, only_axes, &t, &st, 1.0).len(), 3);
+        assert_eq!(decorations(&vb, only_axes, &t, &st).len(), 3);
         // origin outside the ranges → no origin axes
         let mut far = vb;
         far.translate([100.0, 100.0, 100.0]);
-        assert!(decorations(&far, only_axes, &t, &st, 1.0).is_empty());
-        let all = decorations(&vb, Display::default(), &t, &st, 2.0);
+        assert!(decorations(&far, only_axes, &t, &st).is_empty());
+        let all = decorations(&vb, Display::default(), &t, &st);
         assert!(all.len() > 12 + 3);
         assert!(
             all.iter()
                 .all(|l| l.a.iter().chain(&l.b).all(|v| v.abs() <= 1.1)),
             "inside the box"
         );
-        assert!(all.iter().all(|l| l.width_px >= 2.0));
+        assert!(all.iter().all(|l| l.width_pt >= 1.0));
     }
 
     #[test]

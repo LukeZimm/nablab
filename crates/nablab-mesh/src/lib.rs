@@ -2,19 +2,9 @@
 //! projections and geometric queries (picking, line intersections).
 //!
 //! This crate must never depend on egui, eframe or wgpu (see `overview.md` §15).
-//! Implementation starts in milestone M3.
 
-/// Version of the math engine this mesher was built against.
-pub fn math_version() -> &'static str {
-    nablab_math::VERSION
-}
+pub mod explicit;
+pub mod mesh;
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn links_against_math_crate() {
-        assert_eq!(math_version(), nablab_math::VERSION);
-    }
-}
+pub use explicit::{ExplicitJob, ExplicitSettings, Step, mesh_explicit};
+pub use mesh::{Domain, EmptyReason, MeshStats, SurfaceMesh};

@@ -100,6 +100,19 @@ pub fn format_value(v: f64) -> String {
     s.replace('-', "−")
 }
 
+/// Per-expression shading override (D-34: lit shading is a global toggle plus a per-expression choice).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum Shading {
+    /// Follow the global setting.
+    #[default]
+    Auto,
+    Flat,
+    Lit,
+}
+
+/// Default fill opacity: "slightly translucent" (D-34).
+pub const DEFAULT_OPACITY: f32 = 0.8;
+
 #[derive(Clone, Debug)]
 pub struct ExprRow {
     /// Stable id (survives reordering and deletion of other rows).
@@ -107,6 +120,11 @@ pub struct ExprRow {
     pub text: String,
     pub color: Color32,
     pub visible: bool,
+    /// Fill opacity 0..1.
+    pub opacity: f32,
+    /// Draw mesh lines over the fill (D-34; on by default).
+    pub show_lines: bool,
+    pub shading: Shading,
     analysis: Analysis,
     analysed_text: String,
 }
@@ -118,8 +136,20 @@ impl ExprRow {
             text: text.to_owned(),
             color: PALETTE[(id as usize) % PALETTE.len()],
             visible: true,
+            opacity: DEFAULT_OPACITY,
+            show_lines: true,
+            shading: Shading::Auto,
             analysis: Analysis::of(text),
             analysed_text: text.to_owned(),
+        }
+    }
+
+    /// Whether this row is drawn lit, given the global toggle.
+    pub fn lit(&self, global: bool) -> bool {
+        match self.shading {
+            Shading::Auto => global,
+            Shading::Flat => false,
+            Shading::Lit => true,
         }
     }
 
@@ -140,6 +170,8 @@ pub struct Display {
     pub show_labels: bool,
     pub show_axes: bool,
     pub show_grid: bool,
+    /// Lit shading for surfaces whose row says "Auto" (D-34: off by default).
+    pub lit: bool,
 }
 
 impl Default for Display {
@@ -149,6 +181,7 @@ impl Default for Display {
             show_labels: true,
             show_axes: true,
             show_grid: true,
+            lit: false,
         }
     }
 }
@@ -248,6 +281,19 @@ mod tests {
         d.remove_row(d.rows[0].id);
         assert_eq!(d.rows.len(), 1, "never empty");
         assert!(d.rows[0].text.is_empty());
+    }
+
+    #[test]
+    fn shading_override() {
+        // REQ: D-34
+        let mut r = ExprRow::new(0, "z = x");
+        assert!(!r.lit(false) && r.lit(true));
+        r.shading = Shading::Lit;
+        assert!(r.lit(false));
+        r.shading = Shading::Flat;
+        assert!(!r.lit(true));
+        assert!(r.show_lines && (r.opacity - DEFAULT_OPACITY).abs() < 1e-6);
+        assert!(!Display::default().lit);
     }
 
     #[test]

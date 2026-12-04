@@ -48,7 +48,7 @@ fn typing_parses_live_and_shows_kind() {
     let mut h = harness();
     type_expr(&mut h, "x^2 + y^2 + z^2 = 1");
     assert_eq!(h.state().doc.rows[0].text, "x^2 + y^2 + z^2 = 1");
-    h.get_by_label("implicit surface");
+    h.get_by_label_contains("implicit surface");
     assert!(h.query_by_label_contains("⚠").is_none());
 }
 
@@ -78,7 +78,7 @@ fn enter_adds_a_row_and_leaving_shows_typeset_math() {
     h.run();
     assert_eq!(h.state().list.editing, None);
     h.get_by_label("(1, 2, 3)");
-    h.get_by_label("point");
+    h.get_by_label_contains("point");
     // Clicking typeset math edits it again.
     h.get_by_label("z = x * y").click();
     h.run();
@@ -365,4 +365,30 @@ fn range_fields_follow_zoom() {
         h.query_all_by_value(&shown).count() >= 1,
         "fields show {shown}"
     );
+}
+
+#[test]
+fn typing_an_explicit_surface_meshes_it_and_zooming_remeshes() {
+    // REQ: IN-1, UI-8, D-07, D-28 — an explicit surface is meshed in the background and redrawn for new ranges.
+    let mut h = harness();
+    type_expr(&mut h, "z = x y / 10");
+    let id = h.state().doc.rows[0].id;
+    h.state_mut().jobs.wait_all(&|| {});
+    h.run();
+    let first = h.state().jobs.ready(id).expect("mesh ready").generation;
+    assert!(!h.state().jobs.ready(id).unwrap().mesh.is_empty());
+    assert!(h.query_by_label_contains("meshing").is_none());
+    // Zoom the ranges with the wheel: a new mesh is computed for the new domain; the old one stays meanwhile.
+    let c = view_centre(&h);
+    wheel(&mut h, c, 120.0, Modifiers::NONE);
+    assert!(h.state().jobs.ready(id).is_some(), "old mesh still drawn");
+    h.state_mut().jobs.wait_all(&|| {});
+    h.run();
+    let r = h.state().jobs.ready(id).unwrap();
+    assert!(r.generation > first);
+    assert_eq!(r.key.domain.ranges, h.state().doc.view_box.as_array());
+    // Hiding the row drops its job.
+    h.state_mut().doc.rows[0].visible = false;
+    h.run();
+    assert!(h.state().jobs.ready(id).is_none());
 }
