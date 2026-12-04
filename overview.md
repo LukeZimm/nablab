@@ -7,7 +7,7 @@
 > decisions, structure, or status. The owner (Luke) has final say on all design decisions — agents
 > **propose** (options + pros/cons + ★ recommendation) and record the owner's choice in §12 before implementing.
 
-Last updated: 2026-12-04 · Phase: **M8 done (learning tools); M9 save/open/theme/PNG (screenshot) done; next M9 polish, M10**
+Last updated: 2026-12-04 · Phase: **M8 done + deployed (m8); release workflow ready; next M10: PNG at a chosen size (needs §13 answer)**
 
 ---
 
@@ -497,7 +497,7 @@ wasm 2.4 MB gzipped.
 | M7 ✅ | Slice + projection modes (shadow / contour stack), 2D view, free docking layout | Sphere ∩ `z=0` → circle, shadows, contour stacks, 2D view; docked views, presets, layout saved/restored with the graph |
 | M8 ✅ | Calculus operators (symbolic d/dx, ∂, ∇; numeric ∫, Σ, Π) + toolbar; learning tools: Derivatives + Optimisation (§8) | Derivatives agree with dual numbers for every function; templates parse and match typed forms; `z = x² + 2y²` at (1, 2, 9): tangent plane `z = 9 + 2(x − 1) + 8(y − 2)`, D_u f along +x = 2; critical points classified max/min/saddle (many-point and critical-curve cases); Lagrange: `x² + y²` on `x + y = 1` and `xy` on `x² + y² = 2` |
 | M9 ◐ | Save/load JSON, PNG export, theme, polish | ✅ save→open round trip, bad files refused with reasons, theme, PNG (screenshot); polish ongoing |
-| M10 ◐ | Release packaging, performance tuning, docs | Binaries + website published · ✅ release workflow + notices in CI, About window linking them; ⏳ offscreen PNG at a chosen size (D-39, scope question in §13), docs |
+| M10 ◐ | Release packaging, performance tuning, docs | Binaries + website published · ✅ release workflow (dry run 2026-12-04: Linux/Windows/macOS-universal archives built, 5.8–10 MB) + notices in CI and at `notices.html` on the site (m8), About window linking them; first `v*` tag = owner's call; ⏳ offscreen PNG at a chosen size (D-39, scope question in §13), docs |
 | Later | Sliders & user functions (D-12); inequality regions (D-11); integration & vector-calculus tools; WYSIWYG editor (D-01); share links, STL/OBJ (D-15); Web Workers (D-07); full mobile layout (D-18); optional GPU ray-marched "exact" render mode (Appendix B) | |
 
 ---
