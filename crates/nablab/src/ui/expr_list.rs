@@ -6,7 +6,7 @@
 use std::collections::HashMap;
 
 use eframe::egui::{self, Color32, Id, Key, RichText, Sense, Stroke, Ui, Vec2};
-use nablab_math::statement_to_text;
+use nablab_math::{statement_to_latex, statement_to_text};
 
 use crate::jobs::MeshJobs;
 use crate::mathview::MathLabel;
@@ -213,6 +213,22 @@ fn row_ui(
                 });
                 if explicit {
                     tools_menu(ui, &mut row.tools, &candidates);
+                }
+                // Copy the expression (REQ: IN-7, D-17).
+                if let Analysis::Parsed { statement, .. } = row.analysis() {
+                    let latex = statement_to_latex(statement);
+                    let text = statement_to_text(statement);
+                    ui.separator();
+                    ui.horizontal(|ui| {
+                        if ui.button("Copy as LaTeX").on_hover_text(&latex).clicked() {
+                            ui.ctx().copy_text(latex);
+                            ui.close();
+                        }
+                        if ui.button("Copy as text").on_hover_text(&text).clicked() {
+                            ui.ctx().copy_text(text);
+                            ui.close();
+                        }
+                    });
                 }
             });
 

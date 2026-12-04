@@ -902,3 +902,32 @@ fn pinned_point_card_shows_tangent_plane_and_directional_derivative() {
     );
     assert!(probe.world.iter().all(|v| v.is_finite()));
 }
+
+#[test]
+fn row_menu_copies_the_expression_as_latex_or_text() {
+    // REQ: IN-7 ("Copy as LaTeX" output), D-17
+    let mut h = harness();
+    type_expr(&mut h, "z = sqrt(x)/2");
+    h.key_press(Key::Escape);
+    h.run();
+    let copied = |h: &mut Harness<'_, NablabApp>, button: &str| {
+        h.get_by_label("Show expression 1").click_secondary();
+        h.run();
+        h.get_by_label(button).click();
+        h.step();
+        let text = h
+            .output()
+            .platform_output
+            .commands
+            .iter()
+            .find_map(|c| match c {
+                egui::OutputCommand::CopyText(t) => Some(t.clone()),
+                _ => None,
+            });
+        h.run();
+        assert!(h.query_by_label(button).is_none(), "menu closes");
+        text.expect("copied")
+    };
+    assert_eq!(copied(&mut h, "Copy as LaTeX"), "z = \\frac{\\sqrt{x}}{2}");
+    assert_eq!(copied(&mut h, "Copy as text"), "z = sqrt(x) / 2");
+}
