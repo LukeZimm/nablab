@@ -33,6 +33,13 @@ jobs:
       - name: Build
         working-directory: crates/nablab
         run: trunk build --release --public-url "${{ steps.pages.outputs.base_path }}/"
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-about
+      - name: Third-party notices (§10.4)
+        run: |
+          cargo about generate about.hbs -o crates/nablab/dist/notices.html
+          cp crates/nablab/assets/fonts/OFL.txt crates/nablab/dist/OFL.txt
       - uses: actions/upload-pages-artifact@v5
         with:
           path: crates/nablab/dist

@@ -1,0 +1,103 @@
+name: Release
+
+# Native release builds (DEP-1, §10.1). A `v*` tag builds every platform and publishes a GitHub release with the
+# archives; running it manually from the Actions tab only builds them (downloadable as workflow artifacts).
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  notices:
+    name: third-party notices
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup show
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-about
+      - run: cargo about generate about.hbs -o THIRD_PARTY_NOTICES.html
+      - uses: actions/upload-artifact@v7
+        with:
+          name: notices
+          path: THIRD_PARTY_NOTICES.html
+
+  build:
+    name: build (${{ matrix.name }})
+    needs: notices
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: linux-x86_64
+            os: ubuntu-22.04 # older glibc → runs on more distributions
+          - name: windows-x86_64
+            os: windows-latest
+          - name: macos-universal
+            os: macos-latest
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Linux deps
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libxkbcommon-dev
+      - run: rustup show
+      - uses: Swatinem/rust-cache@v2
+      - name: Build (Linux)
+        if: runner.os == 'Linux'
+        run: cargo build --release --locked -p nablab
+      - name: Build (Windows, static CRT)
+        if: runner.os == 'Windows'
+        env:
+          RUSTFLAGS: -C target-feature=+crt-static
+        run: cargo build --release --locked -p nablab
+      - name: Build (macOS universal)
+        if: runner.os == 'macOS'
+        run: |
+          rustup target add x86_64-apple-darwin aarch64-apple-darwin
+          cargo build --release --locked -p nablab --target aarch64-apple-darwin
+          cargo build --release --locked -p nablab --target x86_64-apple-darwin
+          mkdir -p target/release
+          lipo -create -output target/release/nablab \
+            target/aarch64-apple-darwin/release/nablab target/x86_64-apple-darwin/release/nablab
+      - uses: actions/download-artifact@v8
+        with:
+          name: notices
+      - name: Package
+        shell: bash
+        run: |
+          dir="nablab-${{ matrix.name }}"
+          mkdir "$dir"
+          if [ "$RUNNER_OS" = Windows ]; then cp target/release/nablab.exe "$dir/"; else cp target/release/nablab "$dir/"; fi
+          cp LICENSE README.md THIRD_PARTY_NOTICES.html "$dir/"
+          cp crates/nablab/assets/fonts/OFL.txt "$dir/OFL.txt"
+          if [ "$RUNNER_OS" = Windows ]; then 7z a "$dir.zip" "$dir" > /dev/null; else tar -czf "$dir.tar.gz" "$dir"; fi
+          ls -l "$dir"*
+      - uses: actions/upload-artifact@v7
+        with:
+          name: nablab-${{ matrix.name }}
+          path: nablab-${{ matrix.name }}.*
+
+  publish:
+    name: publish release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: nablab-*
+          merge-multiple: true
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" nablab-*.tar.gz nablab-*.zip \
+            --repo "$GITHUB_REPOSITORY" --title "Nablab $GITHUB_REF_NAME" --generate-notes

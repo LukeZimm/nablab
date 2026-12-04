@@ -74,7 +74,7 @@ Non-goals (for now, unless owner changes them)
 | Files & theme (M9, partial) | ✅ File menu (Open… Ctrl+O, Save Ctrl+S, Save as… Ctrl+Shift+S) + drag-and-drop: versioned JSON graph files (rows with colours/options/bounds/slice settings, ranges, camera, display toggles); native system dialogs (rfd), web download / browser file picker (verified in Chromium); clear messages for bad/newer files. Theme System/Light/Dark in Graph settings (D-16). Row menu *Copy as LaTeX* / *Copy as text* (IN-7). PNG export (D-39, interim): File → *Export view as PNG…* (Ctrl+Shift+E, the 3D view last used) or a tab's right-click menu → a screenshot cropped to the view at screen resolution, buttons/hover tips left out (verified as a download in Chromium). 211 tests |
 | Calculus operators + learning tools (M8) | ✅ symbolic `d/dx`, `∂`, `∇` (diff.rs: all built-in functions, piecewise/restrictions, Leibniz rule for ∫, Σ/Π; polar bodies differentiated in Cartesian form) + simplifier (like terms/factors, small fractions); rows show the worked-out result (`z = d/dx(x²y)/5` → `z = 2xy/5`); ∇ rows show the vector and say vector fields aren't plotted yet; numeric definite ∫ (composite Gauss–Legendre unrolled into the tape — works on f64/interval/dual, nested, variable limits); math toolbar (√ ∛ \|x\| d/dx ∂/∂y ∇ ∫ Σ Π piecewise) inserting templates at the cursor with the sample selected or wrapping the selection. Learning tools (D-41; calculus.rs engine + learn.rs): the pinned point's card toggles tangent plane (any surface), traces with tangent lines, gradient arrow and directional derivative (slider or drag the arrow's tip), each with its formula and numbers (`tangent plane: z = 9 + 2(x − 1) + 8(y − 2)`); an explicit surface's row menu adds level curves on the box floor, a gradient field, critical points (max/min/saddle/inconclusive via the Hessian, critical curves detected) and extrema on another row's curve (Lagrange, bordered Hessian); row tools are saved in the graph file (verified in Chromium). 219 tests |
 
-Next action: M9 polish, then M10 (offscreen PNG at a chosen size, release packaging, notices — needs `cargo-about`, see §10.4). Owner review pending for the agent defaults D-40, D-42, D-44, D-45, D-46 (§12).
+Next action: M9 polish, then M10 (offscreen PNG at a chosen size, release packaging, notices — needs `cargo-about`, see §10.4). Owner review pending for the agent defaults D-40, D-42, D-44, D-45, D-46, D-47 (§12).
 
 ---
 
@@ -143,6 +143,7 @@ nablab/
 ├─ README.md / CONTRIBUTING.md / LICENSE (PolyForm Strict 1.0.0)
 ├─ rust-toolchain.toml        # stable + clippy/rustfmt + wasm32 target
 ├─ deny.toml                  # cargo-deny licence/source policy (no copyleft deps)
+├─ about.toml, about.hbs      # cargo-about config + HTML template for third-party notices (generated in CI)
 ├─ crates/
 │  ├─ nablab-math/           # NO UI deps. Pure, heavily unit-tested.
 │  │   ├─ error.rs            # Span, ParseError (+ friendly Display messages)
@@ -205,7 +206,8 @@ nablab/
 │      ├─ slicing.rs          # slice rows → SliceView (cached per plane/mode/view/meshes) + 3D plane/curve overlays
 │      └─ jobs.rs             # meshing jobs per row (D-07): native threads + cancel flag, web time-slicing
 ├─ tools/subset-math-font.sh  # regenerates the bundled math font subset (pyftsubset)
-└─ .github/workflows/         # ci.yml (fmt, clippy, deny, tests on Linux/Windows/macOS, web build), pages.yml (deploy)
+└─ .github/workflows/         # ci.yml (fmt, clippy, deny, tests on Linux/Windows/macOS, web build),
+                               #   pages.yml (deploy + notices.html), release.yml (v* tag → archives + GitHub release)
 ```
 Why split: math/mesh crates compile and test fast without GPU/UI, are deterministic, and hold most tests.
 
@@ -435,6 +437,10 @@ Commands (created in M0): `cargo test --workspace`, `cargo clippy --workspace --
 - `cargo build --release -p nablab` → one executable. Release profile: `lto = "fat"`, `codegen-units = 1`, `strip = true`.
 - GitHub Actions release matrix: Linux x86_64 (+aarch64 optional), Windows x86_64 (MSVC, static CRT), macOS universal
   (x86_64 + aarch64 via `lipo`). Linux binary dynamically loads system X11/Wayland/Vulkan libs (standard).
+- `.github/workflows/release.yml`: a `v*` tag builds all three and publishes a GitHub release with the archives;
+  a manual run only builds them (workflow artifacts). Archives (D-47): `nablab-linux-x86_64.tar.gz` (built on Ubuntu
+  22.04 for an older glibc), `nablab-windows-x86_64.zip`, `nablab-macos-universal.tar.gz` (unsigned: macOS asks to
+  confirm on first open), each holding the executable, `LICENSE`, `README.md`, `THIRD_PARTY_NOTICES.html`, `OFL.txt`.
 
 ### 10.2 Web (DEP-2)
 - `trunk build --release` → static `dist/`; wasm profile `opt-level = "s"` + `wasm-opt`.
@@ -467,8 +473,11 @@ wasm 2.4 MB gzipped.
   symbols/icons are needed — egui 0.38's default fonts have no emoji/icon glyphs, so UI icons ⌂ ⚙ ⚠ ↺ live in it).
 - M9 added `serde`/`serde_json` (MIT/Apache), `rfd` (MIT; Linux uses the XDG desktop portal, no GTK) and `png`
   (MIT/Apache); M7 added `egui_dock` (MIT).
-- Installing `cargo-about` (for the M10 notices dialog) was blocked by this environment's permission rules on
-  2026-12-04; the owner needs to allow it (or install it) before that work.
+- Notices are generated in CI with `cargo-about` (`about.toml` = accepted licences and targets, `about.hbs` = HTML
+  template): shipped in every release archive as `THIRD_PARTY_NOTICES.html`, and on the website as `notices.html`
+  (+ `OFL.txt`) since the next Pages deploy. Installing `cargo-about` locally was blocked by this environment's
+  permission rules on 2026-12-04, so the template is only checked by CI; the in-app "About → Licences" dialog (which
+  would embed the file at build time) still needs it installed locally or a build step that tolerates its absence.
 - `cargo-deny` (in CI since M0) rejects licences outside the allowlist in `deny.toml`. M10 adds `cargo-about`
   (generates a third-party notices file shown in an in-app "About → Licences" dialog and shipped with releases).
 
@@ -488,7 +497,7 @@ wasm 2.4 MB gzipped.
 | M7 ✅ | Slice + projection modes (shadow / contour stack), 2D view, free docking layout | Sphere ∩ `z=0` → circle, shadows, contour stacks, 2D view; docked views, presets, layout saved/restored with the graph |
 | M8 ✅ | Calculus operators (symbolic d/dx, ∂, ∇; numeric ∫, Σ, Π) + toolbar; learning tools: Derivatives + Optimisation (§8) | Derivatives agree with dual numbers for every function; templates parse and match typed forms; `z = x² + 2y²` at (1, 2, 9): tangent plane `z = 9 + 2(x − 1) + 8(y − 2)`, D_u f along +x = 2; critical points classified max/min/saddle (many-point and critical-curve cases); Lagrange: `x² + y²` on `x + y = 1` and `xy` on `x² + y² = 2` |
 | M9 ◐ | Save/load JSON, PNG export, theme, polish | ✅ save→open round trip, bad files refused with reasons, theme, PNG (screenshot); polish ongoing |
-| M10 | Release packaging, performance tuning, docs | Binaries + website published |
+| M10 ◐ | Release packaging, performance tuning, docs | Binaries + website published · ✅ release workflow + notices in CI; ⏳ offscreen PNG at a chosen size (D-39), About/licences dialog, docs |
 | Later | Sliders & user functions (D-12); inequality regions (D-11); integration & vector-calculus tools; WYSIWYG editor (D-01); share links, STL/OBJ (D-15); Web Workers (D-07); full mobile layout (D-18); optional GPU ray-marched "exact" render mode (Appendix B) | |
 
 ---
@@ -608,6 +617,11 @@ Never silently change a decided item; if it must change, ask the owner and recor
 - Saved layout (graph file, only when there's more than the main view): `"layout": {"root": {"split": "right" |
   "below", "fraction": 0.58, "first": {…}, "second": {"tabs": [{"view3d": 0}, {"slice": 2}], "active": 0}},
   "windows": [...], "cameras": [...]}` — slices by row position, extra 3D views by camera index.
+
+**D-47 — Release packaging defaults chosen by the agent (implemented; owner to review, change on request)**
+- Archive names/contents as in §10.1; release title "Nablab vX.Y.Z" with GitHub's generated notes; no code signing or
+  installers (macOS Gatekeeper / Windows SmartScreen will warn on first launch). Website notices at `notices.html`
+  (not linked from the page yet; the About dialog will link it).
 
 **D-46 — Learning-tool defaults chosen by the agent (implemented; owner to review, change on request)**
 - Point card (under the numbers): checkboxes *Tangent plane* (every surface; implicit/parametric use the normal), and
