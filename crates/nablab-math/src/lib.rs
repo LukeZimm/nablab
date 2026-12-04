@@ -1,18 +1,32 @@
-//! Nablab math engine: lexer, parser, AST, classification, symbolic differentiation and
-//! the compiled evaluation tape (f64 / interval / dual numbers).
+//! Nablab math engine: lexer, parser, AST, printers (text / LaTeX), classification and the
+//! compiled evaluation tape running on f64, interval and dual numbers.
 //!
 //! This crate must never depend on egui, eframe or wgpu (see `overview.md` §15).
-//! Implementation starts in milestone M1.
+//!
+//! ```
+//! use nablab_math::{parse_statement, classify, Plot};
+//! let stmt = parse_statement("x^2 + y^2 + z^2 = 1").unwrap();
+//! assert!(matches!(classify(&stmt), Ok(Plot::Implicit { .. })));
+//! ```
+
+pub mod ast;
+pub mod classify;
+pub mod error;
+pub mod lexer;
+pub mod names;
+pub mod num;
+pub mod parser;
+pub mod print;
+pub mod special;
+pub mod tape;
+
+pub use ast::{BigOpKind, BinOp, Chain, Expr, Rel, Statement};
+pub use classify::{Axis, Diagnostic, Plot, classify, to_cartesian};
+pub use error::{ParseError, ParseErrorKind, Span};
+pub use num::{Dual, Interval, Num};
+pub use parser::{parse_expr, parse_statement};
+pub use print::{statement_to_latex, statement_to_text, to_latex, to_text};
+pub use tape::{CompileError, Tape};
 
 /// Crate version, used by the app's About dialog.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn version_is_set() {
-        assert!(!VERSION.is_empty());
-    }
-}

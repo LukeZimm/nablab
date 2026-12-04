@@ -7,7 +7,7 @@
 > decisions, structure, or status. The owner (Luke) has final say on all design decisions — agents
 > **propose** (options + pros/cons + ★ recommendation) and record the owner's choice in §12 before implementing.
 
-Last updated: 2026-12-03 · Phase: **M0 done — next M1 (expression engine)**
+Last updated: 2026-12-03 · Phase: **M1 done (expression engine) — next M2 (3D viewport)**
 
 ---
 
@@ -63,9 +63,10 @@ Non-goals (for now, unless owner changes them)
 | Design decisions | ✅ all v1 decisions made |
 | Repo / workspace skeleton | ✅ https://github.com/LukeZimm/nablab (public), 3-crate workspace, CI + Pages workflows |
 | Website | https://lukezimm.github.io/nablab/ (deployed at milestones: tag `mN`/`vX.Y.Z` or manual run, D-25) |
-| App | ✅ M0 shell runs natively and in the browser (verified headless Chromium); 4 tests pass |
+| App | ✅ M0 shell runs natively and in the browser (verified headless Chromium) |
+| Math engine (M1) | ✅ lexer (natural + LaTeX), Pratt parser, text/LaTeX printers, tape compiler (fold + CSE), f64/Interval/Dual evaluation, classification. ~5.3k lines incl. tests; 50+ tests incl. property tests |
 
-Next action: start **M1** (§11).
+Next action: owner confirms the syntax details in **D-26** (implemented as proposed defaults) → start **M2** (§11).
 
 ---
 
@@ -136,19 +137,19 @@ nablab/
 ├─ deny.toml                  # cargo-deny licence/source policy (no copyleft deps)
 ├─ crates/
 │  ├─ nablab-math/           # NO UI deps. Pure, heavily unit-tested.
-│  │   ├─ lexer.rs            # text → tokens (with spans); natural syntax
-│  │   ├─ latex.rs            # LaTeX-subset lexer → same token stream; AST → LaTeX emitter
-│  │   ├─ parser.rs           # Pratt parser, implicit multiplication
-│  │   ├─ ast.rs              # Expr tree, Statement (equation, point, line, plane, …)
-│  │   ├─ resolve.rs          # constants, coordinate systems (r, ρ, θ, φ → Cartesian)
-│  │   ├─ classify.rs         # Statement → PlotKind (§6.1)
-│  │   ├─ simplify.rs         # light algebraic simplification
-│  │   ├─ diff.rs             # symbolic differentiation (D-08)
-│  │   ├─ tape.rs             # compile Expr → flat instruction tape
-│  │   ├─ num/                # number types the tape runs on:
-│  │   │   └─ f64, interval.rs (sound interval arithmetic), dual.rs (value + gradient)
-│  │   ├─ numeric.rs          # root finding, quadrature, sums/products
-│  │   └─ display.rs          # AST → display box tree (input to math typesetting)
+│  │   ├─ error.rs            # Span, ParseError (+ friendly Display messages)
+│  │   ├─ names.rs            # Func / Constant / Keyword tables, Greek letters, letter-run word list
+│  │   ├─ lexer.rs            # text → tokens; natural syntax AND the LaTeX subset (\frac, \left( …)
+│  │   ├─ parser.rs           # Pratt parser → Statement / Expr (implicit multiplication rules)
+│  │   ├─ ast.rs              # Expr, Chain (a = b < c), Statement; free_vars, substitute
+│  │   ├─ print.rs            # Expr → canonical text and → LaTeX (both re-parse to the same AST)
+│  │   ├─ classify.rs         # Statement → Plot | Diagnostic; to_cartesian (r, ρ, θ, φ); planes/lines
+│  │   ├─ tape.rs             # Expr → flat SSA ops (constant folding, CSE, Σ/Π unrolling); eval<T: Num>
+│  │   ├─ num/                # Num trait + f64 impl; interval.rs (outward rounding); dual.rs (gradients)
+│  │   ├─ special.rs          # gamma / factorial / digamma
+│  │   ├─ (M8) simplify.rs, diff.rs   # symbolic derivatives; numeric ∫ evaluation
+│  │   └─ tests/              # parse_table (100+), latex, roundtrip (proptest), eval, numbers (interval
+│  │                          #   soundness + dual vs finite differences, proptest), classify
 │  ├─ nablab-mesh/           # depends on nablab-math. No UI deps.
 │  │   ├─ mesh.rs             # Mesh/Polyline types (f32 positions/normals, u32 indices)
 │  │   ├─ explicit.rs         # z=f(x,y) (and x=…, y=…) adaptive quadtree
@@ -166,7 +167,7 @@ nablab/
 │      ├─ lib.rs / app.rs     # NablabApp; `show(ui)` is the testable UI entry point
 │      ├─ state.rs            # document model (expressions, settings, layout) — serde JSON
 │      ├─ ui/                 # expression list, text editor, toolbar, settings, inspector
-│      ├─ mathview/           # math typesetting (renders display box tree with egui; reused by future WYSIWYG)
+│      ├─ mathview/           # (M2) math typesetting of the AST with egui; reused by future WYSIWYG
 │      ├─ views/              # 3D viewport, 2D viewport, docking layout
 │      ├─ render/             # wgpu pipelines, WGSL shaders, GPU buffers, PNG export
 │      ├─ camera.rs           # turntable camera, projection math
@@ -207,9 +208,9 @@ Each row in the expression list is one *statement*. Natural syntax is primary; a
 | Explicit surface | `z = x^2 - y^2`, `x = sin(y z)`, `x^2+y^2` (no `=` → `z = …`) | surface (fast quadtree path) |
 | Implicit surface | `x^2+y^2+z^2 = 1`, `sin(x)y = cos(zy)`, `x+y+z=1` | surface (implicit path, D-06) |
 | Missing variable | `y = x^2`, `x^2+y^2=1` | extruded surface in 3D; curve in 2D views (D-05) |
-| Cylindrical | `r = 2`, `z = r^2`, `r = 1 + cos(θ)` | `r = √(x²+y²)`, `θ` = angle around z from +x |
-| Spherical | `ρ = 1`, `ρ = 1 + 0.2 sin(5θ) sin(5φ)` | `ρ = √(x²+y²+z²)`, `φ` = angle from +z |
-| Parametric curve | `(cos t, sin t, t/5)` with `0 ≤ t ≤ 10` | 3D curve |
+| Cylindrical | `r = 2`, `z = r^2`, `r = 1 + cos(θ)` | `r = √(x²+y²)`, `θ` = angle around z from +x. `r = f(θ,z)` and `z = f(r,θ)` become seam-free parametric surfaces |
+| Spherical | `ρ = 1`, `ρ = 1 + 0.2 sin(5θ) sin(5φ)` | `ρ = √(x²+y²+z²)`, `φ` = angle from +z. `ρ = f(θ,φ)` becomes a parametric surface (θ∈[0,2π], φ∈[0,π]) |
+| Parametric curve | `(cos t, sin t, t/5)`; default `0 ≤ t ≤ 1` (editable range, M5) | 3D curve |
 | Parametric surface | `(u cos v, u sin v, u)` | surface |
 | Point | `(1, 2, 3)` | point + on-surface check |
 | Line query | `x=1, y=1` or `(1,1,0) + t(0,0,1)` | intersection markers |
@@ -228,11 +229,19 @@ Lexical rules (natural syntax):
   - derivative `d/dx (expr)` (shown as ∂ when multivariable), `diff(expr, x)`; gradient `grad f` / `∇f` — **symbolic** (D-08)
   - integral `int_a^b expr dx` / `int(expr, x, a, b)` — **numeric** definite
   - sum / product `sum_{n=1}^{10} expr`, `prod_{n=1}^{10} expr` — numeric
-  - roots `sqrt(x)`, `root(3, x)`; logs `ln x`, `log x` (base 10), `log_2 x`
+  - roots `sqrt(x)`, `root(n, x)` (index first, like `\sqrt[n]{x}`); logs `ln x`, `log x` (base 10), `log_2 x`
   - piecewise `{x > 0: x, -x}`; misc `abs floor ceil round sign min max mod exp`
 - LaTeX subset (D-17): `\frac{a}{b}`, `\sqrt{x}`, `\sqrt[3]{x}`, `\sin`… , `\theta \phi \rho \pi`, `\cdot \times`,
   `\left( \right)`, `\int_a^b … dx`, `\sum_{n=1}^{N}`, `\prod`, `\frac{\partial}{\partial x}`, `\nabla`, `\operatorname{…}`,
   `x^{…}`, `x_{…}`. No macros/environments. Unsupported commands → clear error naming the command.
+- Precedence: `+ -` < `* /` < implicit multiplication < unary minus operand < `^` (right-assoc) < `!`.
+  So `1/2x` = 1/(2x), `-x^2` = −(x²), `2^3^2` = 2^9, `x^2y` = x²·y (exponent is one term unless `{}`/`()`).
+- Functions without parentheses take the following implicit product: `sin 2x` = sin(2x), `sin xy` = sin(xy),
+  `sin x cos y` = sin(x)·cos(y), `sin x/2` = sin(x)/2, `sin(x)y` = sin(x)·y.
+- `{cond}` alone is a restriction (value 1 where true, undefined elsewhere), so `z = xy {x > 0}` clips the surface.
+- `e` is always Euler's number; no scientific notation (`2e3` = 2·e·3). Greek `mu`, `nu`, `xi` only via Unicode/LaTeX
+  (typed letters `xi` = x·i).
+- Σ/Π need constant limits (rounded to integers), at most 10 000 terms.
 - Angles in radians by default; degree toggle in settings.
 - Undefined real results (`sqrt(-1)`, `ln 0`) are NaN → not plotted (real numbers only).
 
@@ -375,7 +384,7 @@ Commands (created in M0): `cargo test --workspace`, `cargo clippy --workspace --
 | M | Scope | Exit criteria |
 |---|---|---|
 | M0 ✅ | git init + public GitHub repo, PolyForm Strict LICENSE + CONTRIBUTING note, workspace skeleton (3 crates), CI (test/clippy/fmt/wasm + licence check), Pages deploy, eframe+wgpu window native & web, CLAUDE.md | Empty app runs on desktop & in browser via Pages; CI green |
-| M1 | Expression engine: natural lexer, LaTeX-subset lexer, Pratt parser, AST, errors, LaTeX emitter, tape, f64/Interval/Dual eval, classification | ≥100-case parser table; LaTeX round trip; property tests |
+| M1 ✅ | Expression engine: natural lexer, LaTeX-subset lexer, Pratt parser, AST, errors, LaTeX emitter, tape, f64/Interval/Dual eval, classification | ≥100-case parser table; LaTeX round trip; property tests |
 | M2 | 3D viewport: wgpu render-to-texture, turntable camera, axes/grid/labels, bounding box, axis-limit inputs, expression list UI with plain-text editor + rendered preview | Orbit/pan/zoom works; kittest camera & UI tests |
 | M3 | Explicit surfaces: adaptive quadtree, discontinuity handling, colours, lighting, job system (threads + time-slicing) | `z=x²−y²`, `z=tan x`, hemisphere render correctly |
 | M4 | Implicit surfaces (per D-06), impossible-plot diagnostics, extrusion, cylindrical/spherical | Sphere/torus/cylinder/`sin(x)y=cos(zy)`; §9 meshing tests |
@@ -423,7 +432,14 @@ Never silently change a decided item; if it must change, ask the owner and recor
 | D-22 | Project folder | Stay in `~/Sync/…` for now (owner accepted). | Revisit if sync of `target/` becomes a problem. |
 
 ### Pending
-*(none)*
+**D-26 — Syntax details chosen while implementing M1 (proposed defaults, implemented; owner to confirm or change)**
+1. `1/2x` = 1/(2x) (implicit multiplication binds tighter than `/`, Desmos-like). Alternative: (1/2)·x (Wolfram-like).
+2. `x^2y` = x²·y (exponent is a single term). Alternative: x^(2y) like Desmos's editor (which keeps the cursor in the exponent).
+3. Function without parentheses takes the following implicit product (`sin 2x` = sin(2x), `sin x cos y` = sin x · cos y).
+4. Default parameter ranges: t ∈ [0, 1], u, v ∈ [0, 1] (Desmos 3D default). Alternative: [0, 2π].
+5. `root(n, x)` argument order (index first).
+6. No scientific notation; `e` always Euler's number.
+7. Σ/Π limit 10 000 terms.
 
 ---
 

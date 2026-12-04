@@ -1,0 +1,328 @@
+//! Abstract syntax tree produced by the parser.
+
+use std::collections::BTreeSet;
+
+use crate::names::{Constant, Func};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum BinOp {
+    Add,
+    Sub,
+    Mul,
+    Div,
+    Pow,
+}
+
+/// Comparison / equation relations.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Rel {
+    Eq,
+    Lt,
+    Le,
+    Gt,
+    Ge,
+}
+
+impl Rel {
+    pub fn symbol(self) -> &'static str {
+        match self {
+            Rel::Eq => "=",
+            Rel::Lt => "<",
+            Rel::Le => "<=",
+            Rel::Gt => ">",
+            Rel::Ge => ">=",
+        }
+    }
+
+    pub fn latex(self) -> &'static str {
+        match self {
+            Rel::Eq => "=",
+            Rel::Lt => "<",
+            Rel::Le => "\\le",
+            Rel::Gt => ">",
+            Rel::Ge => "\\ge",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum BigOpKind {
+    Sum,
+    Prod,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Expr {
+    /// Non-negative literal (negation is a separate node).
+    Num(f64),
+    /// Variable, e.g. `x`, `theta`, `a_1`.
+    Var(String),
+    Const(Constant),
+    Neg(Box<Expr>),
+    Bin(BinOp, Box<Expr>, Box<Expr>),
+    Call(Func, Vec<Expr>),
+    Factorial(Box<Expr>),
+    /// `{c1: v1, c2: v2, otherwise}`; a lone `{c}` is `cases = [(c, 1)]` with no otherwise (a restriction).
+    Piecewise {
+        cases: Vec<(Chain, Expr)>,
+        otherwise: Option<Box<Expr>>,
+    },
+    /// d/d`var` of `body` (partial when `body` has several variables).
+    Deriv {
+        var: String,
+        body: Box<Expr>,
+    },
+    /// Gradient ∇`body`.
+    Grad(Box<Expr>),
+    /// Definite integral of `body` d`var` from `lo` to `hi`.
+    Integral {
+        var: String,
+        lo: Box<Expr>,
+        hi: Box<Expr>,
+        body: Box<Expr>,
+    },
+    /// Σ / Π over integer `var` from `lo` to `hi`.
+    BigOp {
+        kind: BigOpKind,
+        var: String,
+        lo: Box<Expr>,
+        hi: Box<Expr>,
+        body: Box<Expr>,
+    },
+    /// `(a, b, c)`: point or parametric tuple.
+    Tuple(Vec<Expr>),
+}
+
+/// An expression optionally followed by relations: `a`, `a = b`, `0 < x < 1`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Chain {
+    pub first: Expr,
+    pub rest: Vec<(Rel, Expr)>,
+}
+
+impl Chain {
+    pub fn expr(first: Expr) -> Self {
+        Self {
+            first,
+            rest: Vec::new(),
+        }
+    }
+
+    pub fn relation(lhs: Expr, rel: Rel, rhs: Expr) -> Self {
+        Self {
+            first: lhs,
+            rest: vec![(rel, rhs)],
+        }
+    }
+
+    pub fn is_relation(&self) -> bool {
+        !self.rest.is_empty()
+    }
+
+    /// All expressions in the chain.
+    pub fn exprs(&self) -> impl Iterator<Item = &Expr> {
+        std::iter::once(&self.first).chain(self.rest.iter().map(|(_, e)| e))
+    }
+}
+
+/// One row of the expression list.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Statement {
+    /// Comma-separated relations: `z = x y`, `x = 1, y = 2` (a line).
+    Relations(Vec<Chain>),
+    /// `slice <plane>`
+    Slice(Chain),
+}
+
+// Builder functions named after the operation they build (not operator overloads).
+#[allow(clippy::should_implement_trait)]
+impl Expr {
+    pub fn num(v: f64) -> Self {
+        Expr::Num(v)
+    }
+
+    pub fn var(name: &str) -> Self {
+        Expr::Var(name.to_string())
+    }
+
+    pub fn bin(op: BinOp, a: Expr, b: Expr) -> Self {
+        Expr::Bin(op, Box::new(a), Box::new(b))
+    }
+
+    pub fn add(a: Expr, b: Expr) -> Self {
+        Self::bin(BinOp::Add, a, b)
+    }
+
+    pub fn sub(a: Expr, b: Expr) -> Self {
+        Self::bin(BinOp::Sub, a, b)
+    }
+
+    pub fn mul(a: Expr, b: Expr) -> Self {
+        Self::bin(BinOp::Mul, a, b)
+    }
+
+    pub fn div(a: Expr, b: Expr) -> Self {
+        Self::bin(BinOp::Div, a, b)
+    }
+
+    pub fn pow(a: Expr, b: Expr) -> Self {
+        Self::bin(BinOp::Pow, a, b)
+    }
+
+    pub fn neg(a: Expr) -> Self {
+        Expr::Neg(Box::new(a))
+    }
+
+    pub fn call1(f: Func, a: Expr) -> Self {
+        Expr::Call(f, vec![a])
+    }
+
+    /// Variables this expression depends on (bound summation/integration variables excluded).
+    pub fn free_vars(&self) -> BTreeSet<String> {
+        let mut out = BTreeSet::new();
+        self.collect_free(&mut out);
+        out
+    }
+
+    fn collect_free(&self, out: &mut BTreeSet<String>) {
+        match self {
+            Expr::Num(_) | Expr::Const(_) => {}
+            Expr::Var(v) => {
+                out.insert(v.clone());
+            }
+            Expr::Neg(a) | Expr::Factorial(a) | Expr::Grad(a) => a.collect_free(out),
+            Expr::Bin(_, a, b) => {
+                a.collect_free(out);
+                b.collect_free(out);
+            }
+            Expr::Call(_, args) | Expr::Tuple(args) => {
+                args.iter().for_each(|a| a.collect_free(out))
+            }
+            Expr::Piecewise { cases, otherwise } => {
+                for (c, v) in cases {
+                    c.exprs().for_each(|e| e.collect_free(out));
+                    v.collect_free(out);
+                }
+                if let Some(o) = otherwise {
+                    o.collect_free(out);
+                }
+            }
+            Expr::Deriv { body, .. } => body.collect_free(out),
+            Expr::Integral { var, lo, hi, body }
+            | Expr::BigOp {
+                var, lo, hi, body, ..
+            } => {
+                lo.collect_free(out);
+                hi.collect_free(out);
+                let mut inner = body.free_vars();
+                inner.remove(var);
+                out.extend(inner);
+            }
+        }
+    }
+
+    /// True if a tuple appears anywhere except as the whole expression.
+    pub fn contains_nested_tuple(&self) -> bool {
+        let mut found = false;
+        self.visit_children(&mut |e| found |= e.contains_tuple());
+        found
+    }
+
+    fn contains_tuple(&self) -> bool {
+        if matches!(self, Expr::Tuple(_)) {
+            return true;
+        }
+        let mut found = false;
+        self.visit_children(&mut |e| found |= e.contains_tuple());
+        found
+    }
+
+    /// Calls `f` on each direct child expression.
+    pub fn visit_children(&self, f: &mut dyn FnMut(&Expr)) {
+        match self {
+            Expr::Num(_) | Expr::Const(_) | Expr::Var(_) => {}
+            Expr::Neg(a) | Expr::Factorial(a) | Expr::Grad(a) => f(a),
+            Expr::Bin(_, a, b) => {
+                f(a);
+                f(b);
+            }
+            Expr::Call(_, args) | Expr::Tuple(args) => args.iter().for_each(f),
+            Expr::Piecewise { cases, otherwise } => {
+                for (c, v) in cases {
+                    c.exprs().for_each(&mut *f);
+                    f(v);
+                }
+                if let Some(o) = otherwise {
+                    f(o);
+                }
+            }
+            Expr::Deriv { body, .. } => f(body),
+            Expr::Integral { lo, hi, body, .. } | Expr::BigOp { lo, hi, body, .. } => {
+                f(lo);
+                f(hi);
+                f(body);
+            }
+        }
+    }
+
+    /// Replaces free occurrences of variable `name` with `with`.
+    pub fn substitute(&self, name: &str, with: &Expr) -> Expr {
+        let sub = |e: &Expr| e.substitute(name, with);
+        match self {
+            Expr::Var(v) if v == name => with.clone(),
+            Expr::Num(_) | Expr::Const(_) | Expr::Var(_) => self.clone(),
+            Expr::Neg(a) => Expr::Neg(Box::new(sub(a))),
+            Expr::Factorial(a) => Expr::Factorial(Box::new(sub(a))),
+            Expr::Grad(a) => Expr::Grad(Box::new(sub(a))),
+            Expr::Bin(op, a, b) => Expr::Bin(*op, Box::new(sub(a)), Box::new(sub(b))),
+            Expr::Call(func, args) => Expr::Call(*func, args.iter().map(sub).collect()),
+            Expr::Tuple(args) => Expr::Tuple(args.iter().map(sub).collect()),
+            Expr::Piecewise { cases, otherwise } => Expr::Piecewise {
+                cases: cases
+                    .iter()
+                    .map(|(c, v)| {
+                        let c = Chain {
+                            first: sub(&c.first),
+                            rest: c.rest.iter().map(|(r, e)| (*r, sub(e))).collect(),
+                        };
+                        (c, sub(v))
+                    })
+                    .collect(),
+                otherwise: otherwise.as_ref().map(|o| Box::new(sub(o))),
+            },
+            // Differentiating with respect to the substituted variable: leave untouched.
+            Expr::Deriv { var, .. } if var == name => self.clone(),
+            Expr::Deriv { var, body } => Expr::Deriv {
+                var: var.clone(),
+                body: Box::new(sub(body)),
+            },
+            Expr::Integral { var, lo, hi, body } => Expr::Integral {
+                var: var.clone(),
+                lo: Box::new(sub(lo)),
+                hi: Box::new(sub(hi)),
+                body: Box::new(if var == name {
+                    (**body).clone()
+                } else {
+                    sub(body)
+                }),
+            },
+            Expr::BigOp {
+                kind,
+                var,
+                lo,
+                hi,
+                body,
+            } => Expr::BigOp {
+                kind: *kind,
+                var: var.clone(),
+                lo: Box::new(sub(lo)),
+                hi: Box::new(sub(hi)),
+                body: Box::new(if var == name {
+                    (**body).clone()
+                } else {
+                    sub(body)
+                }),
+            },
+        }
+    }
+}

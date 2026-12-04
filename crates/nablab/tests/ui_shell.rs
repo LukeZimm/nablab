@@ -1,5 +1,7 @@
 //! End-to-end UI tests for the M0 app shell (REQ: UI-5 scaffolding).
 
+#![allow(clippy::unwrap_used)]
+
 use eframe::egui;
 use egui_kittest::{Harness, kittest::Queryable as _};
 use nablab::NablabApp;

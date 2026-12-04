@@ -1,0 +1,508 @@
+//! Decides what a statement plots (overview §6.1).
+//!
+//! Coordinate conventions (D-03): `r` = √(x²+y²) (cylindrical), `rho` = √(x²+y²+z²) (spherical),
+//! `theta` = angle around z from +x, `phi` = angle down from +z. Parametric tuples use `t`
+//! (curves) or `u`, `v` (surfaces).
+
+use std::collections::BTreeSet;
+use std::f64::consts::{PI, TAU};
+use std::fmt;
+
+use crate::ast::{Chain, Expr, Rel, Statement};
+use crate::names::Func;
+use crate::num::Dual;
+use crate::tape::{CompileError, Tape};
+
+/// Cartesian axes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Axis {
+    X,
+    Y,
+    Z,
+}
+
+impl Axis {
+    pub fn name(self) -> &'static str {
+        match self {
+            Axis::X => "x",
+            Axis::Y => "y",
+            Axis::Z => "z",
+        }
+    }
+
+    /// The two other axes, in (x, y, z) order.
+    pub fn others(self) -> [Axis; 2] {
+        match self {
+            Axis::X => [Axis::Y, Axis::Z],
+            Axis::Y => [Axis::X, Axis::Z],
+            Axis::Z => [Axis::X, Axis::Y],
+        }
+    }
+}
+
+/// Parameter range; `None` bounds are filled in by the view (e.g. the axis limits).
+pub type Range = (Option<f64>, Option<f64>);
+
+/// What a statement draws.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Plot {
+    /// `dep = expr(other two axes)`; a missing axis means the surface is extruded along it.
+    Explicit {
+        dep: Axis,
+        expr: Expr,
+    },
+    /// Zero set of `f(x, y, z)`.
+    Implicit {
+        f: Expr,
+    },
+    /// `(x(t), y(t), z(t))`.
+    ParametricCurve {
+        param: String,
+        comps: [Expr; 3],
+        range: Range,
+    },
+    /// `(x(u,v), y(u,v), z(u,v))`; also used for `r = f(θ, z)`, `ρ = f(θ, φ)`, `z = f(r, θ)`.
+    ParametricSurface {
+        params: [String; 2],
+        comps: [Expr; 3],
+        ranges: [Range; 2],
+    },
+    Point([f64; 3]),
+    /// Line `point + s·dir` (from two plane equations).
+    Line {
+        point: [f64; 3],
+        dir: [f64; 3],
+    },
+    /// `slice <plane>`: plane `normal · p = offset`.
+    Slice {
+        normal: [f64; 3],
+        offset: f64,
+    },
+    /// Constant expression: show its value.
+    Value(f64),
+}
+
+/// Why a statement cannot be plotted.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Diagnostic {
+    UnknownVariable(String),
+    /// `a = 2` (sliders come later, D-12).
+    ParameterNotSupported(String),
+    /// `f(x) = …` (user functions come later, D-12).
+    FunctionNotSupported(String),
+    /// Inequality regions come later (D-11).
+    InequalityNotSupported,
+    /// `1 = 2`
+    NeverTrue,
+    /// `1 = 1`
+    AlwaysTrue,
+    /// Expression in z (or 3 variables) without `=`.
+    MissingEquals,
+    /// `t`, `u`, `v` used outside a tuple.
+    ParameterOutsideTuple(String),
+    /// Tuple with x/y/z inside, or mixed parameters.
+    BadTuple(String),
+    WrongTupleSize(usize),
+    VectorArithmetic,
+    NotAPlane,
+    /// Two equations that are not two non-parallel planes.
+    NotALine,
+    TooManyEquations,
+    Compile(CompileError),
+}
+
+impl fmt::Display for Diagnostic {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        use Diagnostic::*;
+        match self {
+            UnknownVariable(v) => write!(f, "Unknown variable '{v}'"),
+            ParameterNotSupported(v) => {
+                write!(f, "Parameters/sliders like '{v} = …' are coming later")
+            }
+            FunctionNotSupported(v) => {
+                write!(f, "Function definitions like '{v}(x) = …' are coming later")
+            }
+            InequalityNotSupported => write!(f, "Inequality regions are coming later"),
+            NeverTrue => write!(f, "This equation is never true"),
+            AlwaysTrue => write!(f, "This equation is always true"),
+            MissingEquals => write!(f, "Add '=' to make an equation, e.g. … = 0"),
+            ParameterOutsideTuple(v) => {
+                write!(
+                    f,
+                    "'{v}' is a parameter: use it inside (x(t), y(t), z(t)) tuples"
+                )
+            }
+            BadTuple(why) => write!(f, "{why}"),
+            WrongTupleSize(n) => write!(f, "Points and curves need 3 coordinates, got {n}"),
+            VectorArithmetic => write!(f, "Arithmetic on points/vectors is coming later"),
+            NotAPlane => write!(
+                f,
+                "A slice needs a plane, e.g. slice z = 0 or slice x + y = 1"
+            ),
+            NotALine => write!(
+                f,
+                "A line needs two non-parallel plane equations, e.g. x = 1, y = 2"
+            ),
+            TooManyEquations => write!(f, "Use at most two comma-separated equations (a line)"),
+            Compile(e) => write!(f, "{e}"),
+        }
+    }
+}
+
+impl From<CompileError> for Diagnostic {
+    fn from(e: CompileError) -> Self {
+        Diagnostic::Compile(e)
+    }
+}
+
+const CART: [&str; 3] = ["x", "y", "z"];
+const COORD: [&str; 4] = ["r", "rho", "theta", "phi"];
+const PARAMS: [&str; 3] = ["t", "u", "v"];
+
+fn is_cart(v: &str) -> bool {
+    CART.contains(&v)
+}
+fn is_coord(v: &str) -> bool {
+    COORD.contains(&v)
+}
+fn is_param(v: &str) -> bool {
+    PARAMS.contains(&v)
+}
+
+fn sq(e: Expr) -> Expr {
+    Expr::pow(e, Expr::Num(2.0))
+}
+
+/// Cartesian expression for a coordinate variable.
+fn coord_expr(name: &str) -> Expr {
+    let (x, y, z) = (Expr::var("x"), Expr::var("y"), Expr::var("z"));
+    match name {
+        "r" => Expr::call1(Func::Sqrt, Expr::add(sq(x), sq(y))),
+        "rho" => Expr::call1(Func::Sqrt, Expr::add(Expr::add(sq(x), sq(y)), sq(z))),
+        "theta" => Expr::Call(Func::Atan2, vec![y, x]),
+        "phi" => Expr::call1(Func::Acos, Expr::div(z, coord_expr("rho"))),
+        _ => Expr::var(name),
+    }
+}
+
+/// Rewrites r, ρ, θ, φ into x, y, z.
+pub fn to_cartesian(e: &Expr) -> Expr {
+    let mut out = e.clone();
+    for c in COORD {
+        if out.free_vars().contains(c) {
+            out = out.substitute(c, &coord_expr(c));
+        }
+    }
+    out
+}
+
+/// Classifies one expression-list row.
+pub fn classify(stmt: &Statement) -> Result<Plot, Diagnostic> {
+    match stmt {
+        Statement::Slice(chain) => {
+            let (lhs, rhs) = single_equation(chain)?;
+            let (normal, offset) = plane_of(lhs, rhs).ok_or(Diagnostic::NotAPlane)?;
+            Ok(Plot::Slice { normal, offset })
+        }
+        Statement::Relations(chains) => match chains.as_slice() {
+            [one] => classify_chain(one),
+            [a, b] => line_of(a, b),
+            _ => Err(Diagnostic::TooManyEquations),
+        },
+    }
+}
+
+fn single_equation(chain: &Chain) -> Result<(&Expr, &Expr), Diagnostic> {
+    match chain.rest.as_slice() {
+        [(Rel::Eq, rhs)] => Ok((&chain.first, rhs)),
+        [] => Err(Diagnostic::MissingEquals),
+        [(Rel::Eq, _), ..] => Err(Diagnostic::TooManyEquations),
+        _ => Err(Diagnostic::InequalityNotSupported),
+    }
+}
+
+fn check_vars(vars: &BTreeSet<String>, allow_params: bool) -> Result<(), Diagnostic> {
+    for v in vars {
+        if is_cart(v) || is_coord(v) {
+            continue;
+        }
+        if is_param(v) {
+            if !allow_params {
+                return Err(Diagnostic::ParameterOutsideTuple(v.clone()));
+            }
+            continue;
+        }
+        return Err(Diagnostic::UnknownVariable(v.clone()));
+    }
+    Ok(())
+}
+
+fn classify_chain(chain: &Chain) -> Result<Plot, Diagnostic> {
+    if !chain.is_relation() {
+        return classify_bare(&chain.first);
+    }
+    if chain.rest.iter().any(|(r, _)| *r != Rel::Eq) {
+        return Err(Diagnostic::InequalityNotSupported);
+    }
+    let (lhs, rhs) = single_equation(chain)?;
+    classify_equation(lhs, rhs)
+}
+
+fn classify_bare(e: &Expr) -> Result<Plot, Diagnostic> {
+    if let Expr::Tuple(items) = e {
+        return classify_tuple(items);
+    }
+    if e.contains_nested_tuple() {
+        return Err(Diagnostic::VectorArithmetic);
+    }
+    let vars = e.free_vars();
+    check_vars(&vars, false)?;
+    if vars.is_empty() {
+        let tape = Tape::compile(e, &[])?;
+        return Ok(Plot::Value(tape.eval::<f64>(&[])));
+    }
+    // Desmos convention: an expression in x, y (or r, θ) means z = expression.
+    if vars
+        .iter()
+        .all(|v| matches!(v.as_str(), "x" | "y" | "r" | "theta"))
+    {
+        return classify_equation(&Expr::var("z"), e);
+    }
+    Err(Diagnostic::MissingEquals)
+}
+
+fn classify_tuple(items: &[Expr]) -> Result<Plot, Diagnostic> {
+    if items.len() != 3 {
+        return Err(Diagnostic::WrongTupleSize(items.len()));
+    }
+    if items
+        .iter()
+        .any(|i| matches!(i, Expr::Tuple(_)) || i.contains_nested_tuple())
+    {
+        return Err(Diagnostic::VectorArithmetic);
+    }
+    let mut vars = BTreeSet::new();
+    for i in items {
+        vars.extend(i.free_vars());
+    }
+    check_vars(&vars, true)?;
+    if let Some(v) = vars.iter().find(|v| !is_param(v)) {
+        return Err(Diagnostic::BadTuple(format!(
+            "Use t (curves) or u, v (surfaces) inside a tuple, not '{v}'"
+        )));
+    }
+    let comps = [items[0].clone(), items[1].clone(), items[2].clone()];
+    let params: Vec<&String> = vars.iter().collect();
+    match params.as_slice() {
+        [] => {
+            let mut p = [0.0; 3];
+            for (k, c) in comps.iter().enumerate() {
+                p[k] = Tape::compile(c, &[])?.eval::<f64>(&[]);
+            }
+            Ok(Plot::Point(p))
+        }
+        [t] => Ok(Plot::ParametricCurve {
+            param: (*t).clone(),
+            comps,
+            range: (Some(0.0), Some(1.0)),
+        }),
+        [u, v] => Ok(Plot::ParametricSurface {
+            params: [(*u).clone(), (*v).clone()],
+            comps,
+            ranges: [(Some(0.0), Some(1.0)), (Some(0.0), Some(1.0))],
+        }),
+        _ => Err(Diagnostic::BadTuple(
+            "A tuple can use at most two parameters (u, v)".into(),
+        )),
+    }
+}
+
+fn as_var(e: &Expr) -> Option<&str> {
+    match e {
+        Expr::Var(v) => Some(v),
+        _ => None,
+    }
+}
+
+fn subset(vars: &BTreeSet<String>, allowed: &[&str]) -> bool {
+    vars.iter().all(|v| allowed.contains(&v.as_str()))
+}
+
+fn classify_equation(lhs: &Expr, rhs: &Expr) -> Result<Plot, Diagnostic> {
+    if lhs.contains_nested_tuple()
+        || rhs.contains_nested_tuple()
+        || matches!(lhs, Expr::Tuple(_))
+        || matches!(rhs, Expr::Tuple(_))
+    {
+        return Err(Diagnostic::VectorArithmetic);
+    }
+    let lvars = lhs.free_vars();
+    let rvars = rhs.free_vars();
+
+    // Friendly messages for definitions that are not supported yet.
+    if let Some(name) = as_var(lhs)
+        && !is_cart(name)
+        && !is_coord(name)
+        && !is_param(name)
+    {
+        return Err(Diagnostic::ParameterNotSupported(name.into()));
+    }
+    if let Expr::Bin(crate::ast::BinOp::Mul, f, _) = lhs
+        && let Some(name) = as_var(f)
+        && !is_cart(name)
+        && !is_coord(name)
+        && !is_param(name)
+        && name.len() == 1
+    {
+        return Err(Diagnostic::FunctionNotSupported(name.into()));
+    }
+
+    let mut all = lvars.clone();
+    all.extend(rvars.iter().cloned());
+    check_vars(&all, false)?;
+
+    if all.is_empty() {
+        let a = Tape::compile(lhs, &[])?.eval::<f64>(&[]);
+        let b = Tape::compile(rhs, &[])?.eval::<f64>(&[]);
+        let tol = 1e-12 * (1.0 + a.abs().max(b.abs()));
+        return Err(if (a - b).abs() <= tol {
+            Diagnostic::AlwaysTrue
+        } else {
+            Diagnostic::NeverTrue
+        });
+    }
+
+    // Natural parametric forms in cylindrical/spherical coordinates (seam-free, unlike atan2).
+    for (side, other, other_vars) in [(lhs, rhs, &rvars), (rhs, lhs, &lvars)] {
+        match as_var(side) {
+            Some("r") if subset(other_vars, &["theta", "z"]) && other_vars.contains("theta") => {
+                let (th, z) = (Expr::var("theta"), Expr::var("z"));
+                return Ok(Plot::ParametricSurface {
+                    params: ["theta".into(), "z".into()],
+                    comps: [
+                        Expr::mul(other.clone(), Expr::call1(Func::Cos, th.clone())),
+                        Expr::mul(other.clone(), Expr::call1(Func::Sin, th)),
+                        z,
+                    ],
+                    ranges: [(Some(0.0), Some(TAU)), (None, None)],
+                });
+            }
+            Some("rho") if subset(other_vars, &["theta", "phi"]) => {
+                let (th, ph) = (Expr::var("theta"), Expr::var("phi"));
+                let s = Expr::mul(other.clone(), Expr::call1(Func::Sin, ph.clone()));
+                return Ok(Plot::ParametricSurface {
+                    params: ["theta".into(), "phi".into()],
+                    comps: [
+                        Expr::mul(s.clone(), Expr::call1(Func::Cos, th.clone())),
+                        Expr::mul(s, Expr::call1(Func::Sin, th)),
+                        Expr::mul(other.clone(), Expr::call1(Func::Cos, ph)),
+                    ],
+                    ranges: [(Some(0.0), Some(TAU)), (Some(0.0), Some(PI))],
+                });
+            }
+            Some("z") if subset(other_vars, &["r", "theta"]) && other_vars.contains("theta") => {
+                let (r, th) = (Expr::var("r"), Expr::var("theta"));
+                return Ok(Plot::ParametricSurface {
+                    params: ["r".into(), "theta".into()],
+                    comps: [
+                        Expr::mul(r.clone(), Expr::call1(Func::Cos, th.clone())),
+                        Expr::mul(r, Expr::call1(Func::Sin, th)),
+                        other.clone(),
+                    ],
+                    ranges: [(Some(0.0), None), (Some(0.0), Some(TAU))],
+                });
+            }
+            _ => {}
+        }
+    }
+
+    let lc = to_cartesian(lhs);
+    let rc = to_cartesian(rhs);
+    // Explicit: a lone Cartesian variable on one side that the other side does not use.
+    for axis in [Axis::Z, Axis::Y, Axis::X] {
+        let n = axis.name();
+        if as_var(lhs) == Some(n) && !rc.free_vars().contains(n) {
+            return Ok(Plot::Explicit {
+                dep: axis,
+                expr: rc,
+            });
+        }
+        if as_var(rhs) == Some(n) && !lc.free_vars().contains(n) {
+            return Ok(Plot::Explicit {
+                dep: axis,
+                expr: lc,
+            });
+        }
+    }
+    Ok(Plot::Implicit {
+        f: Expr::sub(lc, rc),
+    })
+}
+
+/// If `lhs = rhs` is a plane, returns `(normal, offset)` with `normal · p = offset`.
+pub fn plane_of(lhs: &Expr, rhs: &Expr) -> Option<([f64; 3], f64)> {
+    let f = Expr::sub(to_cartesian(lhs), to_cartesian(rhs));
+    if !subset(&f.free_vars(), &CART) {
+        return None;
+    }
+    let tape = Tape::compile(&f, &CART).ok()?;
+    let at = |p: [f64; 3]| {
+        let inputs = [
+            Dual::<3>::var(p[0], 0),
+            Dual::<3>::var(p[1], 1),
+            Dual::<3>::var(p[2], 2),
+        ];
+        tape.eval(&inputs)
+    };
+    let o = at([0.0, 0.0, 0.0]);
+    let g = o.d;
+    if !o.v.is_finite() || g.iter().any(|v| !v.is_finite()) || g.iter().all(|v| *v == 0.0) {
+        return None;
+    }
+    // Affine check at a few points.
+    let scale = 1.0 + o.v.abs() + g.iter().map(|v| v.abs()).sum::<f64>();
+    for p in [[1.3, -0.7, 2.1], [-3.0, 5.0, 0.25], [10.0, 20.0, -30.0]] {
+        let s = at(p);
+        let predicted = o.v + g[0] * p[0] + g[1] * p[1] + g[2] * p[2];
+        if (s.v - predicted).abs() > 1e-9 * scale * 30.0 {
+            return None;
+        }
+        if (0..3).any(|k| (s.d[k] - g[k]).abs() > 1e-9 * scale) {
+            return None;
+        }
+    }
+    Some((g, -o.v))
+}
+
+fn line_of(a: &Chain, b: &Chain) -> Result<Plot, Diagnostic> {
+    let (l1, r1) = single_equation(a).map_err(|_| Diagnostic::NotALine)?;
+    let (l2, r2) = single_equation(b).map_err(|_| Diagnostic::NotALine)?;
+    let (n1, d1) = plane_of(l1, r1).ok_or(Diagnostic::NotALine)?;
+    let (n2, d2) = plane_of(l2, r2).ok_or(Diagnostic::NotALine)?;
+    let dir = cross(n1, n2);
+    let len2 = dot(dir, dir);
+    if len2 < 1e-24 * dot(n1, n1) * dot(n2, n2) {
+        return Err(Diagnostic::NotALine);
+    }
+    // Point on both planes closest to the origin: p = (d1 (n2 × dir) + d2 (dir × n1)) / |dir|²
+    let a = cross(n2, dir);
+    let b = cross(dir, n1);
+    let point = [
+        (d1 * a[0] + d2 * b[0]) / len2,
+        (d1 * a[1] + d2 * b[1]) / len2,
+        (d1 * a[2] + d2 * b[2]) / len2,
+    ];
+    Ok(Plot::Line { point, dir })
+}
+
+fn cross(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
+    [
+        a[1] * b[2] - a[2] * b[1],
+        a[2] * b[0] - a[0] * b[2],
+        a[0] * b[1] - a[1] * b[0],
+    ]
+}
+
+fn dot(a: [f64; 3], b: [f64; 3]) -> f64 {
+    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+}

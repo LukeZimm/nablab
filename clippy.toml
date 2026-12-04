@@ -1,0 +1,2 @@
+# Tests may unwrap; the unwrap_used lint guards user-input paths in library code.
+allow-unwrap-in-tests = true
