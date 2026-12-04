@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
+  <title>Nablab</title>
+  <link data-trunk rel="rust" data-bin="nablab" data-cargo-profile="wasm-release" data-wasm-opt="s"
+        data-wasm-opt-params="--enable-bulk-memory --enable-bulk-memory-opt --enable-nontrapping-float-to-int --enable-sign-ext --enable-reference-types --enable-multivalue --enable-mutable-globals" />
+  <style>
+    html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #1b1b1b; }
+    @media (prefers-color-scheme: light) { html, body { background: #f8f8f8; } }
+    #nablab_canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+    #loading_text { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
+      font: 16px system-ui, sans-serif; color: #888; }
+  </style>
+</head>
+<body>
+  <canvas id="nablab_canvas"></canvas>
+  <p id="loading_text">Loading Nablab…</p>
+</body>
+</html>

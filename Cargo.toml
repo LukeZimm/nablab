@@ -1,0 +1,36 @@
+[workspace]
+resolver = "3"
+members = ["crates/nablab-math", "crates/nablab-mesh", "crates/nablab"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+license-file = "LICENSE"
+publish = false
+
+[workspace.dependencies]
+nablab-math = { path = "crates/nablab-math" }
+nablab-mesh = { path = "crates/nablab-mesh" }
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+unwrap_used = "warn"
+
+# Native release: small, fast single executable.
+[profile.release]
+lto = "fat"
+codegen-units = 1
+strip = true
+panic = "abort"
+
+# Web release (trunk passes --profile wasm-release): favour size.
+[profile.wasm-release]
+inherits = "release"
+opt-level = "s"
+
+# Keep math fast in debug builds/tests (meshing tests are numeric-heavy).
+[profile.dev.package."*"]
+opt-level = 2

@@ -1,0 +1,577 @@
+# Nablab — Project Overview
+
+*Nablab* (∇ + lab) is a 3D graphing calculator for learning multivariable calculus.
+
+> **Living document.** This is the single source of truth for anyone (human or agent) picking up this project.
+> Read it fully before writing code. Update it in the same change as any code that alters features,
+> decisions, structure, or status. The owner (Luke) has final say on all design decisions — agents
+> **propose** (options + pros/cons + ★ recommendation) and record the owner's choice in §12 before implementing.
+
+Last updated: 2026-12-03 · Phase: **M0 done locally — waiting on GitHub repo creation; next M1**
+
+---
+
+## Table of contents
+1. Vision & goals
+2. Status snapshot
+3. Requirements (numbered, traceable to tests)
+4. Architecture
+5. Expression language (input syntax spec)
+6. Plotting pipeline & algorithms
+7. Interaction & inspection tools
+8. Multivariable-calculus learning tools
+9. Testing strategy
+10. Build, deployment & performance budgets
+11. Roadmap / milestones
+12. Decision log
+13. Open questions
+14. Risks
+15. Conventions for contributors/agents
+16. Glossary
+- Appendix A — Original requirements (verbatim)
+- Appendix B — Research: implicit-surface meshing
+
+---
+
+## 1. Vision & goals
+
+A fast, lightweight, cross-platform **3D graphing calculator** in Rust + egui — "Desmos, but 3D" — focused on
+**analysing surfaces/curves and learning multivariable calculus**.
+
+Core goals
+- Type almost any equation naturally (`x^2+y^2+z^2=1`, `sin(x)y = cos(zy)`, `z = xy`) — or paste LaTeX — and see it
+  plotted correctly, including multi-valued / implicit shapes (spheres, tori, cylinders).
+- Smooth, accurate meshes regardless of steepness, with automatic adaptive refinement.
+- Rich inspection: click points, type points/lines/planes, see intersections, slices, projections.
+- Multiple simultaneous views (free docking: 3D + 2D slice views, etc.).
+- One codebase → single native executable (Windows/macOS/Linux) **and** a WebAssembly website (GitHub Pages).
+- Minimal CPU (idle ≈ 0%) and memory.
+- Every feature covered by Rust tests.
+
+Non-goals (for now, unless owner changes them)
+- Full computer-algebra system (symbolic integration, closed-form equation solving).
+- Mobile-optimised layout (future), sliders/user functions (future), share links & mesh export (future).
+- Accounts / collaboration / servers.
+
+---
+
+## 2. Status snapshot
+
+| Area | Status |
+|---|---|
+| Requirements captured | ✅ (§3, Appendix A) |
+| Design decisions | ✅ all v1 decisions made |
+| Repo / workspace skeleton | ✅ local git repo, 3-crate workspace, CI + Pages workflows (not pushed yet: no GitHub repo) |
+| App | ✅ M0 shell runs natively and in the browser (verified headless Chromium); 4 tests pass |
+
+Next action: owner creates GitHub repo `nablab` → push → enable Pages (Settings → Pages → Source: GitHub Actions) → start **M1**.
+
+---
+
+## 3. Requirements
+
+IDs are referenced from tests (`// REQ: IN-3`) so coverage can be traced. "Accept" = acceptance criteria.
+Scope tags: **v1** = first full version, **later** = planned after v1.
+
+### 3.1 Input (IN)
+| ID | Requirement | Scope | Accept |
+|---|---|---|---|
+| IN-1 | Type any expression with natural commands: `^` power, `_` subscript, `sqrt`, trig/hyperbolic & inverses (`sin cos tan sec csc cot asin acos atan sinh cosh tanh asinh acosh atanh …`), `ln log exp abs`, etc. | v1 | Parser table of ≥100 inputs → expected AST; errors carry spans + friendly messages. |
+| IN-2 | Hard-to-type operations (Σ, Π, ∫, d/dx, ∂, ∇, nth-root, piecewise, abs) have toolbar buttons **and** typed shortcuts (§5). | v1 | Each button inserts a template that parses; typed shortcut parses to same AST as the button. |
+| IN-3 | 1-, 2-, 3-variable expressions. Cartesian `x,y,z`; cylindrical `r, θ, z`; spherical `ρ, θ, φ` (Desmos-3D convention, D-03). | v1 | Classification + meshing tests per coordinate system. |
+| IN-4 | Variables in any order / either side: `x+y+z=1`, `sin(x)y=cos(zy)`. | v1 | Implicit equations mesh correctly. |
+| IN-5 | Multi-valued shapes (sphere, circle, torus, cylinder) plot correctly. | v1 | Sphere mesh closed, vertices on surface, area ≈ 4πr². |
+| IN-6 | Axis-limit inputs per axis, e.g. `0 < x < 10`, `-500 < y < 500`. | v1 | Geometry clipped to box; invalid limits rejected with message. |
+| IN-7 | LaTeX math subset accepted as input (paste from Desmos/papers) and "Copy as LaTeX" output (D-17). | v1 | Round-trip tests: natural ⇄ LaTeX ⇄ AST. |
+| IN-8 | Equations missing a variable are extruded surfaces in 3D (`x²+y²=1` → cylinder), curves in 2D views (D-05). | v1 | Classification test; cylinder mesh test. |
+| IN-9 | Parameters/sliders (`a = 2`) and user functions (`f(x,y)=…`) — Desmos-style (D-12). | later | — |
+| IN-10 | Inequalities as shaded solid regions (D-11). | later | — |
+
+### 3.2 Interface (UI)
+| ID | Requirement | Scope | Accept |
+|---|---|---|---|
+| UI-1 | Intuitive pan / rotate / zoom in 3D (mouse + trackpad; touch later, D-18). | v1 | Camera math tests; kittest drag/scroll tests. |
+| UI-2 | Click a surface → coordinates, F value, gradient, normal. | v1 | Ray-pick test hits expected point within tolerance. |
+| UI-3 | Typed points `(x,y,z)` plotted; inspector says on/off each surface. | v1 | Point classification test. |
+| UI-4 | Typed line (`x=1, y=1` or parametric) → all intersection points with each surface. | v1 | Sphere ∩ `x=0,y=0` → z = ±1. |
+| UI-5 | Desmos-like UX: expression list, colour swatch, show/hide, live errors, rendered-math preview. | v1 | kittest flows. |
+| UI-6 | Slice any surface with a typed plane → 2D curve in a 2D view + overlay in 3D. **Projection mode setting** (D-10): *Shadow* (orthogonal projection of curves / surface silhouettes) **or** *Contour stack* (family of parallel slices projected onto the plane), toggleable. | v1 | Sphere ∩ `z=0` → unit circle; helix shadow on `z=0` → circle; contour stack of paraboloid → concentric circles at √c. |
+| UI-7 | Multiple simultaneous views with free docking (tabs/splits) + preset layouts; layout saved with graph (D-04). | v1 | Layout state serialises/restores. |
+| UI-8 | Smooth display regardless of steepness/shape; automatic mesh refinement. | v1 | Geometric error below tolerance; no "walls" across asymptotes. |
+| UI-9 | Save/load graph as `.json`; export any view as PNG (D-15). | v1 | Save→load round trip equality; PNG of given size produced. |
+| UI-10 | Share links (web), STL/OBJ export (D-15). | later | — |
+| UI-11 | Full mobile layout + on-screen math keyboard (D-18). | later | — |
+
+### 3.3 Tests (T)
+| ID | Requirement |
+|---|---|
+| T-1 | Every feature has Rust tests validating its full functionality, incl. negative cases ("impossible to plot" → no mesh + diagnostic). |
+
+### 3.4 Deployment (DEP)
+| ID | Requirement |
+|---|---|
+| DEP-1 | Single self-contained executable for Windows, macOS, Linux (GitHub Actions release builds). |
+| DEP-2 | WebAssembly website hosted on GitHub Pages. |
+| DEP-3 | Minimal CPU & memory (budgets §10.3). |
+
+### 3.5 Documentation (DOC)
+| ID | Requirement |
+|---|---|
+| DOC-1 | This overview is kept current for hand-off between agents. |
+| DOC-2 | Owner decides all design questions; agents recommend with pros/cons. |
+
+---
+
+## 4. Architecture
+
+### 4.1 Workspace layout (D-13)
+```
+nablab/
+├─ Cargo.toml                 # workspace, shared profiles
+├─ overview.md                # THIS FILE
+├─ CLAUDE.md                  # pointer for agents → read overview.md first
+├─ README.md / CONTRIBUTING.md / LICENSE (PolyForm Strict 1.0.0)
+├─ rust-toolchain.toml        # stable + clippy/rustfmt + wasm32 target
+├─ deny.toml                  # cargo-deny licence/source policy (no copyleft deps)
+├─ crates/
+│  ├─ nablab-math/           # NO UI deps. Pure, heavily unit-tested.
+│  │   ├─ lexer.rs            # text → tokens (with spans); natural syntax
+│  │   ├─ latex.rs            # LaTeX-subset lexer → same token stream; AST → LaTeX emitter
+│  │   ├─ parser.rs           # Pratt parser, implicit multiplication
+│  │   ├─ ast.rs              # Expr tree, Statement (equation, point, line, plane, …)
+│  │   ├─ resolve.rs          # constants, coordinate systems (r, ρ, θ, φ → Cartesian)
+│  │   ├─ classify.rs         # Statement → PlotKind (§6.1)
+│  │   ├─ simplify.rs         # light algebraic simplification
+│  │   ├─ diff.rs             # symbolic differentiation (D-08)
+│  │   ├─ tape.rs             # compile Expr → flat instruction tape
+│  │   ├─ num/                # number types the tape runs on:
+│  │   │   └─ f64, interval.rs (sound interval arithmetic), dual.rs (value + gradient)
+│  │   ├─ numeric.rs          # root finding, quadrature, sums/products
+│  │   └─ display.rs          # AST → display box tree (input to math typesetting)
+│  ├─ nablab-mesh/           # depends on nablab-math. No UI deps.
+│  │   ├─ mesh.rs             # Mesh/Polyline types (f32 positions/normals, u32 indices)
+│  │   ├─ explicit.rs         # z=f(x,y) (and x=…, y=…) adaptive quadtree
+│  │   ├─ implicit.rs         # F(x,y,z)=0 (algorithm per D-06)
+│  │   ├─ parametric.rs       # curves r(t), surfaces r(u,v)
+│  │   ├─ implicit2d.rs       # F(s,t)=0 curves (slices, 2D views)
+│  │   ├─ slice.rs            # plane slicing, shadow projection, contour stacks
+│  │   ├─ query.rs            # ray picking, line ∩ surface, point-on-surface
+│  │   ├─ calculus.rs         # tangent planes, critical points, Hessian classification, Lagrange
+│  │   └─ budget.rs           # incremental/cancellable work budgets (native threads + wasm time-slicing)
+│  └─ nablab/                 # eframe binary (native + wasm)
+│      ├─ index.html          # trunk entry for the web build (wasm-opt feature flags live here)
+│      ├─ tests/              # egui_kittest end-to-end UI tests
+│      ├─ main.rs             # native entry (run_native) + wasm entry (WebRunner on #nablab_canvas)
+│      ├─ lib.rs / app.rs     # NablabApp; `show(ui)` is the testable UI entry point
+│      ├─ state.rs            # document model (expressions, settings, layout) — serde JSON
+│      ├─ ui/                 # expression list, text editor, toolbar, settings, inspector
+│      ├─ mathview/           # math typesetting (renders display box tree with egui; reused by future WYSIWYG)
+│      ├─ views/              # 3D viewport, 2D viewport, docking layout
+│      ├─ render/             # wgpu pipelines, WGSL shaders, GPU buffers, PNG export
+│      ├─ camera.rs           # turntable camera, projection math
+│      └─ jobs.rs             # meshing scheduler, cache, cancellation
+└─ .github/workflows/         # ci.yml (fmt, clippy, deny, tests on Linux/Windows/macOS, web build), pages.yml (deploy)
+```
+Why split: math/mesh crates compile and test fast without GPU/UI, are deterministic, and hold most tests.
+
+### 4.2 Data flow
+```
+ text (natural or LaTeX) ─lexer/parser─▶ AST ─resolve─▶ Statement ─classify─▶ PlotKind
+                                                          │
+                                                          └─compile─▶ Tape (runs on f64 | Interval | Dual)
+ PlotKind + Tape + domain box + view/quality ─▶ [job: thread (native) / time-sliced (web)] ─▶ Mesh/Polylines (cached)
+ Mesh ─upload─▶ GPU buffers (shared) ─▶ each docked viewport renders with its own camera into its own texture
+ Mouse ray / typed point/line/plane ─▶ query.rs (uses Tape) ─▶ inspector + overlay geometry
+```
+
+### 4.3 Key design ideas
+- **One tape, three number types.** Expressions compile once to a flat SSA instruction list evaluated generically over
+  `f64` (plotting), `Interval` (prove regions empty, robust root finding, asymptote detection), `Dual` (exact gradients
+  for normals, Newton projection, tangent planes). Faster than AST walking; gradients for free.
+- **Reactive & cached.** egui repaints only on input; meshes recompute only when expression, domain or required
+  quality changes. Jobs carry a generation number so stale results are dropped.
+- **Render to texture per viewport** (wgpu): each docked view has its own colour+depth (MSAA) target shown as an egui
+  image → independent sizes, easy PNG export.
+- **f64 for math, f32 for GPU.**
+- **Display tree shared** between the plain-text preview (v1) and the future WYSIWYG editor (D-01).
+
+---
+
+## 5. Expression language (draft spec)
+
+Each row in the expression list is one *statement*. Natural syntax is primary; a LaTeX subset is also accepted (D-17).
+
+| Kind | Examples | Result |
+|---|---|---|
+| Explicit surface | `z = x^2 - y^2`, `x = sin(y z)`, `x^2+y^2` (no `=` → `z = …`) | surface (fast quadtree path) |
+| Implicit surface | `x^2+y^2+z^2 = 1`, `sin(x)y = cos(zy)`, `x+y+z=1` | surface (implicit path, D-06) |
+| Missing variable | `y = x^2`, `x^2+y^2=1` | extruded surface in 3D; curve in 2D views (D-05) |
+| Cylindrical | `r = 2`, `z = r^2`, `r = 1 + cos(θ)` | `r = √(x²+y²)`, `θ` = angle around z from +x |
+| Spherical | `ρ = 1`, `ρ = 1 + 0.2 sin(5θ) sin(5φ)` | `ρ = √(x²+y²+z²)`, `φ` = angle from +z |
+| Parametric curve | `(cos t, sin t, t/5)` with `0 ≤ t ≤ 10` | 3D curve |
+| Parametric surface | `(u cos v, u sin v, u)` | surface |
+| Point | `(1, 2, 3)` | point + on-surface check |
+| Line query | `x=1, y=1` or `(1,1,0) + t(0,0,1)` | intersection markers |
+| Plane (slice) | `slice z = 0`, `slice x + 2y - z = 3` (typed, D-19) | 2D view + 3D overlay |
+| Restriction | `z = x y {x > 0}` | clip by condition |
+| Parameter / function def | `a = 2`, `f(x,y) = …` | **later** (D-12) — v1 reports "not supported yet" |
+| Inequality / region | `x^2+y^2+z^2 < 1` | **later** (D-11) — v1 reports "not supported yet" |
+
+Lexical rules (natural syntax):
+- **Implicit multiplication:** `2x`, `xy`, `sin(x)y`, `(x+1)(x-1)`, `2πr`. Unknown letter runs split into single-letter
+  variables (`xy` → `x·y`); known names (functions, `pi`, `theta`, `phi`, `rho`, `alpha`…) are recognised first.
+- `^` power (right-assoc), `_` subscript in names (`a_1`, `x_{10}`), `!` factorial, `|x|` absolute value.
+- `sin x` applies to the next factor, `sin^2 x` = `(sin x)^2`, `sin^-1 x` = `asin x`.
+- `pi`/`π`, `e`, `theta`/`θ`, `phi`/`φ`, `rho`/`ρ` shown as symbols in the rendered preview.
+- Hard-to-type ops (toolbar buttons insert these):
+  - derivative `d/dx (expr)` (shown as ∂ when multivariable), `diff(expr, x)`; gradient `grad f` / `∇f` — **symbolic** (D-08)
+  - integral `int_a^b expr dx` / `int(expr, x, a, b)` — **numeric** definite
+  - sum / product `sum_{n=1}^{10} expr`, `prod_{n=1}^{10} expr` — numeric
+  - roots `sqrt(x)`, `root(3, x)`; logs `ln x`, `log x` (base 10), `log_2 x`
+  - piecewise `{x > 0: x, -x}`; misc `abs floor ceil round sign min max mod exp`
+- LaTeX subset (D-17): `\frac{a}{b}`, `\sqrt{x}`, `\sqrt[3]{x}`, `\sin`… , `\theta \phi \rho \pi`, `\cdot \times`,
+  `\left( \right)`, `\int_a^b … dx`, `\sum_{n=1}^{N}`, `\prod`, `\frac{\partial}{\partial x}`, `\nabla`, `\operatorname{…}`,
+  `x^{…}`, `x_{…}`. No macros/environments. Unsupported commands → clear error naming the command.
+- Angles in radians by default; degree toggle in settings.
+- Undefined real results (`sqrt(-1)`, `ln 0`) are NaN → not plotted (real numbers only).
+
+---
+
+## 6. Plotting pipeline & algorithms
+
+### 6.1 Classification (`classify.rs`)
+1. Tuple of constants → Point; tuple with 1 free param → curve; 2 params → parametric surface.
+2. Equation `v = g(…)` with `v ∈ {x,y,z}` not occurring in `g` → Explicit (fast path).
+3. Any other equation → Implicit `F = lhs − rhs = 0` (cylindrical/spherical rewritten to Cartesian).
+4. Bare expression in `x,y` → `z = expr`.
+5. Equations missing a variable → extruded (the missing variable is free).
+6. Diagnostics: unknown variables, wrong arity, `1=2` ("never true"), `1=1` ("always true"), not-yet-supported kinds.
+
+### 6.2 Explicit surfaces `z = f(x,y)` (`explicit.rs`)
+- Coarse grid (e.g. 24×24) → **adaptive quadtree** refinement where midpoint error vs bilinear interpolation exceeds a
+  screen-space tolerance, corner normals diverge, or a cell straddles a NaN boundary (trace edges like a hemisphere rim).
+- **Discontinuities/asymptotes** (`tan x`, `1/(xy)`): interval evaluation over a cell is unbounded / jump is huge ⇒ do
+  not connect across (no vertical "walls").
+- 2:1 balanced quadtree + stitching (no cracks/T-junctions). Clip to domain box faces.
+
+### 6.3 Implicit surfaces `F(x,y,z) = 0` (`implicit.rs`) — D-06
+Own implementation, staged (Appendix B explains the method and alternatives):
+1. **Stage 1 (M4):** interval-arithmetic octree pruning → refine by curvature/screen-space error → surface-nets vertex
+   per crossed leaf cell → Newton snap onto F=0 → quads from sign-changing edges → normals from ∇F (dual numbers).
+   Whole-domain interval test proves "no real solutions".
+2. **Stage 2 (later, only if testing shows need):** QEF dual-contouring vertex placement (sharp features) + manifold
+   clustering test (MDC).
+
+### 6.4 Parametric curves & surfaces (`parametric.rs`)
+- Curves: recursive subdivision on turning angle & screen-space length; break at NaN/discontinuities; screen-space
+  thick lines.
+- Surfaces: adaptive (u,v) quadtree with explicit-surface criteria.
+
+### 6.5 Coordinates (D-03)
+Right-handed, **z up**. Cylindrical `(r, θ, z)`, spherical `(ρ, θ, φ)` with `θ` azimuth from +x around z and `φ`
+polar angle from +z (Desmos 3D / math-textbook convention).
+
+### 6.6 Adaptive refinement (UI-8)
+- Tolerances in **screen space** → zooming in re-meshes visible region finer; zooming out reuses coarse cache.
+- Triangle budget per object (default ~300k, setting).
+- Progressive display: coarse mesh < 50 ms, refinement follows.
+
+### 6.7 Threading (D-07)
+- Native: background worker thread pool for meshing; UI thread never blocks.
+- Web (v1): time-sliced meshing on the main thread (few ms/frame) through the same cancellable `budget.rs` API.
+- Web (later, if needed): Web Workers with wasm threads — the job API must not assume a single thread.
+
+---
+
+## 7. Interaction & inspection tools
+
+| Tool | Behaviour | Implementation |
+|---|---|---|
+| Camera | Turntable (z stays up): left-drag rotate, right/middle-drag or Shift+drag pan, scroll zoom toward cursor, double-click reset; perspective ↔ orthographic; axis gizmo click-to-snap views. Touch later. | `camera.rs` |
+| Hover/click inspect | Click surface → pinned marker with (x,y,z), F, ∇F, normal; hover shows live readout. | Ray → mesh (BVH) → Newton refine on true F along ray. |
+| Typed point | `(1,2,3)` plotted; on/off each surface, F value there. | `query.rs` |
+| Typed line | All intersections with each surface, listed + marked. | Substitute line into F → 1D interval root isolation + Brent/Newton. |
+| Slice plane | Plane `ax+by+cz=d` → curves in a 2D view (plane-local axes; real axis names when axis-aligned) + highlighted in 3D; plane semi-transparent; offset slider. | Basis (u,v), G(s,t)=F(p₀+s·u+t·v); 2D quadtree marching squares + interval pruning. |
+| Projection (setting) | **Shadow**: curves projected orthogonally; surfaces show shadow region bounded by silhouette (where ∇F ⟂ plane normal). **Contour stack**: N parallel slices at spacing Δ projected onto the plane (contour map along any direction). | `slice.rs` |
+| Axis limits | Per-axis `min < x < max`; zoom-to-fit; lock aspect ratio. | |
+| Display options | Per-expression colour, opacity, mesh lines, colour-by-height, show/hide; global axes/grid/labels; theme (D-16). | |
+| Save / export | Save/load `.json`; PNG export of any view at chosen resolution. | `state.rs`, `render/` |
+
+---
+
+## 8. Multivariable-calculus learning tools (D-09)
+
+**v1:**
+- **Derivatives:** partial-derivative traces at a point (x- and y-slices with tangent lines + slopes), tangent plane,
+  linear approximation, gradient vector, directional derivative with draggable direction.
+- **Optimisation:** contour/level-curve map (2D view and projected under the surface), gradient field over contours,
+  critical-point finder with Hessian classification (max/min/saddle), Lagrange multipliers (constraint + level-set
+  tangency visualised).
+
+**Later:**
+- **Integration:** shaded double/triple-integral regions, Riemann boxes with adjustable n (needs D-11 regions).
+- **Vector calculus:** vector fields, flow lines, div/curl, line & surface integrals, TNB frame, curvature, arc length.
+
+---
+
+## 9. Testing strategy (T-1)
+
+Principle: **every feature gets tests in the same change**; tests cite requirement IDs (`// REQ: IN-5`).
+
+| Layer | What | Tools |
+|---|---|---|
+| Lexer/parser | Table-driven valid inputs → expected AST; invalid → error kind + span; `parse(pretty(ast)) == ast`; LaTeX ⇄ natural equivalence. | `#[test]`, `proptest` |
+| Evaluation | Known values; NaN domains; **interval soundness** (random p in box ⇒ f(p) ∈ F(box)); dual gradients vs finite differences. | `proptest` |
+| Symbolic diff | d/dx evaluated vs central finite difference at random points; simplification sanity. | `proptest` |
+| Classification | Input → PlotKind / diagnostic table. | |
+| Meshing | Sphere watertight (every edge shared by 2 triangles), vertices `|F| < ε`, area ≈ 4πr² (±1%). Plane clipped to box. Paraboloid. Cylinder from `x²+y²=1`. `x²+y²+z²=−1` ⇒ empty + "no real solutions". `z = tan x` ⇒ no triangles spanning asymptotes. Error < tolerance after refinement. Budget respected. | |
+| Queries | Sphere ∩ `x=0,y=0` ⇒ z=±1; slice sphere at z=0 ⇒ unit circle; shadow of helix ⇒ circle; contour stack; ray pick. | |
+| Calculus tools | Tangent plane of paraboloid at known point; critical points of `x²−y²` ⇒ saddle at origin; Lagrange on known problem. | |
+| Camera | project/unproject round trip; turntable keeps z up. | |
+| UI end-to-end | Type expression → listed, no error, mesh produced; bad input → error; toolbar inserts template; docking layout save/restore; save/load JSON round trip; PNG export size. | `egui_kittest` |
+| Rendering | Optional image snapshots of views. | `egui_kittest` snapshots |
+| Web | wasm32 build in CI; optional `wasm-bindgen-test` for core crates. | |
+| Performance | Benchmarks for parser, tape eval, reference meshes; regression alerts. | `criterion` |
+
+Commands (created in M0): `cargo test --workspace`, `cargo clippy --workspace -- -D warnings`, `cargo fmt --check`,
+`trunk build --release`.
+
+---
+
+## 10. Build, deployment & performance
+
+### 10.1 Native (DEP-1)
+- `cargo build --release -p nablab` → one executable. Release profile: `lto = "fat"`, `codegen-units = 1`, `strip = true`.
+- GitHub Actions release matrix: Linux x86_64 (+aarch64 optional), Windows x86_64 (MSVC, static CRT), macOS universal
+  (x86_64 + aarch64 via `lipo`). Linux binary dynamically loads system X11/Wayland/Vulkan libs (standard).
+
+### 10.2 Web (DEP-2)
+- `trunk build --release` → static `dist/`; wasm profile `opt-level = "s"` + `wasm-opt`.
+- Deployed to **GitHub Pages** by Actions on push to main (D-14). wgpu uses WebGPU, falling back to WebGL2.
+
+### 10.3 Performance budgets (proposed — owner may adjust)
+| Metric | Target |
+|---|---|
+| Idle CPU | ~0% (no repaint without input/animation) |
+| Typical memory (5 surfaces) | < 150 MB native |
+| First coarse mesh after keystroke | < 50 ms |
+| Fully refined typical surface | < 500 ms native, < 2 s web |
+| Frame time while orbiting | < 8 ms on integrated GPU |
+| wasm download (gzipped) | < 6 MB |
+
+### 10.4 Licences of dependencies
+- egui/eframe/wgpu and most of the Rust ecosystem are MIT/Apache-2.0: compatible with any project licence, but every
+  distributed binary/website must include their copyright + licence notices.
+- Project is source-available, not open source, for now (D-21, PolyForm Strict): **no GPL/AGPL/LGPL dependencies** (would force the app open). MPL-2.0 deps
+  only if unmodified. Permissive (MIT/Apache/BSD/Zlib) preferred.
+- `cargo-deny` (in CI since M0) rejects licences outside the allowlist in `deny.toml`. M10 adds `cargo-about`
+  (generates a third-party notices file shown in an in-app "About → Licences" dialog and shipped with releases).
+
+---
+
+## 11. Roadmap / milestones
+
+| M | Scope | Exit criteria |
+|---|---|---|
+| M0 ✅ (push pending) | git init + public GitHub repo, PolyForm Strict LICENSE + CONTRIBUTING note, workspace skeleton (3 crates), CI (test/clippy/fmt/wasm + licence check), Pages deploy, eframe+wgpu window native & web, CLAUDE.md | Empty app runs on desktop & in browser via Pages; CI green |
+| M1 | Expression engine: natural lexer, LaTeX-subset lexer, Pratt parser, AST, errors, LaTeX emitter, tape, f64/Interval/Dual eval, classification | ≥100-case parser table; LaTeX round trip; property tests |
+| M2 | 3D viewport: wgpu render-to-texture, turntable camera, axes/grid/labels, bounding box, axis-limit inputs, expression list UI with plain-text editor + rendered preview | Orbit/pan/zoom works; kittest camera & UI tests |
+| M3 | Explicit surfaces: adaptive quadtree, discontinuity handling, colours, lighting, job system (threads + time-slicing) | `z=x²−y²`, `z=tan x`, hemisphere render correctly |
+| M4 | Implicit surfaces (per D-06), impossible-plot diagnostics, extrusion, cylindrical/spherical | Sphere/torus/cylinder/`sin(x)y=cos(zy)`; §9 meshing tests |
+| M5 | Parametric curves & surfaces, points, restrictions `{}` | |
+| M6 | Inspection: picking, typed points, line intersections, inspector panel | |
+| M7 | Slice + projection modes (shadow / contour stack), 2D view, free docking layout | |
+| M8 | Calculus operators (symbolic d/dx, ∂, ∇; numeric ∫, Σ, Π) + toolbar; learning tools: Derivatives + Optimisation (§8) | |
+| M9 | Save/load JSON, PNG export, theme, polish | |
+| M10 | Release packaging, performance tuning, docs | Binaries + website published |
+| Later | Sliders & user functions (D-12); inequality regions (D-11); integration & vector-calculus tools; WYSIWYG editor (D-01); share links, STL/OBJ (D-15); Web Workers (D-07); full mobile layout (D-18); optional GPU ray-marched "exact" render mode (Appendix B) | |
+
+---
+
+## 12. Decision log
+
+Never silently change a decided item; if it must change, ask the owner and record the new entry with date.
+
+### Decided (2026-12-03, by owner)
+| ID | Topic | Decision | Notes |
+|---|---|---|---|
+| D-01 | Expression editor | **Plain text + rendered preview now; WYSIWYG later.** | Display tree/typesetter built to be reused by WYSIWYG. |
+| D-02 | Renderer | **wgpu** | WebGPU + WebGL2 fallback on web. |
+| D-03 | Coordinates | **Desmos 3D style**: `r` cylindrical radius, `ρ` spherical radius, `θ` azimuth from +x, `φ` polar from +z. z up, right-handed. | |
+| D-04 | Multi-view | **Free docking** (tabs/splits) + preset layouts. | Crate choice (egui_dock vs egui_tiles) made at M7, compare then. |
+| D-05 | Missing variable | **Extruded surface** in 3D, curve in 2D views. | |
+| D-07 | Web threading | **Time-sliced now, Web Workers later** if web perf falls short. | |
+| D-08 | Calculus symbolic level | **Symbolic derivatives, numeric integrals/sums/products.** | |
+| D-09 | Learning tools v1 | **Derivatives + Optimisation**; Integration & Vector calculus later. | |
+| D-10 | Projection meaning | **Both, as a toggleable setting**: Shadow projection or Contour stack (plus plain slicing always). | |
+| D-11 | Inequalities/regions | **Yes, later milestone.** | v1 shows "not supported yet". |
+| D-12 | Sliders & user functions | **Not yet** (later). | v1 shows "not supported yet". |
+| D-13 | Workspace split | 3 crates as §4.1 (proposed default, not objected to). | |
+| D-14 | Repo/CI/hosting | **git + GitHub + Actions + GitHub Pages.** | Repo name/visibility asked at M0. |
+| D-15 | Save/export | **v1: JSON save/load + PNG export.** Share links, STL/OBJ later. | |
+| D-16 | Theme | Follow system + light/dark toggle (proposed default, not objected to). | |
+| D-17 | LaTeX | **LaTeX subset in + out, own math renderer.** | No macros/environments. |
+| D-18 | Touch/mobile | **Desktop only for v1; full mobile layout later.** | Keep input handling abstracted so touch can be added. |
+| D-06 | Implicit meshing | **Own implementation, staged**: interval octree + surface nets + Newton snap (M4); QEF/manifold DC upgrade later if needed. | Research: Appendix B. GPU ray marching = possible future "exact mode". |
+| D-19 | Slice syntax | **Typed** `slice <plane>` row. | |
+| D-20 | Points/lines/planes | **Ordinary rows in the expression list** (for now). | |
+| D-21 | Licence | **Public GitHub repo under PolyForm Strict 1.0.0** (noncommercial use only; no modification, no redistribution). Revisit (loosen) when ready to publish. `CONTRIBUTING.md`: not accepting contributions yet. | Options analysed with owner: MIT/Apache, MPL-2.0, GPL-3.0/AGPL-3.0, PolyForm Noncommercial, PolyForm Shield (lean: Shield or Noncommercial + trademark policy for the name; contributor terms if accepting code). |
+| D-24 | Name | **Nablab** (∇ nabla + lab). Repo `nablab`; crates `nablab-math`, `nablab-mesh`, `nablab` (app). | Quick web search found no conflict; do a USPTO/app-store trademark check before publishing. Alternatives researched: Gradiform, Quadriform, Gradica. |
+| D-23 | Web hosting | **GitHub Pages** (free, repo is public). | |
+| D-22 | Project folder | Stay in `~/Sync/…` for now (owner accepted). | Revisit if sync of `target/` becomes a problem. |
+
+### Pending
+*(none)*
+
+---
+
+## 13. Open questions
+- Keyboard-only workflow / accessibility expectations?
+
+---
+
+## 14. Risks
+| Risk | Mitigation |
+|---|---|
+| Project lives in a synced folder (`~/Sync/…`); Rust `target/` grows to several GB and would be synced | Owner accepted for now (D-22). If it becomes a problem: `CARGO_TARGET_DIR` outside the folder or sync-ignore `target/`. |
+| WYSIWYG editor effort (later) | Text editor first; shared display tree. |
+| Pathological functions (`sin(1/x)`) blow up refinement | Depth caps, triangle budgets, interval pruning, "too detailed" notice. |
+| Singular points (cone apex, self-intersections) in implicit meshing | Newton fallback, depth cap, tests with known singular surfaces. |
+| Interval overestimation ("dependency problem": `x−x` over [0,1] gives [−1,1]) | Only causes extra subdivision, never wrong answers; mitigate with tape simplification. |
+| wasm size / WebGPU availability | WebGL2 fallback, size budget in CI, `opt-level="s"`, `wasm-opt`. |
+| Math glyphs (∫ ∑ ∂ √ θ φ ρ ∇) missing from egui default fonts | Bundle a subsetted math font (e.g. STIX Two Math) — watch binary size. |
+| egui/eframe API churn | Pin in Cargo.lock; upgrade deliberately. |
+
+---
+
+## 14b. Dev environment notes & gotchas
+- Stack versions at M0: Rust 1.100 (edition 2024), eframe/egui/egui_kittest 0.38, trunk 0.22.2.
+- egui 0.38 API: `eframe::App::ui(&mut self, ui, frame)`; panels are `egui::Panel::left(id).show(ui, …)` and
+  `egui::CentralPanel::default().show(ui, …)`.
+- Rust's wasm target emits bulk-memory/reference-types/etc.; trunk's bundled `wasm-opt` rejects them unless enabled,
+  so `crates/nablab/index.html` passes `data-wasm-opt-params="--enable-…"`. Keep that list in sync if wasm-opt errors.
+- Owner's machine: `~/.cargo/bin` is not on `PATH` (cargo comes from the system package), so `trunk` is at `~/.cargo/bin/trunk`.
+- Web build size at M0: 5.3 MB wasm, 2.1 MB gzipped (budget 6 MB gzipped).
+- Headless check of the web build: serve `dist/` and run `chromium --headless=new --enable-unsafe-swiftshader --screenshot …`.
+
+## 15. Conventions for contributors/agents
+- Read this file first; update it (status, decisions, structure) in the same change as the code.
+- Never implement an undecided option; ask the owner with options + pros/cons + ★ recommendation, record answer in §12.
+- `nablab-math` and `nablab-mesh` must not depend on egui/eframe/wgpu.
+- Tests accompany every feature and cite requirement IDs. CI must be green (`test`, `clippy -D warnings`, `fmt`, wasm build).
+- No `unwrap()` on user-input paths — typed errors with spans.
+- Prefer few, small dependencies; justify each new crate in the commit message and check its licence.
+
+---
+
+## 16. Glossary
+- **Explicit surface:** one variable given as a function of the other two (`z = f(x,y)`).
+- **Implicit surface:** zero set of `F(x,y,z)`; can be multi-valued (sphere).
+- **Tape:** compiled flat list of operations for fast repeated evaluation.
+- **Interval arithmetic:** evaluating over ranges to get guaranteed bounds of a function over a box.
+- **Dual numbers:** values carrying derivatives (automatic differentiation).
+- **Octree:** recursive subdivision of a box into 8 children, refined only where needed.
+- **Surface nets / dual contouring:** methods placing one vertex per cell crossing the surface and connecting neighbours.
+- **QEF:** quadratic error function — finds the point best fitting several tangent planes (keeps sharp edges).
+- **Manifold / watertight:** every edge shared by exactly two triangles; no holes or fins.
+- **Slice:** intersection of a surface with a plane. **Shadow projection:** orthogonal projection onto a plane.
+  **Contour stack:** parallel slices projected onto one plane.
+
+---
+
+## Appendix A — Original requirements (verbatim, from owner)
+
+I want to create a 3d graphing application using rust and egui.
+The goal is to plot any 3d curve and be able to analyze it and learn multivariable calculus concepts.
+
+# Requirements:
+INPUTS
+- enter any function using the keyboard and natural commands (^ to power, _ to subscript, sqrt to create a square root, trig (sin, cos, tan, asin, acos, cosh, sinh, acosh, asinh, etc)), any command not easily typed should have a button to add the function (summation, integral, derivative, etc) but should have intuitive commands if possible as well.
+- functions will be of 1, 2 or 3 variables (x, y, z or r, theta, phi)
+- functions can have variables in any order (not restricted to z = f(x,y), eg (x+y+z=1, sin(x)y = cos(zy), etc))
+- functions need not be singular eg. (one z and y value can have multiple x values, spheres and circles are possible to plot)
+- An input field for limits of each axis (eg 0 < x < 10, -500 < y < 500)
+
+# INTERFACE
+- An intuitive interface to pan, rotate and zoom in 3d space
+- intuitive tools to interact with and inspect the 3d curve  (click on points to see value, type in (x,y,z) points, type in a x=1,y=1 line and see intersecting z values on the curve)
+- similar functionality to desmos graphing calculator but 3d
+- ability to slice/project a 3d curve onto a plane (any plane you can type in), see the resulting 2d curve on the plane
+- able to see multiple views at once, a 3d view + a sliced view or any other combination
+- The display should smoothly show the curves regardless of their steepness or shape and should refine the mesh if its not displaying smoothly
+
+# TESTS
+- Every feature should have rust test cases to validate its  entire functionality, eg (does a function plot, does an impossible to plot function not plot, etc)
+
+# DEPLOYMENT
+- this app should be deployable to a single executable for any operating system and also deployable to a website (webassembly)
+minimal CPU and memory usage
+
+# Communication & documentation
+- Create an overview document to track features, decisions, open items, goals/ requirements, structure of code, etc. Everything you need to be familiar with the project and pick up development for handing off to different agents.
+- Ask me any questions that you can think of to clarify requirements and determine how to implement features, I should have final say in all design decisions, recommend solutions (with pros and cons) but leave it up to me to decide
+
+---
+
+## Appendix B — Research: implicit-surface meshing (for D-06)
+
+### B.1 The problem
+For `F(x,y,z) = 0` (e.g. `x²+y²+z²−1 = 0`, `sin(x)y − cos(zy) = 0`) there is usually no formula giving z from x,y, and
+there may be several z values (or none) per (x,y). All we can do is *evaluate* F: at points, over boxes (interval
+arithmetic), and with gradients (dual numbers). The mesher must turn those evaluations into triangles that (1) find
+every piece of the surface, (2) look smooth, (3) don't waste work on empty space, (4) can say "nothing here".
+
+### B.2 How "interval octree + dual contouring" works (the recommendation)
+1. **Interval test — "can the surface be in this box?"** Evaluate F over a whole box using interval arithmetic.
+   Sphere example, box x∈[2,3], y∈[0,1], z∈[0,1]: x²∈[4,9], y²∈[0,1], z²∈[0,1] ⇒ F∈[3,10]. Zero is not in the range,
+   so the surface is **guaranteed** absent → discard the box. Box [0,1]³ gives F∈[−1,2] ⇒ "maybe" → look closer.
+   Intervals can over-estimate (extra "maybe"s → extra work) but never wrongly say "empty" — so no piece is missed.
+   If the very first box (the whole domain) is "empty", we have *proved* the plot is impossible (`x²+y²+z² = −1`).
+   Unbounded intervals (e.g. `tan` near π/2) flag asymptotes.
+2. **Octree — only zoom in where needed.** Start with the domain box; split "maybe" boxes into 8 children, recursively.
+   Empty space is thrown away in big chunks, so work grows with the surface's *area* (~N²) instead of the *volume*
+   (~N³) a uniform grid pays. Refine deeper where the surface bends (normals from dual numbers disagree), where the
+   camera is close, or where screen-space error is high.
+3. **Find crossings.** In each smallest cell, evaluate F at the 8 corners. An edge whose ends have opposite signs is
+   crossed by the surface.
+4. **One vertex per cell ("dual").** Place a single vertex inside each crossed cell:
+   - *Surface nets:* average of the edge-crossing points — simple, smooth, rounds off sharp creases.
+   - *Dual contouring:* the point that best fits the tangent planes at the crossings (a QEF solve using ∇F) — keeps
+     sharp edges/corners (e.g. `|x|+|y|+|z|=1` stays an octahedron).
+   Then **Newton-snap** the vertex along ∇F until F ≈ 0 so it lies exactly on the true surface.
+5. **Connect.** Every crossed edge is shared by 4 cells; their 4 vertices form a quad (2 triangles). Because vertices
+   live *inside* cells, neighbouring cells of different sizes still connect cleanly — no cracks to patch, which is the
+   big advantage over marching cubes on an adaptive tree.
+6. **Shade.** Normals come from exact ∇F, so even a coarse mesh looks smooth.
+7. **Manifold variant (MDC, Schaefer–Ju–Warren 2007)** adds a test so output is always manifold/watertight even when
+   cells are merged, and allows several vertices per cell for thin features. Plain DC can occasionally produce
+   non-manifold edges or self-intersections.
+
+### B.3 Alternatives and how they compare
+| Method | How it works | Quality | Robustness | CPU/memory | Effort | vs ★ |
+|---|---|---|---|---|---|---|
+| **Uniform marching cubes** | Fixed grid; 256-case lookup table puts triangles in each crossed cube | Dense meshes, rounds sharp features, ambiguous cases can leave holes | Misses features smaller than a cell; cannot prove emptiness | O(N³) evaluations — wasteful | Low | **Worse** (simple but heavy and lossy) |
+| Marching tetrahedra | Cubes split into tetrahedra; no ambiguity | More, skinnier triangles | Same as MC | Worse than MC | Low | **Worse** |
+| Adaptive MC on octree | MC on octree leaves | OK | Cracks between different-size cells need patching | Good | Medium-high | **Worse** (crack patching is fiddly) |
+| **Surface nets** (on interval octree) | Dual vertex = average of crossings | Smooth; no sharp creases; can be non-manifold in rare cases | Good with interval pruning | Good | Medium | ★ stage 1 |
+| **Dual contouring** | Dual vertex via QEF | Sharp features preserved | Can be non-manifold / self-intersect | Good | Medium-high | ★ stage 2 |
+| **Manifold DC** | DC + manifold clustering test | Best mesh guarantees | Best | Good | High | ★ stage 2 (if needed) |
+| Dual marching cubes (Schaefer–Warren 2004) | MC on the dual grid of an octree | Crack-free, adaptive, sharp features | Self-intersections when dual cells non-convex | Good | High | Similar quality, harder; no clear win |
+| **GPU ray marching / ray casting** | No mesh: per pixel, march along the camera ray to the first root of F, in a shader generated from the expression (sphere tracing, or interval ray casting à la Knoll et al. / Keeter MPR 2020) | Pixel-perfect at any zoom | Sphere tracing assumes a distance bound arbitrary equations lack → can skip thin parts; interval casting is robust but heavy | Low CPU but **GPU work every frame** while orbiting (fans/battery); **f32 only** on web GPUs → precision artefacts far from origin | High (shader codegen per expression; numeric ∫/Σ in shaders is hard) | **Different trade-off:** better visuals, worse for picking/slicing reuse, mesh export, wireframes, budgets; good *optional* future "exact mode" |
+| **`fidget` crate** (M. Keeter, MPL-2.0) | Ready-made Rust library: expression tape, interval pruning, JIT (interpreter on wasm), Manifold DC meshing | High | Author calls it experimental, meshing "less battle-tested" than his libfive | Very fast native (JIT) | Low to start | **Faster to start, worse long-term fit**: our own tape is needed anyway for picking, slicing, line intersections, 2D curves and symbolic d/dx, and must support Σ/∫/piecewise/factorial that may not map onto fidget's ops → two evaluators to keep consistent; less control over screen-space refinement & web time-slicing; MPL-2.0 file-level copyleft (fine for any project licence, modified fidget files stay MPL). Useful as a **reference/benchmark** in dev tests. |
+
+### B.4 Recommendation
+★ **Option A — own implementation, staged.** M4 ships interval-pruned octree + surface nets + Newton snap (robust,
+smooth, provably finds/denies surfaces, moderate effort). Upgrade vertex placement to QEF dual contouring + manifold
+test later if sharp-edged or thin surfaces look poor in testing. Keep GPU ray marching as a possible future
+"exact render" toggle, and optionally benchmark against `fidget` in dev-only tests.
+
+### B.5 Sources
+- Fidget (Keeter): https://github.com/mkeeter/fidget · https://docs.rs/crate/fidget/latest · https://docs.rs/crate/fidget-mesh/0.4.1/source/README.md
+- Keeter, *Massively Parallel Rendering of Complex Closed-Form Implicit Surfaces*, SIGGRAPH 2020: https://www.mattkeeter.com/research/mpr/keeter_mpr20.pdf
+- Ju et al., *Dual Contouring of Hermite Data* (2002): https://people.engr.tamu.edu/schaefer/research/dualcontour.pdf
+- Schaefer, Ju, Warren, *Manifold Dual Contouring* (TVCG 2007): https://people.engr.tamu.edu/schaefer/research/slides/manifoldDC.pdf
+- Schaefer & Warren, *Dual Marching Cubes*: https://people.engr.tamu.edu/schaefer/research/dmc.pdf
+- Knoll et al., interval ray tracing of implicits: https://www.sci.utah.edu/~knolla/cgrtia.pdf
+- Ray-based math grapher example (Spirulae): https://harry7557558.github.io/spirulae
+- Stanford CS164 notes comparing MC / DC / DMC: https://graphics.stanford.edu/courses/cs164-10-spring/Protected/10cs164-05-03.pdf
