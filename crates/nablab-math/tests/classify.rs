@@ -58,6 +58,8 @@ fn classification_table() {
         ("2 + 3", "value"),
         ("sum_{n=1}^{10} n", "value"),
         ("z = x y {x > 0}", "explicit-z"),
+        ("(cos t, sin t, t) {t < 3}", "curve-t"), // restriction on a tuple: clips each component (M5)
+        ("(u, v, u v) {u > 0} {v > 0}", "surface-u-v"),
     ];
     let mut failures = Vec::new();
     for (src, expected) in cases {

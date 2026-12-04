@@ -1,25 +1,42 @@
 //! Glue between the document, the meshing jobs and the renderer: which rows need meshes, with what inputs, and
 //! how finished meshes are drawn (colours, D-34 style, frame → box transform).
 
+use std::sync::Arc;
+
+use eframe::egui::Color32;
+use nablab_math::{Plot, classify::Range};
+use nablab_mesh::{Domain, SurfaceMesh};
+
 use crate::jobs::{MeshJobs, MeshKey, MeshSettings};
 use crate::ranges::{ViewBox, nice_step};
 use crate::render::SceneObject;
 use crate::state::Document;
-use eframe::egui::Color32;
-use nablab_math::Plot;
+use crate::views::viewport3d::parse_limit;
 
 /// Mesh lines per axis across the view (D-34 mesh lines), roughly.
 pub const MESH_LINES_PER_AXIS: usize = 16;
+/// Width of parametric curves, in points.
+pub const CURVE_WIDTH_PT: f32 = 2.5;
+/// Diameter of points, in points (drawn as round dots).
+pub const POINT_DIAMETER_PT: f32 = 9.0;
 
-/// Meshing settings for the current view: line spacing follows the visible ranges.
-/// Explicit surfaces get lines of constant independent variables; implicit ones constant-x, -y and -z contours.
+/// Meshing settings for the current view. Mesh lines follow constant parameters at a nice spacing: the visible
+/// ranges of the independent axes for explicit surfaces, the parameter ranges for parametric ones, and constant-x,
+/// -y and -z contours for implicit surfaces.
 pub fn mesh_settings(view_box: &ViewBox, plot: &Plot) -> Option<MeshSettings> {
     let spacing = |i: usize| nice_step(view_box.ranges[i].width(), MESH_LINES_PER_AXIS);
     Some(match (MeshSettings::for_plot(plot)?, plot) {
-        (MeshSettings::Explicit(mut s), Plot::Explicit { dep, .. }) => {
+        (MeshSettings::Surface(mut s), Plot::Explicit { dep, .. }) => {
             let [a, b] = dep.others();
             s.line_spacing = [spacing(a as usize), spacing(b as usize)];
-            MeshSettings::Explicit(s)
+            MeshSettings::Surface(s)
+        }
+        (MeshSettings::Surface(mut s), Plot::ParametricSurface { ranges, .. }) => {
+            s.line_spacing = ranges.map(|(a, b)| match (a, b) {
+                (Some(a), Some(b)) => nice_step(b - a, MESH_LINES_PER_AXIS),
+                _ => 0.0,
+            });
+            MeshSettings::Surface(s)
         }
         (MeshSettings::Implicit(mut s), _) => {
             s.line_spacing = [0, 1, 2].map(spacing);
@@ -29,16 +46,124 @@ pub fn mesh_settings(view_box: &ViewBox, plot: &Plot) -> Option<MeshSettings> {
     })
 }
 
+/// One typed bound: `None` when empty (use the default), `Err` when not a number.
+fn typed_bound(text: &str) -> Result<Option<f64>, String> {
+    let t = text.trim();
+    if t.is_empty() {
+        return Ok(None);
+    }
+    parse_limit(t)
+        .map(Some)
+        .ok_or_else(|| format!("bound “{t}” is not a number"))
+}
+
+/// Resolves the parameter ranges of a parametric plot to finite bounds: typed bounds where given, else the
+/// classification default, else (open ends of polar forms) what the view needs — `z` spans the visible z range and
+/// `r` reaches the farthest visible corner. Other plots are returned unchanged. `Err` explains invalid bounds.
+pub fn resolve_ranges(
+    plot: &Plot,
+    bounds: &[[String; 2]; 2],
+    view_box: &ViewBox,
+) -> Result<Plot, String> {
+    let open_end = |param: &str, upper: bool| -> f64 {
+        match param {
+            "z" => {
+                let r = view_box.ranges[2];
+                if upper { r.max() } else { r.min() }
+            }
+            "r" if upper => {
+                let [x, y] = [view_box.ranges[0], view_box.ranges[1]];
+                x.min()
+                    .abs()
+                    .max(x.max().abs())
+                    .hypot(y.min().abs().max(y.max().abs()))
+            }
+            "r" => 0.0,
+            _ => {
+                if upper {
+                    1.0
+                } else {
+                    0.0
+                }
+            }
+        }
+    };
+    let resolve = |i: usize, name: &str, (lo, hi): Range| -> Result<Range, String> {
+        let lo = typed_bound(&bounds[i][0])?
+            .or(lo)
+            .unwrap_or_else(|| open_end(name, false));
+        let hi = typed_bound(&bounds[i][1])?
+            .or(hi)
+            .unwrap_or_else(|| open_end(name, true));
+        if lo < hi {
+            Ok((Some(lo), Some(hi)))
+        } else {
+            Err(format!(
+                "{}: the lower bound must be below the upper",
+                display_param(name)
+            ))
+        }
+    };
+    Ok(match plot {
+        Plot::ParametricCurve {
+            param,
+            comps,
+            range,
+        } => Plot::ParametricCurve {
+            param: param.clone(),
+            comps: comps.clone(),
+            range: resolve(0, param, *range)?,
+        },
+        Plot::ParametricSurface {
+            params,
+            comps,
+            ranges,
+        } => Plot::ParametricSurface {
+            params: params.clone(),
+            comps: comps.clone(),
+            ranges: [
+                resolve(0, &params[0], ranges[0])?,
+                resolve(1, &params[1], ranges[1])?,
+            ],
+        },
+        other => other.clone(),
+    })
+}
+
+/// A parameter name as shown to the user.
+pub fn display_param(name: &str) -> &str {
+    match name {
+        "theta" => "θ",
+        "phi" => "φ",
+        "rho" => "ρ",
+        n => n,
+    }
+}
+
+/// Whether a plot's parameter bounds are editable in its row (tuples; polar forms use their natural ranges).
+pub fn has_editable_bounds(plot: &Plot) -> bool {
+    match plot {
+        Plot::ParametricCurve { param, .. } => is_tuple_param(param),
+        Plot::ParametricSurface { params, .. } => params.iter().all(|p| is_tuple_param(p)),
+        _ => false,
+    }
+}
+
+fn is_tuple_param(p: &str) -> bool {
+    matches!(p, "t" | "u" | "v")
+}
+
 /// The mesh inputs for every visible row that can be meshed.
 pub fn wanted(doc: &mut Document) -> Vec<(u64, MeshKey)> {
     let view_box = doc.view_box;
-    let domain = nablab_mesh::Domain::new(view_box.as_array());
+    let domain = Domain::new(view_box.as_array());
     doc.rows
         .iter_mut()
         .filter(|r| r.visible)
         .filter_map(|r| {
             let id = r.id;
             let plot = r.analysis().plot()?.clone();
+            let plot = resolve_ranges(&plot, &r.bounds, &view_box).ok()?;
             let settings = mesh_settings(&view_box, &plot)?;
             Some((
                 id,
@@ -68,28 +193,70 @@ pub fn line_color(c: Color32) -> [f32; 4] {
     [r * 0.55, g * 0.55, b * 0.55, 0.75]
 }
 
-/// Scene objects for the visible rows that have a finished mesh (possibly computed for older ranges: the
-/// transform places it correctly until the new mesh arrives).
-pub fn objects(doc: &Document, jobs: &MeshJobs) -> Vec<SceneObject> {
+/// A point as a one-dot "mesh" in the frame of the current view.
+fn point_object(id: u64, p: [f64; 3], color: Color32, view_box: &ViewBox) -> SceneObject {
+    let domain = Domain::new(view_box.as_array());
+    let q = [0, 1, 2].map(|k| domain.normalize(k, p[k]) as f32);
+    let mesh = SurfaceMesh {
+        domain: Some(domain),
+        lines: vec![[q, q]],
+        ..SurfaceMesh::default()
+    };
+    // The upload is redone when the generation changes: derive it from what is drawn (top bit set so it can never
+    // equal a meshing job's generation).
+    let generation = q.iter().fold(0xcbf2_9ce4_8422_2325u64, |h, v| {
+        (h ^ u64::from(v.to_bits())).wrapping_mul(0x100_0000_01b3)
+    }) | (1 << 63);
+    let (scale, offset) = view_box.frame_to_box(&domain.ranges);
+    SceneObject {
+        id,
+        generation,
+        mesh: Arc::new(mesh),
+        scale: scale.map(|v| v as f32),
+        offset: offset.map(|v| v as f32),
+        fill: straight(color, 1.0),
+        line: straight(color, 1.0),
+        line_width: -POINT_DIAMETER_PT,
+        lit: false,
+        show_lines: true,
+    }
+}
+
+/// Scene objects for the visible rows: points, and rows that have a finished mesh (possibly computed for older
+/// ranges: the transform places it correctly until the new mesh arrives).
+pub fn objects(doc: &mut Document, jobs: &MeshJobs) -> Vec<SceneObject> {
+    let view_box = doc.view_box;
+    let lit = doc.display.lit;
     doc.rows
-        .iter()
+        .iter_mut()
         .filter(|r| r.visible)
         .filter_map(|r| {
-            let ready = jobs.ready(r.id)?;
-            if ready.mesh.is_empty() {
+            let (id, color) = (r.id, r.color);
+            if let Some(Plot::Point(p)) = r.analysis().plot() {
+                return Some(point_object(id, *p, color, &view_box));
+            }
+            let ready = jobs.ready(id)?;
+            let curve = matches!(ready.key.plot, Plot::ParametricCurve { .. });
+            if ready.mesh.is_empty() && !(curve && !ready.mesh.lines.is_empty()) {
                 return None;
             }
-            let (scale, offset) = doc.view_box.frame_to_box(&ready.key.domain.ranges);
+            let (scale, offset) = view_box.frame_to_box(&ready.key.domain.ranges);
             Some(SceneObject {
-                id: r.id,
+                id,
                 generation: ready.generation,
                 mesh: ready.mesh.clone(),
                 scale: scale.map(|v| v as f32),
                 offset: offset.map(|v| v as f32),
-                fill: straight(r.color, r.opacity.clamp(0.0, 1.0)),
-                line: line_color(r.color),
-                lit: r.lit(doc.display.lit),
-                show_lines: r.show_lines,
+                fill: straight(color, r.opacity.clamp(0.0, 1.0)),
+                line: if curve {
+                    straight(color, 1.0)
+                } else {
+                    line_color(color)
+                },
+                line_width: if curve { CURVE_WIDTH_PT } else { 1.0 },
+                lit: r.lit(lit),
+                // A curve is its line; the toggle is for mesh lines over surfaces.
+                show_lines: curve || r.show_lines,
             })
         })
         .collect()
@@ -102,24 +269,25 @@ mod tests {
     use crate::state::Shading;
 
     #[test]
-    fn only_visible_explicit_rows_are_meshed() {
+    fn visible_meshable_rows_are_meshed() {
         let mut doc = Document::default();
         doc.rows[0].text = "z = x y".into();
         let hidden = doc.push_row("z = x");
         doc.row_mut(hidden).unwrap().visible = false;
         let sphere = doc.push_row("x^2 + y^2 + z^2 = 1"); // implicit (M4)
-        doc.push_row("(1, 2, 3)");
-        doc.push_row("(cos(t), sin(t), t)"); // curves: M5
+        doc.push_row("(1, 2, 3)"); // points need no mesh
+        let helix = doc.push_row("(cos(t), sin(t), t)"); // curves (M5)
         doc.push_row("x +");
         let w = wanted(&mut doc);
-        assert_eq!(w.len(), 2);
-        assert_eq!(w[0].0, doc.rows[0].id);
+        assert_eq!(
+            w.iter().map(|(id, _)| *id).collect::<Vec<_>>(),
+            [doc.rows[0].id, sphere, helix]
+        );
         assert_eq!(w[0].1.domain.ranges, doc.view_box.as_array());
-        let MeshSettings::Explicit(s) = w[0].1.settings else {
-            panic!("explicit settings expected")
+        let MeshSettings::Surface(s) = w[0].1.settings else {
+            panic!("surface settings expected")
         };
         assert_eq!(s.line_spacing, [1.0, 1.0]);
-        assert_eq!(w[1].0, sphere);
         let MeshSettings::Implicit(s) = w[1].1.settings else {
             panic!("implicit settings expected")
         };
@@ -136,10 +304,64 @@ mod tests {
         let after = wanted(&mut doc)[0].1.clone();
         assert_ne!(before, after);
         let spacing = |k: &MeshKey| match k.settings {
-            MeshSettings::Explicit(s) => s.line_spacing[0],
-            MeshSettings::Implicit(s) => s.line_spacing[0],
+            MeshSettings::Surface(s) => s.line_spacing[0],
+            _ => f64::NAN,
         };
         assert!(spacing(&after) < spacing(&before));
+    }
+
+    #[test]
+    fn parameter_ranges_resolve_from_bounds_defaults_and_view() {
+        // REQ: IN-3 — default 0 ≤ t ≤ 1, typed bounds (constant expressions), open polar ranges from the view.
+        let vb = ViewBox::default();
+        let curve =
+            nablab_math::classify(&nablab_math::parse_statement("(cos(t), sin(t), t)").unwrap())
+                .unwrap();
+        let none: [[String; 2]; 2] = Default::default();
+        let Ok(Plot::ParametricCurve { range, .. }) = resolve_ranges(&curve, &none, &vb) else {
+            panic!()
+        };
+        assert_eq!(range, (Some(0.0), Some(1.0)));
+        let typed = [["-pi".to_string(), "2pi".to_string()], Default::default()];
+        let Ok(Plot::ParametricCurve { range, .. }) = resolve_ranges(&curve, &typed, &vb) else {
+            panic!()
+        };
+        assert_eq!(
+            range,
+            (Some(-std::f64::consts::PI), Some(std::f64::consts::TAU))
+        );
+        let bad = [["x".to_string(), String::new()], Default::default()];
+        assert!(
+            resolve_ranges(&curve, &bad, &vb)
+                .unwrap_err()
+                .contains("not a number")
+        );
+        let backwards = [["2".to_string(), "1".to_string()], Default::default()];
+        assert!(
+            resolve_ranges(&curve, &backwards, &vb)
+                .unwrap_err()
+                .contains("lower bound")
+        );
+
+        let cyl =
+            nablab_math::classify(&nablab_math::parse_statement("r = 2 + cos(theta)").unwrap())
+                .unwrap();
+        let Ok(Plot::ParametricSurface { ranges, .. }) = resolve_ranges(&cyl, &none, &vb) else {
+            panic!()
+        };
+        assert_eq!(
+            ranges[1],
+            (Some(vb.ranges[2].min()), Some(vb.ranges[2].max()))
+        );
+        let polar =
+            nablab_math::classify(&nablab_math::parse_statement("z = r cos(theta)").unwrap())
+                .unwrap();
+        let Ok(Plot::ParametricSurface { ranges, .. }) = resolve_ranges(&polar, &none, &vb) else {
+            panic!()
+        };
+        assert_eq!(ranges[0].0, Some(0.0));
+        assert!((ranges[0].1.unwrap() - 200f64.sqrt()).abs() < 1e-9);
+        assert!(has_editable_bounds(&curve) && !has_editable_bounds(&cyl));
     }
 
     #[test]
@@ -150,18 +372,42 @@ mod tests {
         let w = wanted(&mut doc);
         jobs.update(&w, &|| {});
         jobs.wait_all(&|| {});
-        let o = objects(&doc, &jobs);
+        let o = objects(&mut doc, &jobs);
         assert_eq!(o.len(), 1);
         assert!((o[0].fill[3] - crate::state::DEFAULT_OPACITY).abs() < 1e-6);
         assert!(!o[0].lit && o[0].show_lines);
         assert_eq!(o[0].scale, [1.0; 3]);
         doc.rows[0].shading = Shading::Lit;
         doc.rows[0].show_lines = false;
-        let o = objects(&doc, &jobs);
+        let o = objects(&mut doc, &jobs);
         assert!(o[0].lit && !o[0].show_lines);
         doc.rows[0].visible = false;
-        assert!(objects(&doc, &jobs).is_empty());
+        assert!(objects(&mut doc, &jobs).is_empty());
         let l = line_color(Color32::from_rgb(200, 100, 0));
         assert!(l[0] < 200.0 / 255.0 && l[3] > 0.5);
+    }
+
+    #[test]
+    fn curves_and_points_are_drawn_as_lines_and_dots() {
+        // REQ: IN-3, UI-3
+        let mut doc = Document::default();
+        doc.rows[0].text = "(cos(t), sin(t), t)".into();
+        let point = doc.push_row("(1, 2, 3)");
+        doc.rows[0].show_lines = false; // ignored for curves
+        let mut jobs = MeshJobs::default();
+        let w = wanted(&mut doc);
+        jobs.update(&w, &|| {});
+        jobs.wait_all(&|| {});
+        let o = objects(&mut doc, &jobs);
+        assert_eq!(o.len(), 2);
+        assert!(o[0].show_lines && o[0].line_width > 1.0 && o[0].line[3] == 1.0);
+        assert_eq!(o[1].id, point);
+        assert!(o[1].line_width < 0.0, "points are round dots");
+        let q = o[1].mesh.lines[0][0];
+        let world = [0, 1, 2].map(|k| {
+            doc.view_box.ranges[k].min()
+                + (f64::from(q[k]) + 1.0) * 0.5 * doc.view_box.ranges[k].width()
+        });
+        assert!((world[0] - 1.0).abs() < 1e-5 && (world[2] - 3.0).abs() < 1e-5);
     }
 }

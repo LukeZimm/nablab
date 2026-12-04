@@ -7,7 +7,7 @@
 > decisions, structure, or status. The owner (Luke) has final say on all design decisions — agents
 > **propose** (options + pros/cons + ★ recommendation) and record the owner's choice in §12 before implementing.
 
-Last updated: 2026-12-04 · Phase: **M4 done (implicit surfaces) — next M5 (parametric curves & surfaces)**
+Last updated: 2026-12-04 · Phase: **M5 done (parametric curves & surfaces, points, restrictions) — next M6 (inspection)**
 
 ---
 
@@ -68,9 +68,10 @@ Non-goals (for now, unless owner changes them)
 | 3D view + expression list (M2) | ✅ wgpu offscreen MSAA view (thick-line shader), turntable camera (perspective/ortho), cube box + aspect lock, grid, origin axes, tick labels, axis gizmo, scroll = zoom ranges, settings window (typed limits accepting `2pi` etc.), expression rows with typeset math (own typesetter + bundled STIX Two Math subset), live errors, kind/value line. 41 unit + 17 kittest UI tests. wasm 5.7 MB / 2.35 MB gzipped |
 | Explicit surfaces (M3) | ✅ `z=f(x,y)` / `x=…` / `y=…`: incremental anisotropic adaptive quadtree (interval pruning, crack-free fans, NaN-rim bisection, jump/asymptote detection → no walls), mesh lines clipped to the box, background jobs (native thread per row, web time-slicing) that keep the old mesh until the new one is ready, surface pipeline (translucent flat fill, optional lit shading), row context menu (colour, opacity, mesh lines, shading). 123 tests. wasm 5.8 MB / 2.38 MB gzipped |
 | Implicit surfaces (M4) | ✅ `F(x,y,z)=0` incl. extrusions (`x²+y²=1`) and cylindrical/spherical equations rewritten to Cartesian (`r = 2`, `ρ² = 2r²`, `θ = 1`): interval octree (breadth-first, budgeted) + surface nets on minimal edges + Newton snap; poles/jumps rejected; padded grid so surfaces reach the box faces; x/y/z contour mesh lines; "never true" proof via whole-space intervals; status notes (no solutions in view / no surface / shown simplified). 135 tests |
+| Parametric (M5) | ✅ one (u,v) quadtree mesher for explicit **and** parametric surfaces (incl. polar forms `ρ = f(θ,φ)`, `r = f(θ,z)`, `z = f(r,θ)`); adaptive curve mesher (thick lines); points as round dots; editable `0 ≤ t ≤ 1` bounds under tuple rows (any constant expression, e.g. `2pi`); restrictions on tuples `(…){t < 3}`; translucent surfaces drawn back faces first, then front faces. 147 tests |
 
-Next action: **M5** (§11): parametric curves & surfaces (this also draws the polar forms `ρ = f(θ, φ)`, `r = f(θ, z)`,
-`z = f(r, θ)`, which classification turns into parametric surfaces), points, restrictions `{}`.
+Next action: **M6** (§11): inspection — picking (click a surface → coordinates, F, gradient, normal), typed points
+on/off each surface, line intersections, inspector panel.
 
 ---
 
@@ -157,12 +158,13 @@ nablab/
 │  ├─ nablab-mesh/           # depends on nablab-math. No UI deps.
 │  │   ├─ mesh.rs             # Domain (world ⇄ normalised [-1,1]³ frame), SurfaceMesh (f32 positions/normals in the
 │  │   │                      #   normalised frame, u32 indices, mesh-line segments, stats, EmptyReason)
-│  │   ├─ explicit.rs         # z=f(x,y) (and x=…, y=…): incremental (`step(budget)`) anisotropic adaptive quadtree
-│  │   ├─ tests/              # explicit.rs / implicit.rs: accuracy, cracks/watertightness, area, walls, rims,
+│  │   ├─ quadtree.rs         # (u,v) ↦ (x,y,z) surfaces: explicit z=f(x,y) (and x=…, y=…) as (a, b, f(a,b)),
+│  │   │                      #   parametric and polar surfaces; incremental anisotropic adaptive quadtree
+│  │   ├─ curve.rs            # parametric curves r(t): adaptive subdivision, breaks, clipping (line segments)
+│  │   ├─ tests/              # explicit.rs / implicit.rs / parametric.rs: accuracy, cracks/watertightness, area, walls, rims,
 │  │   │                      #   empty-with-reason, budgets, incremental = one-shot, mesh lines
 │  │   ├─ implicit.rs         # F(x,y,z)=0 (D-06 stage 1): interval octree + surface nets + Newton snap, incremental
 │  │   ├─ fxhash.rs           # fast hasher for the meshers' lattice-keyed caches
-│  │   ├─ parametric.rs       # curves r(t), surfaces r(u,v)
 │  │   ├─ implicit2d.rs       # F(s,t)=0 curves (slices, 2D views)
 │  │   ├─ slice.rs            # plane slicing, shadow projection, contour stacks
 │  │   ├─ query.rs            # ray picking, line ∩ surface, point-on-surface
@@ -270,8 +272,9 @@ Lexical rules (natural syntax):
 5. Equations missing a variable → extruded (the missing variable is free).
 6. Diagnostics: unknown variables, wrong arity, `1=2` ("never true"), `1=1` ("always true"), not-yet-supported kinds.
 
-### 6.2 Explicit surfaces `z = f(x,y)` (`explicit.rs`)
-As built (M3):
+### 6.2 Explicit surfaces `z = f(x,y)` (`quadtree.rs`)
+As built (M3; since M5 the same code meshes every (u,v) surface — explicit is the map (a, b) ↦ (a, b, f(a, b)),
+and a test checks both routes give identical meshes):
 - Meshes live in the normalised frame of their domain (the view ranges when the job started); the renderer maps that
   frame onto the current box, so an old mesh stays correctly placed while a re-mesh for new ranges runs.
 - 32×32 base cells on a lattice of 32·2⁵ points per axis; each cell is first tested with **interval arithmetic** and
@@ -315,10 +318,21 @@ Own implementation, staged (Appendix B explains the method and alternatives):
 2. **Stage 2 (later, only if testing shows need):** QEF dual-contouring vertex placement (sharp features) + manifold
    clustering test (MDC).
 
-### 6.4 Parametric curves & surfaces (`parametric.rs`)
-- Curves: recursive subdivision on turning angle & screen-space length; break at NaN/discontinuities; screen-space
-  thick lines.
-- Surfaces: adaptive (u,v) quadtree with explicit-surface criteria.
+### 6.4 Parametric curves & surfaces (`curve.rs`, `quadtree.rs`) — as built (M5)
+- **Surfaces** use the §6.2 quadtree with samples that are 3D points (normalised frame) plus ∂/∂u, ∂/∂v: midpoint
+  deviation and normal angle in 3D, jump test per coordinate, interval pruning when any coordinate's enclosure is
+  outside the view, rim bisection where the map is undefined. Normals = ∂p/∂u × ∂p/∂v; where that vanishes (a
+  sphere's poles) the vertex takes its triangles' (or, if all are degenerate, its neighbours') normal.
+- Parameter ranges: tuples default to `0 ≤ t, u, v ≤ 1`, editable under the row; polar forms use their natural
+  ranges (θ ∈ [0, 2π], φ ∈ [0, π]) and open ends follow the view (`z` spans the visible z range, `r` reaches the
+  farthest visible corner of the xy range). Mesh lines: constant u and v at a nice spacing of each parameter range.
+- **Curves:** 128 equal pieces, each split while the midpoint deviates from the chord by > 0.1 % of the box or the
+  curve turns > 0.08 rad (max 12 halvings, 400 000 evaluations); undefined stretches break the curve (end found by
+  bisection); a piece still long at the finest level although |r′| is small is a jump and is skipped. Pieces
+  outside the box are dropped, the rest clipped to it. Drawn 2.5 pt wide in the row colour.
+- **Points:** round dots 9 pt across (line shader, zero-length segment cut to a disc).
+- **Restrictions** `{cond}` evaluate to 1 or undefined, so they clip every kind of plot; a restriction after a tuple
+  is moved into each component.
 
 ### 6.5 Coordinates (D-03)
 Right-handed, **z up**. Cylindrical `(r, θ, z)`, spherical `(ρ, θ, φ)` with `θ` azimuth from +x around z and `φ`
@@ -437,7 +451,7 @@ Commands (created in M0): `cargo test --workspace`, `cargo clippy --workspace --
 | M2 ✅ | 3D viewport: wgpu render-to-texture, turntable camera, axes/grid/labels, bounding box, axis-limit inputs, expression list UI with plain-text editor + rendered preview | Orbit/pan/zoom works; kittest camera & UI tests |
 | M3 ✅ | Explicit surfaces: adaptive quadtree, discontinuity handling, colours, lighting, job system (threads + time-slicing) | `z=x²−y²`, `z=tan x`, hemisphere render correctly |
 | M4 ✅ | Implicit surfaces (per D-06), impossible-plot diagnostics, extrusion, cylindrical/spherical | Sphere/torus/cylinder/`sin(x)y=cos(zy)`; §9 meshing tests |
-| M5 | Parametric curves & surfaces, points, restrictions `{}` | |
+| M5 ✅ | Parametric curves & surfaces, points, restrictions `{}` | Helix, torus, ρ-sphere, `r = f(θ)` surfaces, points; bounds editing |
 | M6 | Inspection: picking, typed points, line intersections, inspector panel | |
 | M7 | Slice + projection modes (shadow / contour stack), 2D view, free docking layout | |
 | M8 | Calculus operators (symbolic d/dx, ∂, ∇; numeric ∫, Σ, Π) + toolbar; learning tools: Derivatives + Optimisation (§8) | |
@@ -505,6 +519,10 @@ Never silently change a decided item; if it must change, ask the owner and recor
   brightness 0.45 + 0.55·|n·l|. Row swatch right-click menu: colour, opacity slider, mesh lines, shading.
 - (M3) Row status line shows "meshing…", "no real values in view", or "outside the visible range" when relevant.
 - (M4) Implicit surfaces get mesh lines of constant x, y and z (explicit ones: constant independent variables only).
+- (M5) Curves 2.5 pt wide in the row colour (the "Mesh lines" toggle doesn't hide them); points are 9 pt round dots;
+  the row's kind line shows a point's coordinates. Parameter bounds appear under tuple rows as `[0] ≤ t ≤ [1]`
+  (empty = default, shown as the hint); invalid bounds show a ⚠ note and the row keeps its last drawing.
+- (M5) Translucent surfaces: all back faces are drawn before all front faces (stable look for closed surfaces).
 - (M4) Status notes for implicit rows: "no solutions in view", "no surface to draw (solutions are only points or
   curves)", "very detailed: shown simplified" (also explicit, when the cell budget is reached); "⚠ never true for
   real x, y, z: nothing to plot" in the error colour.
@@ -519,6 +537,10 @@ Never silently change a decided item; if it must change, ask the owner and recor
   currently moves the camera instead of zooming the ranges (native apps get a real pinch event and behave per D-28).
   Options: (a) keep as is; (b) on web treat Ctrl+wheel as range zoom and use another modifier (e.g. Alt+scroll) for
   the camera everywhere ★; (c) same as (b) but only on web.
+- **Trailing restrictions (M5):** `z = x y / 10 {x > 0}` currently parses by precedence as `xy / (10·{x>0})`, so the
+  preview shows the restriction inside the denominator (the plot is still clipped correctly, as "undefined"
+  propagates). Options: (a) keep as is; (b) a `{…}` at the very end of a statement applies to the whole statement and
+  is displayed after it, Desmos-style ★; (c) require a separator, e.g. `z = x y / 10, {x > 0}`.
 - Keyboard-only workflow / accessibility expectations?
 
 ---
@@ -555,6 +577,9 @@ Never silently change a decided item; if it must change, ask the owner and recor
 - **Mesh/render gotchas (M3):** draw surfaces first (depth write), then lines without depth write but with a small
   depth bias — otherwise grid lines punch holes into translucent surfaces. Mesh lines must be clipped to the box
   separately (the fragment discard only clips at box faces, so near-vertical lines become bars).
+- **Rendering gotcha (M5):** depth-writing translucent triangles in mesh order made closed surfaces speckled (some
+  back triangles blended, others hidden). Fixed by drawing back faces first, then front faces (two pipelines with
+  opposite culling); meshes must keep a consistent winding.
 - **Implicit meshing gotchas (M4):** surface-net vertices stop half a cell short of the grid edge — mesh a padded
   grid and let the shader clip. Refine breadth-first, or a budget cut leaves one corner fine and the rest coarse.
   The std `HashMap` (SipHash) was ~40 % of meshing time; `fxhash.rs` replaces it in the meshers.

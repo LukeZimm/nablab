@@ -71,7 +71,12 @@ pub fn plot_kind(p: &Plot) -> String {
         Plot::Implicit { .. } => "implicit surface".into(),
         Plot::ParametricCurve { .. } => "parametric curve".into(),
         Plot::ParametricSurface { .. } => "parametric surface".into(),
-        Plot::Point(_) => "point".into(),
+        Plot::Point(p) => format!(
+            "point ({}, {}, {})",
+            format_value(p[0]),
+            format_value(p[1]),
+            format_value(p[2])
+        ),
         Plot::Line { .. } => "line".into(),
         Plot::Slice { .. } => "slice plane".into(),
         Plot::Value(v) => format!("= {}", format_value(*v)),
@@ -125,6 +130,9 @@ pub struct ExprRow {
     /// Draw mesh lines over the fill (D-34; on by default).
     pub show_lines: bool,
     pub shading: Shading,
+    /// Typed bounds of the parameters of a parametric row, `bounds[param][lower/upper]`; empty = the default
+    /// (`0 ≤ t ≤ 1` for tuples, the natural range for polar forms).
+    pub bounds: [[String; 2]; 2],
     analysis: Analysis,
     analysed_text: String,
 }
@@ -139,6 +147,7 @@ impl ExprRow {
             opacity: DEFAULT_OPACITY,
             show_lines: true,
             shading: Shading::Auto,
+            bounds: Default::default(),
             analysis: Analysis::of(text),
             analysed_text: text.to_owned(),
         }
@@ -304,6 +313,6 @@ mod tests {
         assert_eq!(format_value(f64::NAN), "undefined");
         assert_eq!(format_value(1e20), "1.000000e20");
         let a = Analysis::of("(1,2,3)");
-        assert_eq!(plot_kind(a.plot().unwrap()), "point");
+        assert_eq!(plot_kind(a.plot().unwrap()), "point (1, 2, 3)");
     }
 }

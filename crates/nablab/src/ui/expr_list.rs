@@ -8,6 +8,7 @@ use nablab_math::statement_to_text;
 
 use crate::jobs::MeshJobs;
 use crate::mathview::MathLabel;
+use crate::scene;
 use crate::state::{Analysis, Document, Shading, plot_kind};
 
 /// Transient UI state of the list (not saved).
@@ -247,34 +248,84 @@ fn row_ui(
         });
     });
 
-    // Status lines: error, or what the row draws; live preview while editing.
+    // Status lines: error, or what the row draws; parameter bounds; live preview while editing.
+    let view_box = doc.view_box;
     let row = &mut doc.rows[i];
     let color = row.color;
-    let analysis = row.analysis();
+    let error = row.analysis().error();
+    let plot = row.analysis().plot().cloned();
+    let display = match row.analysis() {
+        Analysis::Parsed { display, .. } if editing => Some(display.clone()),
+        _ => None,
+    };
     ui.horizontal(|ui| {
         ui.add_space(44.0);
         ui.vertical(|ui| {
-            if let Some(err) = analysis.error() {
+            if let Some(err) = error {
                 ui.label(
                     RichText::new(format!("⚠ {err}"))
                         .small()
                         .color(ui.visuals().error_fg_color),
                 );
-            } else if let Some(p) = analysis.plot() {
-                let (text, warn) = status_text(p, jobs, id);
+            } else if let Some(p) = &plot {
+                let (text, warn) = match scene::resolve_ranges(p, &row.bounds, &view_box) {
+                    Err(e) => (format!("⚠ {e}"), true),
+                    Ok(_) => status_text(p, jobs, id),
+                };
                 let c = if warn {
                     ui.visuals().error_fg_color
                 } else {
                     color.gamma_multiply(0.9)
                 };
                 ui.label(RichText::new(text).small().color(c));
+                if scene::has_editable_bounds(p) {
+                    bounds_editor(ui, id, p, &mut row.bounds);
+                }
             }
-            if editing && let Analysis::Parsed { display, .. } = analysis {
+            if let Some(display) = &display {
                 ui.add(MathLabel::new(display).size(14.0));
             }
         });
     });
     action
+}
+
+/// `[0] ≤ t ≤ [1]` fields under a parametric row (Desmos-style). Empty fields mean the default bound, shown as
+/// the hint; any constant expression is accepted (`2pi`, `-sqrt(2)`).
+fn bounds_editor(ui: &mut Ui, id: u64, plot: &nablab_math::Plot, bounds: &mut [[String; 2]; 2]) {
+    use nablab_math::Plot;
+    let params: Vec<(&str, nablab_math::classify::Range)> = match plot {
+        Plot::ParametricCurve { param, range, .. } => vec![(param.as_str(), *range)],
+        Plot::ParametricSurface { params, ranges, .. } => vec![
+            (params[0].as_str(), ranges[0]),
+            (params[1].as_str(), ranges[1]),
+        ],
+        _ => return,
+    };
+    for (i, (name, (lo, hi))) in params.into_iter().enumerate() {
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 4.0;
+            let hint =
+                |v: Option<f64>| v.map_or_else(String::new, crate::views::viewport3d::format_limit);
+            for (end, default) in [(0, lo), (1, hi)] {
+                if end == 1 {
+                    ui.label(RichText::new(format!("≤ {} ≤", scene::display_param(name))).small());
+                }
+                let text = &mut bounds[i][end];
+                let bad = !text.trim().is_empty()
+                    && crate::views::viewport3d::parse_limit(text).is_none();
+                let mut edit = egui::TextEdit::singleline(text)
+                    .id(Id::unique(("bound", id, i, end)))
+                    .desired_width(48.0)
+                    .font(egui::TextStyle::Small)
+                    .hint_text(hint(default));
+                if bad {
+                    edit = edit.text_color(ui.visuals().error_fg_color);
+                }
+                ui.add(edit);
+            }
+        });
+    }
 }
 
 /// Backspace deletes a row only if it was already empty before the key press (so deleting the last character
@@ -290,14 +341,16 @@ fn remember_empty(ui: &Ui, id: u64, empty: bool) {
     ui.data_mut(|d| d.insert_temp(Id::unique(("expr_was_empty", id)), empty));
 }
 
-/// "What this row draws", plus meshing progress or why nothing is visible.
 /// The line under a row: what it draws plus mesh notes. The flag marks a warning (shown like an error).
 pub fn status_text(p: &nablab_math::Plot, jobs: &MeshJobs, id: u64) -> (String, bool) {
     use nablab_math::Plot;
     use nablab_mesh::EmptyReason;
     let kind = plot_kind(p);
     let note = match p {
-        Plot::Explicit { .. } | Plot::Implicit { .. } => match jobs.ready(id) {
+        Plot::Explicit { .. }
+        | Plot::Implicit { .. }
+        | Plot::ParametricCurve { .. }
+        | Plot::ParametricSurface { .. } => match jobs.ready(id) {
             Some(r) if !jobs.busy(id) => match r.mesh.empty {
                 Some(EmptyReason::NoRealValues) => Some("no real values in view"),
                 Some(EmptyReason::OutsideView) if matches!(p, Plot::Implicit { .. }) => {
@@ -319,9 +372,7 @@ pub fn status_text(p: &nablab_math::Plot, jobs: &MeshJobs, id: u64) -> (String, 
             None if jobs.busy(id) => Some("meshing…"),
             _ => None,
         },
-        Plot::ParametricCurve { .. } | Plot::ParametricSurface { .. } | Plot::Point(_) => {
-            Some("drawing arrives in M5")
-        }
+        Plot::Point(_) => None,
         Plot::Line { .. } => Some("drawing arrives in M6"),
         Plot::Slice { .. } => Some("drawing arrives in M7"),
         Plot::Value(_) => None,

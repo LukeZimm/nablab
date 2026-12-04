@@ -75,7 +75,7 @@ impl NablabApp {
                 expr_list::show(ui, &mut self.doc, &mut self.list, &self.jobs);
             });
 
-        let objects = scene::objects(&self.doc, &self.jobs);
+        let objects = scene::objects(&mut self.doc, &self.jobs);
         egui::CentralPanel::default()
             .frame(egui::Frame::NONE.fill(ui.visuals().extreme_bg_color))
             .show(ui, |ui| {

@@ -3,11 +3,13 @@
 //!
 //! This crate must never depend on egui, eframe or wgpu (see `overview.md` §15).
 
-pub mod explicit;
+pub mod curve;
 mod fxhash;
 pub mod implicit;
 pub mod mesh;
+pub mod quadtree;
 
-pub use explicit::{ExplicitJob, ExplicitSettings, mesh_explicit};
+pub use curve::{CurveJob, CurveSettings, mesh_curve};
 pub use implicit::{ImplicitJob, ImplicitSettings, mesh_implicit};
 pub use mesh::{Domain, EmptyReason, MeshStats, Step, SurfaceMesh};
+pub use quadtree::{SurfaceJob, SurfaceSettings, mesh_explicit, mesh_parametric};

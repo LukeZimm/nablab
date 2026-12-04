@@ -28,6 +28,7 @@ struct Instance {
     @location(0) a: vec3<f32>,
     @location(1) b: vec3<f32>,
     @location(2) color: vec4<f32>,
+    // Width in points; negative: a round dot of that diameter (points are zero-length segments).
     @location(3) width_pt: f32,
 };
 
@@ -35,6 +36,9 @@ struct VOut {
     @builtin(position) pos: vec4<f32>,
     @location(0) color: vec4<f32>,
     @location(1) box_pos: vec3<f32>,
+    // Position across the quad in [-1, 1]², and whether to cut it to a disc (1) or not (0).
+    @location(2) local: vec2<f32>,
+    @location(3) round: f32,
 };
 
 @vertex
@@ -59,7 +63,7 @@ fn vs_main(@builtin(vertex_index) vi: u32, inst: Instance) -> VOut {
     dir = normalize(dir);
     let n = vec2<f32>(-dir.y, dir.x);
     let clip = mix(ca, cb, c.x);
-    let width_px = inst.width_pt * view.box_scale.w;
+    let width_px = abs(inst.width_pt) * view.box_scale.w;
     // Half-width sideways, plus a half-width square cap so polylines join without gaps.
     let off_px = (n * c.y + dir * (c.x * 2.0 - 1.0)) * (width_px * 0.5);
     var out: VOut;
@@ -67,12 +71,17 @@ fn vs_main(@builtin(vertex_index) vi: u32, inst: Instance) -> VOut {
     let col = inst.color * obj.line;
     out.color = vec4<f32>(col.rgb * col.a, col.a);
     out.box_pos = mix(pa, pb, c.x);
+    out.local = vec2<f32>(c.x * 2.0 - 1.0, c.y);
+    out.round = select(0.0, 1.0, inst.width_pt < 0.0);
     return out;
 }
 
 @fragment
 fn fs_main(v: VOut) -> @location(0) vec4<f32> {
     if (obj.params.x > 0.5 && any(abs(v.box_pos) > view.box_scale.xyz * 1.0001)) {
+        discard;
+    }
+    if (v.round > 0.5 && dot(v.local, v.local) > 1.0) {
         discard;
     }
     return v.color;

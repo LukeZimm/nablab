@@ -413,3 +413,43 @@ fn implicit_surfaces_mesh_and_impossible_ones_say_why() {
     assert!(h.state().jobs.ready(id).unwrap().mesh.is_empty());
     h.get_by_label_contains("never true");
 }
+
+#[test]
+fn curve_bounds_are_editable_under_the_row() {
+    // REQ: IN-3, UI-5 — `(cos t, sin t, t)` draws for 0 ≤ t ≤ 1 until the bounds are edited.
+    let mut h = harness();
+    type_expr(&mut h, "(cos(t), sin(t), t)");
+    h.key_press(Key::Escape);
+    h.run();
+    let id = h.state().doc.rows[0].id;
+    h.state_mut().jobs.wait_all(&|| {});
+    h.run();
+    assert!(!h.state().jobs.ready(id).unwrap().mesh.lines.is_empty());
+    h.get_by_label_contains("parametric curve");
+
+    // Two bound fields (lower, upper) are the only text inputs once editing stopped.
+    let fields: Vec<_> = h
+        .query_all_by_role(egui::accesskit::Role::TextInput)
+        .collect();
+    assert_eq!(fields.len(), 2);
+    fields[1].click();
+    h.run();
+    h.query_all_by_role(egui::accesskit::Role::TextInput)
+        .nth(1)
+        .unwrap()
+        .type_text("2pi");
+    h.run();
+    assert_eq!(h.state().doc.rows[0].bounds[0][1], "2pi");
+    h.state_mut().jobs.wait_all(&|| {});
+    h.run();
+    let key = h.state().jobs.ready(id).unwrap().key.clone();
+    let nablab_math::Plot::ParametricCurve { range, .. } = key.plot else {
+        panic!("curve expected")
+    };
+    assert_eq!(range, (Some(0.0), Some(std::f64::consts::TAU)));
+
+    // A bad bound is reported and the row is not redrawn with it.
+    h.state_mut().doc.rows[0].bounds[0][0] = "7".into();
+    h.run();
+    h.get_by_label_contains("lower bound must be below");
+}

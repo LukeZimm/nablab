@@ -8,7 +8,7 @@ use std::collections::BTreeSet;
 use std::f64::consts::{PI, TAU};
 use std::fmt;
 
-use crate::ast::{Chain, Expr, Rel, Statement};
+use crate::ast::{BinOp, Chain, Expr, Rel, Statement};
 use crate::names::Func;
 use crate::num::Dual;
 use crate::tape::{CompileError, Tape};
@@ -248,9 +248,28 @@ fn classify_chain(chain: &Chain) -> Result<Plot, Diagnostic> {
     classify_equation(lhs, rhs)
 }
 
+/// `(…, …, …) {cond}…`: a tuple followed by restrictions, with the restrictions moved into each component (so a
+/// curve or surface is clipped where a condition fails).
+fn restricted_tuple(e: &Expr) -> Option<Vec<Expr>> {
+    match e {
+        Expr::Tuple(items) => Some(items.clone()),
+        Expr::Bin(BinOp::Mul, a, r) if matches!(&**r, Expr::Piecewise { cases, otherwise: None } if cases.len() == 1) =>
+        {
+            let items = restricted_tuple(a)?;
+            Some(
+                items
+                    .into_iter()
+                    .map(|i| Expr::mul(i, (**r).clone()))
+                    .collect(),
+            )
+        }
+        _ => None,
+    }
+}
+
 fn classify_bare(e: &Expr) -> Result<Plot, Diagnostic> {
-    if let Expr::Tuple(items) = e {
-        return classify_tuple(items);
+    if let Some(items) = restricted_tuple(e) {
+        return classify_tuple(&items);
     }
     if e.contains_nested_tuple() {
         return Err(Diagnostic::VectorArithmetic);

@@ -4,7 +4,7 @@
 
 use nablab_math::{Axis, Plot, Tape, classify, parse_statement};
 use nablab_mesh::{
-    Domain, EmptyReason, ExplicitJob, ExplicitSettings, Step, SurfaceMesh, mesh_explicit,
+    Domain, EmptyReason, Step, SurfaceJob, SurfaceMesh, SurfaceSettings, mesh_explicit,
 };
 
 fn cube(h: f64) -> Domain {
@@ -20,7 +20,7 @@ fn explicit(src: &str) -> (Axis, nablab_math::Expr) {
 
 fn mesh(src: &str, domain: Domain) -> SurfaceMesh {
     let (dep, expr) = explicit(src);
-    mesh_explicit(dep, &expr, domain, ExplicitSettings::default()).unwrap()
+    mesh_explicit(dep, &expr, domain, SurfaceSettings::default()).unwrap()
 }
 
 /// Max |f(p) − mesh(p)| sampled at triangle centroids and edge midpoints, in normalised units of the dependent axis.
@@ -108,9 +108,9 @@ fn tan_has_no_walls_across_asymptotes() {
     // M3 exit: z = tan x — no triangle spans x = π/2 + kπ.
     let d = cube(5.0);
     let (dep, expr) = explicit("z = tan(x)");
-    let s = ExplicitSettings {
+    let s = SurfaceSettings {
         line_spacing: [1.0, 1.0],
-        ..ExplicitSettings::default()
+        ..SurfaceSettings::default()
     };
     let m = mesh_explicit(dep, &expr, d, s).unwrap();
     assert!(m.triangle_count() > 100);
@@ -245,12 +245,12 @@ fn other_dependent_axes_and_extrusion() {
 fn incremental_steps_match_one_shot() {
     // REQ: D-07 — time-sliced meshing gives the same result.
     let (dep, expr) = explicit("z = sin(x y) / 2");
-    let s = ExplicitSettings {
+    let s = SurfaceSettings {
         line_spacing: [1.0, 1.0],
-        ..ExplicitSettings::default()
+        ..SurfaceSettings::default()
     };
     let one = mesh_explicit(dep, &expr, cube(4.0), s).unwrap();
-    let mut job = ExplicitJob::new(dep, &expr, cube(4.0), s).unwrap();
+    let mut job = SurfaceJob::explicit(dep, &expr, cube(4.0), s).unwrap();
     let mut steps = 0;
     let sliced = loop {
         steps += 1;
@@ -268,9 +268,9 @@ fn incremental_steps_match_one_shot() {
 fn mesh_lines_lie_on_the_surface_at_the_spacing() {
     let (dep, expr) = explicit("z = x^2 / 4 - y");
     let d = cube(5.0);
-    let s = ExplicitSettings {
+    let s = SurfaceSettings {
         line_spacing: [1.0, 2.0],
-        ..ExplicitSettings::default()
+        ..SurfaceSettings::default()
     };
     let m = mesh_explicit(dep, &expr, d, s).unwrap();
     assert!(!m.lines.is_empty());
@@ -295,16 +295,16 @@ fn mesh_lines_lie_on_the_surface_at_the_spacing() {
     assert_eq!(xs.len(), 11, "x = -5..5 step 1: {xs:?}");
     assert_eq!(ys.len(), 5, "y = -4..4 step 2: {ys:?}");
     // none without spacing
-    let m = mesh_explicit(dep, &expr, d, ExplicitSettings::default()).unwrap();
+    let m = mesh_explicit(dep, &expr, d, SurfaceSettings::default()).unwrap();
     assert!(m.lines.is_empty());
 }
 
 #[test]
 fn budget_caps_the_cell_count() {
     let (dep, expr) = explicit("z = sin(10 x) sin(10 y)");
-    let s = ExplicitSettings {
+    let s = SurfaceSettings {
         max_cells: 3000,
-        ..ExplicitSettings::default()
+        ..SurfaceSettings::default()
     };
     let m = mesh_explicit(dep, &expr, cube(10.0), s).unwrap();
     assert!(m.stats.budget_hit);

@@ -4,7 +4,7 @@
 //! into egui's render pass by a paint callback. Offscreen targets give each view an independent size and sample
 //! count and make PNG export (M9) a matter of reading the texture back.
 //!
-//! Draw order per view: surfaces (depth-writing, translucent), then decoration lines (box/grid/axes) and mesh
+//! Draw order per view: surfaces (depth-writing, translucent; all back faces, then all front faces), then decoration lines (box/grid/axes) and mesh
 //! lines, both depth-tested but not depth-writing: lines are hidden behind surfaces, never punch holes in them,
 //! and coincident lines (grid and axes) can't z-fight. Lines are nudged towards the camera so mesh lines sit on
 //! their surface and the grid stays visible on a surface lying in its plane.
@@ -101,6 +101,9 @@ pub struct SceneObject {
     /// Straight-alpha fill and mesh-line colours.
     pub fill: [f32; 4],
     pub line: [f32; 4],
+    /// Width of the object's lines in points: 1 for mesh lines, thicker for curves; negative = round dots of
+    /// that diameter (points).
+    pub line_width: f32,
     pub lit: bool,
     pub show_lines: bool,
 }
@@ -254,7 +257,9 @@ struct GpuObject {
 pub struct SceneRenderer {
     msaa: u32,
     line_pipeline: wgpu::RenderPipeline,
-    surface_pipeline: wgpu::RenderPipeline,
+    /// Surfaces: back faces (first), front faces (second).
+    surface_back: wgpu::RenderPipeline,
+    surface_front: wgpu::RenderPipeline,
     blit_pipeline: wgpu::RenderPipeline,
     uniform_layout: wgpu::BindGroupLayout,
     blit_layout: wgpu::BindGroupLayout,
@@ -415,31 +420,40 @@ impl SceneRenderer {
         };
         let line_pipeline = line_pipeline("nablab_lines", false);
 
-        let surface_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("nablab_surface"),
-            layout: Some(&scene_layout),
-            vertex: wgpu::VertexState {
-                module: &surface_mod,
-                entry_point: Some("vs_main"),
-                compilation_options: wgpu::PipelineCompilationOptions::default(),
-                buffers: &[Some(wgpu::VertexBufferLayout {
-                    array_stride: std::mem::size_of::<SurfaceVertex>() as u64,
-                    step_mode: wgpu::VertexStepMode::Vertex,
-                    attributes: &wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3],
-                })],
-            },
-            primitive: wgpu::PrimitiveState::default(), // two-sided
-            depth_stencil: depth(true),
-            multisample,
-            fragment: Some(wgpu::FragmentState {
-                module: &surface_mod,
-                entry_point: Some("fs_main"),
-                compilation_options: wgpu::PipelineCompilationOptions::default(),
-                targets: &color_target,
-            }),
-            multiview_mask: None,
-            cache: None,
-        });
+        // Two passes per frame — back faces, then front faces — so a closed translucent surface looks the same
+        // whatever order its triangles come in (its far side is always blended first).
+        let surface_pipeline = |label, cull: wgpu::Face| {
+            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some(label),
+                layout: Some(&scene_layout),
+                vertex: wgpu::VertexState {
+                    module: &surface_mod,
+                    entry_point: Some("vs_main"),
+                    compilation_options: wgpu::PipelineCompilationOptions::default(),
+                    buffers: &[Some(wgpu::VertexBufferLayout {
+                        array_stride: std::mem::size_of::<SurfaceVertex>() as u64,
+                        step_mode: wgpu::VertexStepMode::Vertex,
+                        attributes: &wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3],
+                    })],
+                },
+                primitive: wgpu::PrimitiveState {
+                    cull_mode: Some(cull),
+                    ..wgpu::PrimitiveState::default()
+                },
+                depth_stencil: depth(true),
+                multisample,
+                fragment: Some(wgpu::FragmentState {
+                    module: &surface_mod,
+                    entry_point: Some("fs_main"),
+                    compilation_options: wgpu::PipelineCompilationOptions::default(),
+                    targets: &color_target,
+                }),
+                multiview_mask: None,
+                cache: None,
+            })
+        };
+        let surface_back = surface_pipeline("nablab_surface_back", wgpu::Face::Front);
+        let surface_front = surface_pipeline("nablab_surface_front", wgpu::Face::Back);
 
         let blit_pl_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("nablab_blit"),
@@ -487,7 +501,8 @@ impl SceneRenderer {
         Self {
             msaa,
             line_pipeline,
-            surface_pipeline,
+            surface_back,
+            surface_front,
             blit_pipeline,
             uniform_layout,
             blit_layout,
@@ -616,7 +631,7 @@ impl SceneRenderer {
                     a: *a,
                     b: *b,
                     color: [1.0; 4],
-                    width_pt: 1.0,
+                    width_pt: o.line_width,
                 })
                 .collect();
             let init = |label, contents: &[u8], usage| {
@@ -733,16 +748,18 @@ impl SceneRenderer {
         });
         pass.set_bind_group(0, &t.view_bg, &[]);
 
-        pass.set_pipeline(&self.surface_pipeline);
-        for o in &frame.objects {
-            let Some(g) = self.objects.get(&o.id) else {
-                continue;
-            };
-            if let (Some(vb), Some(ib)) = (&g.vertices, &g.indices) {
-                pass.set_bind_group(1, &g.fill_bg, &[]);
-                pass.set_vertex_buffer(0, vb.slice(..));
-                pass.set_index_buffer(ib.slice(..), wgpu::IndexFormat::Uint32);
-                pass.draw_indexed(0..g.index_count, 0, 0..1);
+        for pipeline in [&self.surface_back, &self.surface_front] {
+            pass.set_pipeline(pipeline);
+            for o in &frame.objects {
+                let Some(g) = self.objects.get(&o.id) else {
+                    continue;
+                };
+                if let (Some(vb), Some(ib)) = (&g.vertices, &g.indices) {
+                    pass.set_bind_group(1, &g.fill_bg, &[]);
+                    pass.set_vertex_buffer(0, vb.slice(..));
+                    pass.set_index_buffer(ib.slice(..), wgpu::IndexFormat::Uint32);
+                    pass.draw_indexed(0..g.index_count, 0, 0..1);
+                }
             }
         }
 

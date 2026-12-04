@@ -9,22 +9,28 @@ use std::sync::Arc;
 
 use nablab_math::Plot;
 use nablab_mesh::{
-    Domain, ExplicitJob, ExplicitSettings, ImplicitJob, ImplicitSettings, Step, SurfaceMesh,
+    CurveJob, CurveSettings, Domain, ImplicitJob, ImplicitSettings, Step, SurfaceJob, SurfaceMesh,
+    SurfaceSettings,
 };
 
 /// Mesher settings for one kind of plot.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum MeshSettings {
-    Explicit(ExplicitSettings),
+    /// Explicit and parametric surfaces (one (u, v) quadtree mesher).
+    Surface(SurfaceSettings),
     Implicit(ImplicitSettings),
+    Curve(CurveSettings),
 }
 
 impl MeshSettings {
     /// Default settings for a plot, if it can be meshed.
     pub fn for_plot(plot: &Plot) -> Option<Self> {
         match plot {
-            Plot::Explicit { .. } => Some(Self::Explicit(ExplicitSettings::default())),
+            Plot::Explicit { .. } | Plot::ParametricSurface { .. } => {
+                Some(Self::Surface(SurfaceSettings::default()))
+            }
             Plot::Implicit { .. } => Some(Self::Implicit(ImplicitSettings::default())),
+            Plot::ParametricCurve { .. } => Some(Self::Curve(CurveSettings::default())),
             _ => None,
         }
     }
@@ -39,7 +45,7 @@ pub struct MeshKey {
 }
 
 impl MeshKey {
-    /// Whether this kind of plot can be meshed yet (explicit surfaces from M3, implicit from M4; more in M5).
+    /// Whether this kind of plot is meshed (explicit surfaces from M3, implicit from M4, parametric from M5).
     pub fn supported(plot: &Plot) -> bool {
         MeshSettings::for_plot(plot).is_some()
     }
@@ -47,15 +53,17 @@ impl MeshKey {
 
 /// A running mesher of any kind.
 enum Job {
-    Explicit(ExplicitJob),
+    Surface(SurfaceJob),
     Implicit(ImplicitJob),
+    Curve(CurveJob),
 }
 
 impl Job {
     fn step(&mut self, budget: usize) -> Step {
         match self {
-            Job::Explicit(j) => j.step(budget),
+            Job::Surface(j) => j.step(budget),
             Job::Implicit(j) => j.step(budget),
+            Job::Curve(j) => j.step(budget),
         }
     }
 }
@@ -108,16 +116,42 @@ pub struct MeshJobs {
     next_generation: u64,
 }
 
+/// Starts the mesher for a key. Parametric ranges must already be resolved to finite bounds
+/// (`scene::resolve_ranges`).
 fn build_job(key: &MeshKey) -> Option<Job> {
+    let finite = |(a, b): (Option<f64>, Option<f64>)| Some([a?, b?]);
     match (&key.plot, key.settings) {
-        (Plot::Explicit { dep, expr }, MeshSettings::Explicit(s)) => {
-            ExplicitJob::new(*dep, expr, key.domain, s)
+        (Plot::Explicit { dep, expr }, MeshSettings::Surface(s)) => {
+            SurfaceJob::explicit(*dep, expr, key.domain, s)
                 .ok()
-                .map(Job::Explicit)
+                .map(Job::Surface)
+        }
+        (
+            Plot::ParametricSurface {
+                params,
+                comps,
+                ranges,
+            },
+            MeshSettings::Surface(s),
+        ) => {
+            let uv = [finite(ranges[0])?, finite(ranges[1])?];
+            SurfaceJob::parametric(comps, [&params[0], &params[1]], uv, key.domain, s)
+                .ok()
+                .map(Job::Surface)
         }
         (Plot::Implicit { f }, MeshSettings::Implicit(s)) => {
             ImplicitJob::new(f, key.domain, s).ok().map(Job::Implicit)
         }
+        (
+            Plot::ParametricCurve {
+                param,
+                comps,
+                range,
+            },
+            MeshSettings::Curve(s),
+        ) => CurveJob::new(comps, param, finite(*range)?, key.domain, s)
+            .ok()
+            .map(Job::Curve),
         _ => None,
     }
 }
@@ -280,7 +314,7 @@ mod tests {
         let plot = classify(&parse_statement(src).unwrap()).unwrap();
         MeshKey {
             settings: MeshSettings::for_plot(&plot)
-                .unwrap_or(MeshSettings::Explicit(ExplicitSettings::default())),
+                .unwrap_or(MeshSettings::Surface(SurfaceSettings::default())),
             plot,
             domain: Domain::new([[-h, h]; 3]),
         }
@@ -361,14 +395,33 @@ mod tests {
     }
 
     #[test]
+    fn curves_and_parametric_surfaces_are_meshed() {
+        // REQ: IN-3 (M5)
+        let mut jobs = MeshJobs::default();
+        jobs.update(
+            &[
+                (1, key("(cos(t), sin(t), t)", 3.0)),
+                (2, key("(u, v, u v)", 3.0)),
+            ],
+            &noop(),
+        );
+        jobs.wait_all(&noop());
+        assert!(!jobs.ready(1).unwrap().mesh.lines.is_empty());
+        assert!(!jobs.ready(2).unwrap().mesh.is_empty());
+    }
+
+    #[test]
     fn unsupported_plots_start_no_job() {
-        let curve = "(cos(t), sin(t), t)";
+        let point = "(1, 2, 3)";
         assert!(!MeshKey::supported(
-            &classify(&parse_statement(curve).unwrap()).unwrap()
+            &classify(&parse_statement(point).unwrap()).unwrap()
         ));
         let mut jobs = MeshJobs::default();
-        jobs.update(&[(1, key(curve, 3.0))], &noop());
+        jobs.update(&[(1, key(point, 3.0))], &noop());
         assert!(!jobs.busy(1));
         assert!(jobs.ready(1).is_none());
+        // A parametric surface with an unresolved (open) range is not started either.
+        jobs.update(&[(2, key("r = 2 + cos(theta)", 3.0))], &noop());
+        assert!(!jobs.busy(2));
     }
 }
