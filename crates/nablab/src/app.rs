@@ -1,11 +1,17 @@
-//! Top-level application state and layout: expression list on the left, 3D view in the centre.
+//! Top-level application state and layout: expression list on the left; the views (3D views and 2D slice views) in
+//! a docking area in the centre (D-04, D-37). With a single view the dock's tab bar is hidden.
 
-use eframe::egui::{self, Align2, Vec2};
+use std::collections::HashMap;
+
+use eframe::egui::{self, Align2, Rect, Vec2};
+use egui_dock::tab_viewer::OnCloseResponse;
+use egui_dock::{DockArea, Style, TabViewer};
 
 use crate::file;
 use crate::inspect::{Inspector, world_ray};
 use crate::jobs::MeshJobs;
 use crate::mathview::install_fonts;
+use crate::render::SceneObject;
 use crate::scene;
 use crate::slicing::Slicer;
 use crate::state::Document;
@@ -13,23 +19,26 @@ use crate::ui::expr_list::{self, ListState};
 use crate::ui::file_menu::{self, FileIo, Request};
 use crate::ui::inspector;
 use crate::ui::settings::{self, SettingsState};
-use crate::views::{View2d, View3d, view2d, viewport3d};
+use crate::views::{Layout, Preset, Tab, View2d, View3d, view2d, viewport3d};
 
 /// Root application state.
 pub struct NablabApp {
     pub doc: Document,
     pub list: ListState,
+    /// The main 3D view (always open; extra 3D views live in `layout`).
     pub view: View3d,
     pub settings: SettingsState,
     /// Meshing jobs, one per drawable row.
     pub jobs: MeshJobs,
     /// Picking, point/line results and markers (M6).
     pub inspector: Inspector,
+    /// The 3D view the pinned point was picked in (its card is shown there).
+    pub pinned_view: u64,
     /// Slice rows' results and 3D overlays (M7).
     pub slicer: Slicer,
-    /// Pan/zoom of each slice row's 2D view.
-    pub views2d: std::collections::HashMap<u64, View2d>,
-    /// What the 3D view did last frame (for tests and, later, re-meshing).
+    /// Docked views (M7, D-37).
+    pub layout: Layout,
+    /// What the 3D view that last saw input did that frame (for tests and, later, re-meshing).
     pub last_interaction: viewport3d::Interaction,
     /// Open/save state (M9).
     pub files: FileIo,
@@ -48,8 +57,9 @@ impl Default for NablabApp {
             settings: SettingsState::default(),
             jobs: MeshJobs::default(),
             inspector: Inspector::default(),
+            pinned_view: 0,
             slicer: Slicer::default(),
-            views2d: std::collections::HashMap::new(),
+            layout: Layout::default(),
             last_interaction: viewport3d::Interaction::default(),
             files: FileIo::default(),
             fonts_installed: false,
@@ -85,14 +95,17 @@ impl NablabApp {
             .min_size(220.0)
             .show(ui, |ui| {
                 let mut request = None;
+                let mut view_request = None;
                 ui.horizontal(|ui| {
                     ui.heading(crate::APP_NAME);
                     ui.weak(format!("v{}", nablab_math::VERSION));
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        view_request = view_menu(ui, self.layout.tabs().len());
                         request = file_menu::menu(ui);
                     });
                 });
                 self.file_request(ui.ctx(), request);
+                self.view_request(view_request);
                 self.file_message(ui);
                 ui.add_space(4.0);
                 expr_list::show(
@@ -104,47 +117,73 @@ impl NablabApp {
                 );
             });
 
+        // Slice views follow the visible slice rows.
+        let slices: Vec<u64> = self
+            .doc
+            .rows
+            .iter_mut()
+            .filter(|r| r.visible)
+            .filter_map(|r| {
+                matches!(r.analysis().plot(), Some(nablab_math::Plot::Slice { .. })).then_some(r.id)
+            })
+            .collect();
+        self.layout.sync_slices(&slices);
+
         let mut objects = scene::objects(&mut self.doc, &self.jobs);
         objects.extend(self.inspector.markers(&self.doc));
         objects.extend(self.slicer.objects(&self.doc));
+        if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+            self.inspector.pinned = None;
+        }
+        self.inspector.hover = None;
+
         egui::CentralPanel::default()
             .frame(egui::Frame::NONE.fill(ui.visuals().extreme_bg_color))
             .show(ui, |ui| {
-                let rect = ui.max_rect();
-                self.last_interaction = viewport3d::show(
-                    ui,
-                    rect,
-                    &mut self.view,
-                    &mut self.doc.view_box,
-                    self.doc.display,
-                    objects,
-                );
-                self.inspect(ui, rect);
-                self.slice_windows(ui, rect);
-
-                // Overlay buttons, top-right of the view.
-                let size = Vec2::new(30.0, 30.0);
-                let settings_rect =
-                    Align2::RIGHT_TOP.align_size_within_rect(size, rect.shrink(8.0));
-                let home_rect = settings_rect.translate(Vec2::new(-size.x - 6.0, 0.0));
-                let gear = ui
-                    .put(
-                        settings_rect,
-                        egui::Button::new("⚙").selected(self.settings.open),
-                    )
-                    .on_hover_text("Graph settings");
-                if gear.clicked() {
-                    self.settings.open = !self.settings.open;
-                }
-                let home = ui
-                    .put(home_rect, egui::Button::new("⌂"))
-                    .on_hover_text("Reset view (ranges and camera)");
-                if home.clicked() {
-                    settings::reset_view(&mut self.doc.view_box, &mut self.view);
+                let single = self.layout.tabs().len() == 1 && !self.layout.has_windows();
+                let Layout {
+                    dock,
+                    views3d,
+                    views2d,
+                    active3d,
+                    ..
+                } = &mut self.layout;
+                let mut viewer = Viewer {
+                    doc: &mut self.doc,
+                    main: &mut self.view,
+                    views3d,
+                    views2d,
+                    objects: &objects,
+                    inspector: &mut self.inspector,
+                    pinned_view: &mut self.pinned_view,
+                    jobs: &self.jobs,
+                    slicer: &self.slicer,
+                    settings: &mut self.settings,
+                    active3d,
+                    last_interaction: &mut self.last_interaction,
+                };
+                if single {
+                    // Just the main view, without a tab bar.
+                    let mut tab = Tab::View3d(0);
+                    viewer.ui(ui, &mut tab);
+                } else {
+                    DockArea::new(dock)
+                        .id(egui::Id::unique("nablab_dock"))
+                        .style(Style::from_egui(ui.style()))
+                        .show_add_buttons(false)
+                        .show_leaf_close_all_buttons(false)
+                        .show_leaf_collapse_buttons(false)
+                        .show_inside(ui, &mut viewer);
                 }
             });
+        self.layout.drop_closed_views();
 
-        settings::window(ui.ctx(), &mut self.settings, &mut self.doc, &mut self.view);
+        let active = self.layout.active3d;
+        let view = match self.layout.views3d.get_mut(&active) {
+            Some(v) => v,
+            None => &mut self.view,
+        };
+        settings::window(ui.ctx(), &mut self.settings, &mut self.doc, view);
 
         // After all edits of this frame (typing, zooming): start/refresh meshing jobs.
         let wanted = scene::wanted(&mut self.doc);
@@ -154,14 +193,19 @@ impl NablabApp {
         self.slicer.update(&mut self.doc, &self.jobs);
     }
 
-    /// The graph as saved JSON.
+    /// The graph as saved JSON (rows, ranges, main camera, layout).
     pub fn to_json(&self) -> String {
-        file::to_json(&self.doc, &self.view.camera)
+        let layout = self.layout.to_saved(|id| self.doc.index_of(id));
+        file::to_json(&self.doc, &self.view.camera, layout.as_ref())
     }
 
     /// Replaces the graph with a saved one; on error nothing changes.
     pub fn load_json(&mut self, text: &str) -> Result<(), file::LoadError> {
-        let (doc, camera) = file::from_json(text)?;
+        let (doc, camera, layout) = file::from_json(text)?;
+        self.layout = match &layout {
+            Some(saved) => Layout::from_saved(saved, |i| doc.rows.get(i).map(|r| r.id)),
+            None => Layout::default(),
+        };
         self.doc = doc;
         self.view.camera = camera;
         self.list = ListState::default();
@@ -169,8 +213,23 @@ impl NablabApp {
         self.jobs = MeshJobs::default();
         self.inspector = Inspector::default();
         self.slicer = Slicer::default();
-        self.views2d.clear();
         Ok(())
+    }
+
+    fn view_request(&mut self, request: Option<ViewRequest>) {
+        match request {
+            Some(ViewRequest::New3d) => {
+                let camera = self
+                    .layout
+                    .views3d
+                    .get(&self.layout.active3d)
+                    .map_or(self.view.camera, |v| v.camera);
+                let id = self.layout.add_view3d(camera);
+                self.layout.active3d = id;
+            }
+            Some(ViewRequest::Preset(p)) => self.layout.apply(p),
+            None => {}
+        }
     }
 
     fn file_request(&mut self, ctx: &egui::Context, request: Option<Request>) {
@@ -214,40 +273,85 @@ impl NablabApp {
             self.files.message = None;
         }
     }
+}
 
-    /// One floating window with a 2D view per visible slice row. (Interim placement until the docking layout,
-    /// D-04, is decided.)
-    fn slice_windows(&mut self, ui: &mut egui::Ui, view_rect: egui::Rect) {
-        let mut live = Vec::new();
-        let mut k = 0.0;
-        for (i, r) in self.doc.rows.iter().enumerate() {
-            if !r.visible {
-                continue;
-            }
-            let Some(slice) = self.slicer.view(r.id) else {
-                continue;
-            };
-            live.push(r.id);
-            let text = r.text.trim();
-            let plane = text.strip_prefix("slice").unwrap_or(text).trim();
-            let view = self.views2d.entry(r.id).or_default();
-            egui::Window::new(format!("Slice {}: {plane}", i + 1))
-                .id(egui::Id::unique(("slice_window", r.id)))
-                .default_size([360.0, 340.0])
-                .default_pos(view_rect.right_top() + Vec2::new(-380.0, 50.0 + k))
-                .resizable(true)
-                .show(ui.ctx(), |ui| {
-                    view2d::show(ui, view, &slice);
-                });
-            k += 30.0;
+/// What the View menu asked for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ViewRequest {
+    New3d,
+    Preset(Preset),
+}
+
+/// The "View" menu: another 3D view, and layout presets (UI-7).
+fn view_menu(ui: &mut egui::Ui, tabs: usize) -> Option<ViewRequest> {
+    let mut request = None;
+    ui.menu_button("View", |ui| {
+        if ui.button("New 3D view").clicked() {
+            request = Some(ViewRequest::New3d);
         }
-        self.views2d.retain(|id, _| live.contains(id));
-    }
+        ui.separator();
+        ui.label(egui::RichText::new("Arrange views").weak());
+        for p in Preset::ALL {
+            if ui
+                .add_enabled(tabs > 1, egui::Button::new(p.label()))
+                .clicked()
+            {
+                request = Some(ViewRequest::Preset(p));
+            }
+        }
+    });
+    request
+}
 
-    /// Picking (click pins a surface point, hover shows a readout) and the inspector card.
-    fn inspect(&mut self, ui: &mut egui::Ui, rect: egui::Rect) {
-        let act = self.last_interaction;
-        let frame = self.view.camera.frame(
+/// Draws the dock's tabs.
+struct Viewer<'a> {
+    doc: &'a mut Document,
+    main: &'a mut View3d,
+    views3d: &'a mut HashMap<u64, View3d>,
+    views2d: &'a mut HashMap<u64, View2d>,
+    objects: &'a [SceneObject],
+    inspector: &'a mut Inspector,
+    pinned_view: &'a mut u64,
+    jobs: &'a MeshJobs,
+    slicer: &'a Slicer,
+    settings: &'a mut SettingsState,
+    active3d: &'a mut u64,
+    last_interaction: &'a mut viewport3d::Interaction,
+}
+
+impl Viewer<'_> {
+    fn view3d(&mut self, ui: &mut egui::Ui, id: u64) {
+        let rect = ui.max_rect();
+        let view = match self.views3d.get_mut(&id) {
+            Some(v) if id != 0 => v,
+            _ => &mut *self.main,
+        };
+        let act = viewport3d::show(
+            ui,
+            rect,
+            view,
+            &mut self.doc.view_box,
+            self.doc.display,
+            self.objects.to_vec(),
+        );
+        let touched = act != viewport3d::Interaction::default()
+            && (act.orbited
+                || act.panned
+                || act.zoomed_ranges
+                || act.dollied
+                || act.reset
+                || act.snapped.is_some()
+                || act.click.is_some());
+        if touched {
+            *self.active3d = id;
+        }
+        if id == 0 || touched {
+            *self.last_interaction = act;
+        }
+
+        // Picking: a click pins a surface point, hovering shows a readout (M6).
+        let camera = view.camera;
+        let frame = camera.frame(
             self.doc.view_box.box_radius(),
             [rect.width(), rect.height()],
         );
@@ -258,23 +362,108 @@ impl NablabApp {
         };
         if let Some(p) = act.click {
             let (o, d) = ray(p);
-            self.inspector.pinned = self.inspector.pick(&mut self.doc, &self.jobs, o, d);
+            self.inspector.pinned = self.inspector.pick(self.doc, self.jobs, o, d);
+            *self.pinned_view = id;
         }
-        if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
-            self.inspector.pinned = None;
+        if let Some(at) = act.hover {
+            let (o, d) = ray(at);
+            self.inspector.hover = self.inspector.pick(self.doc, self.jobs, o, d);
+            if let Some(probe) = &self.inspector.hover {
+                inspector::hover_tip(ui, rect, at, probe);
+            }
         }
-        self.inspector.hover = act.hover.and_then(|p| {
-            let (o, d) = ray(p);
-            self.inspector.pick(&mut self.doc, &self.jobs, o, d)
-        });
-        if let (Some(at), Some(probe)) = (act.hover, &self.inspector.hover) {
-            inspector::hover_tip(ui, rect, at, probe);
-        }
-        if let Some(probe) = &self.inspector.pinned
-            && inspector::card(ui, rect, probe, &self.doc)
+        if *self.pinned_view == id
+            && let Some(probe) = &self.inspector.pinned
+            && inspector::card(ui, rect, probe, self.doc)
         {
             self.inspector.pinned = None;
         }
+
+        overlay_buttons(ui, rect, self.settings, &mut self.doc.view_box, view);
+    }
+}
+
+/// Settings (⚙) and reset (⌂) buttons in a 3D view's top-right corner.
+fn overlay_buttons(
+    ui: &mut egui::Ui,
+    rect: Rect,
+    settings: &mut SettingsState,
+    view_box: &mut crate::ranges::ViewBox,
+    view: &mut View3d,
+) {
+    let size = Vec2::new(30.0, 30.0);
+    let settings_rect = Align2::RIGHT_TOP.align_size_within_rect(size, rect.shrink(8.0));
+    let home_rect = settings_rect.translate(Vec2::new(-size.x - 6.0, 0.0));
+    let gear = ui
+        .put(
+            settings_rect,
+            egui::Button::new("⚙").selected(settings.open),
+        )
+        .on_hover_text("Graph settings");
+    if gear.clicked() {
+        settings.open = !settings.open;
+    }
+    let home = ui
+        .put(home_rect, egui::Button::new("⌂"))
+        .on_hover_text("Reset view (ranges and camera)");
+    if home.clicked() {
+        settings::reset_view(view_box, view);
+    }
+}
+
+impl TabViewer for Viewer<'_> {
+    type Tab = Tab;
+
+    fn id(&mut self, tab: &mut Tab) -> egui::Id {
+        egui::Id::unique(("nablab_tab", *tab))
+    }
+
+    fn title(&mut self, tab: &mut Tab) -> egui::WidgetText {
+        match *tab {
+            Tab::View3d(0) => "3D".into(),
+            Tab::View3d(id) => format!("3D ({})", id + 1).into(),
+            Tab::Slice(id) => {
+                let (i, text) = self
+                    .doc
+                    .rows
+                    .iter()
+                    .enumerate()
+                    .find(|(_, r)| r.id == id)
+                    .map_or((0, ""), |(i, r)| (i, r.text.trim()));
+                let plane = text.strip_prefix("slice").unwrap_or(text).trim();
+                format!("Slice {}: {plane}", i + 1).into()
+            }
+        }
+    }
+
+    fn ui(&mut self, ui: &mut egui::Ui, tab: &mut Tab) {
+        match *tab {
+            Tab::View3d(id) => self.view3d(ui, id),
+            Tab::Slice(id) => {
+                if let Some(slice) = self.slicer.view(id) {
+                    let view = self.views2d.entry(id).or_default();
+                    view2d::show(ui, view, &slice);
+                }
+            }
+        }
+    }
+
+    fn is_closeable(&self, tab: &Tab) -> bool {
+        *tab != Tab::View3d(0)
+    }
+
+    fn on_close(&mut self, tab: &mut Tab) -> OnCloseResponse {
+        // Closing a slice view hides its row (showing the row brings the view back).
+        if let Tab::Slice(id) = *tab
+            && let Some(r) = self.doc.row_mut(id)
+        {
+            r.visible = false;
+        }
+        OnCloseResponse::Close
+    }
+
+    fn scroll_bars(&self, _tab: &Tab) -> [bool; 2] {
+        [false, false]
     }
 }
 

@@ -7,7 +7,7 @@
 > decisions, structure, or status. The owner (Luke) has final say on all design decisions — agents
 > **propose** (options + pros/cons + ★ recommendation) and record the owner's choice in §12 before implementing.
 
-Last updated: 2026-12-04 · Phase: **M8 operators done; implementing owner decisions D-37/39/41/43 (docking, PNG, learning tools)**
+Last updated: 2026-12-04 · Phase: **M7 done (docking); next PNG export (D-39), then learning tools (D-41)**
 
 ---
 
@@ -70,13 +70,11 @@ Non-goals (for now, unless owner changes them)
 | Implicit surfaces (M4) | ✅ `F(x,y,z)=0` incl. extrusions (`x²+y²=1`) and cylindrical/spherical equations rewritten to Cartesian (`r = 2`, `ρ² = 2r²`, `θ = 1`): interval octree (breadth-first, budgeted) + surface nets on minimal edges + Newton snap; poles/jumps rejected; padded grid so surfaces reach the box faces; x/y/z contour mesh lines; "never true" proof via whole-space intervals; status notes (no solutions in view / no surface / shown simplified). 135 tests |
 | Parametric (M5) | ✅ one (u,v) quadtree mesher for explicit **and** parametric surfaces (incl. polar forms `ρ = f(θ,φ)`, `r = f(θ,z)`, `z = f(r,θ)`); adaptive curve mesher (thick lines); points as round dots; editable `0 ≤ t ≤ 1` bounds under tuple rows (any constant expression, e.g. `2pi`); restrictions on tuples `(…){t < 3}`; translucent surfaces drawn back faces first, then front faces. 147 tests |
 | Inspection (M6) | ✅ hover readout (x, y, z) next to the cursor; click pins a marker + card (point, F/∇F or ∂z/∂x, ∂z/∂y or u, v, normal) — picks refined onto the exact surface; points say on/off each surface (F when off); lines `x = a, y = b` are drawn and list/mark their intersections with each surface. BVH ray casting, interval root isolation along lines, Newton in (u, v, t) for parametric surfaces. 157 tests |
-| Slices (M7, partial) | ✅ `slice <plane>` rows: translucent plane + darker slice curves in 3D, offset slider (↺ reset), 2D slice view (pan/zoom/double-click fit, grid, real axis names when axis-aligned) with projection modes *slice only* / *shadow* (projected triangles + silhouette; curves projected) / *contours* (~10 parallel slices, fainter with distance). Marching squares on an interval-pruned 2D lattice; parametric surfaces contoured in (u, v); curve–plane crossings as points. ⏳ Docking (D-04) waits on the crate choice D-37 — 2D views are floating windows meanwhile. 165 tests |
+| Slices & docking (M7) | ✅ `slice <plane>` rows: translucent plane + darker slice curves in 3D, offset slider (↺ reset), 2D slice view (pan/zoom/double-click fit, grid, real axis names when axis-aligned) with projection modes *slice only* / *shadow* (projected triangles + silhouette; curves projected) / *contours* (~10 parallel slices, fainter with distance). Marching squares on an interval-pruned 2D lattice; parametric surfaces contoured in (u, v); curve–plane crossings as points. Docking (egui_dock, D-37): views are tabs that can be split, re-arranged or dragged out into floating windows; View menu: *New 3D view* (own camera) and presets *Side by side / Stacked / Grid (2×2) / All in tabs*; the layout and extra cameras are saved in the graph file. 208 tests |
 | Files & theme (M9, partial) | ✅ File menu (Open… Ctrl+O, Save Ctrl+S, Save as… Ctrl+Shift+S) + drag-and-drop: versioned JSON graph files (rows with colours/options/bounds/slice settings, ranges, camera, display toggles); native system dialogs (rfd), web download / browser file picker (verified in Chromium); clear messages for bad/newer files. Theme System/Light/Dark in Graph settings (D-16). ⏳ PNG export waits on D-39. 175 tests |
 | Calculus operators (M8, partial) | ✅ symbolic `d/dx`, `∂`, `∇` (diff.rs: all built-in functions, piecewise/restrictions, Leibniz rule for ∫, Σ/Π; polar bodies differentiated in Cartesian form) + simplifier (like terms/factors, small fractions); rows show the worked-out result (`z = d/dx(x²y)/5` → `z = 2xy/5`); ∇ rows show the vector and say vector fields aren't plotted yet; numeric definite ∫ (composite Gauss–Legendre unrolled into the tape — works on f64/interval/dual, nested, variable limits); math toolbar (√ ∛ \|x\| d/dx ∂/∂y ∇ ∫ Σ Π piecewise) inserting templates at the cursor with the sample selected or wrapping the selection. Engine for the learning tools ready (calculus.rs: tangent plane, directional derivative, critical points with max/min/saddle/inconclusive, Lagrange extrema with bordered Hessian, critical curves detected); ⏳ their UI waits on D-41. 200 tests |
 
-Next action (decisions made 2026-12-04): trailing restrictions (D-43) → PNG screenshot export (D-39) → docking with
-egui_dock + presets + layout in the file (D-37, finishes M7) → learning tools from the point card and row menu (D-41,
-finishes M8).
+Next action: PNG screenshot export (D-39) → learning tools from the point card and row menu (D-41, finishes M8).
 
 ---
 
@@ -187,7 +185,8 @@ nablab/
 │      ├─ mathview/           # typesetter: mod.rs AST→display tree, layout.rs boxes (TeX-like, testable with a
 │      │                      #   fake font), widget.rs egui painting + font registration (reused by future WYSIWYG)
 │      ├─ views/              # viewport3d.rs: input, box/grid/axes/ticks/labels/gizmo; view2d.rs: 2D slice view
-│      │                      #   (egui painter: pan/zoom, grid, layers); (M7, D-37) docking
+│      │                      #   (egui painter: pan/zoom, grid, layers); layout.rs: egui_dock tabs, presets,
+│      │                      #   saved layout (compact tree in the graph file)
 │      ├─ render/             # wgpu: per-view offscreen MSAA target, lines.wgsl (screen-space thick lines),
 │      │                      #   surface.wgsl (fill, lit shading, box clip), blit.wgsl (copy into egui's pass); (M9) PNG export
 │      ├─ camera.rs           # turntable camera, projection math, project/unproject/rays
@@ -479,7 +478,7 @@ wasm 2.4 MB gzipped.
 | M4 ✅ | Implicit surfaces (per D-06), impossible-plot diagnostics, extrusion, cylindrical/spherical | Sphere/torus/cylinder/`sin(x)y=cos(zy)`; §9 meshing tests |
 | M5 ✅ | Parametric curves & surfaces, points, restrictions `{}` | Helix, torus, ρ-sphere, `r = f(θ)` surfaces, points; bounds editing |
 | M6 ✅ | Inspection: picking, typed points, line intersections, inspector panel | Sphere pick exact; sphere ∩ `x=0, y=0` → z = ±1; points on/off |
-| M7 ◐ | Slice + projection modes (shadow / contour stack), 2D view, free docking layout | ✅ sphere ∩ `z=0` → circle, shadows, contour stacks, 2D view; ⏳ docking (D-37) |
+| M7 ✅ | Slice + projection modes (shadow / contour stack), 2D view, free docking layout | Sphere ∩ `z=0` → circle, shadows, contour stacks, 2D view; docked views, presets, layout saved/restored with the graph |
 | M8 ◐ | Calculus operators (symbolic d/dx, ∂, ∇; numeric ∫, Σ, Π) + toolbar; learning tools: Derivatives + Optimisation (§8) | ✅ operators + toolbar (derivatives agree with dual numbers for every function; templates parse and match typed forms); ⏳ learning tools (D-41) |
 | M9 ◐ | Save/load JSON, PNG export, theme, polish | ✅ save→open round trip, bad files refused with reasons, theme; ⏳ PNG (D-39) |
 | M10 | Release packaging, performance tuning, docs | Binaries + website published |
@@ -568,7 +567,6 @@ Never silently change a decided item; if it must change, ask the owner and recor
 **D-38 — M7 slice UI defaults chosen by the agent (implemented; owner to review, change on request)**
 - Offset slider (range = where the plane crosses the box) and projection buttons *slice / shadow / contours* sit under
   the slice row; ↺ resets the offset. Default projection: *slice* only.
-- Interim placement: one floating window per slice row titled "Slice N: z = 1" (to become a docked tab, D-37).
 - In 3D: the plane is filled in the row colour at alpha 0.16 with an outline; slice curves are drawn in a darker shade
   of each surface's colour (also in 2D), crossing points as dots.
 - 2D view: drag = pan, scroll = zoom about the cursor, double-click = fit the plane's footprint in the box (outlined);
@@ -588,6 +586,19 @@ Never silently change a decided item; if it must change, ask the owner and recor
   {…}, "display": {"box", "labels", "axes", "grid", "lit"}}`. Unknown fields are ignored, missing ones default.
 - Theme: "Theme: System / Light / Dark" in Graph settings; default System; the choice is not remembered between
   launches yet (it's a personal setting, not saved in graph files).
+
+**D-44 — M7 docking defaults chosen by the agent (implemented; owner to review, change on request)**
+- With a single view there is no tab bar (the app looks as before). The first slice row splits the area: 3D on the
+  left (58 %), slice views as tabs on the right; further slices join that pane as tabs.
+- Tab titles: "3D", "3D (2)", …, "Slice N: z = 1". The main 3D view can't be closed; closing a slice tab hides its row
+  (showing the row brings the tab back); hiding/deleting the row closes the tab.
+- "View" menu next to "File": *New 3D view* (copies the active view's camera) and *Arrange views*: Side by side,
+  Stacked, Grid (2×2), All in tabs. Tabs can also be dragged anywhere or out into floating windows (egui_dock).
+- Each 3D view has its own camera and ⌂/⚙ buttons; the settings window acts on the 3D view last used. A pinned point's
+  card shows in the view where it was picked; markers show in all views.
+- Saved layout (graph file, only when there's more than the main view): `"layout": {"root": {"split": "right" |
+  "below", "fraction": 0.58, "first": {…}, "second": {"tabs": [{"view3d": 0}, {"slice": 2}], "active": 0}},
+  "windows": [...], "cameras": [...]}` — slices by row position, extra 3D views by camera index.
 
 **D-42 — M8 operator defaults chosen by the agent (implemented; owner to review, change on request)**
 - Rows containing `d/dx`, `∂` or `∇` show the worked-out form typeset under the status line (`z = 2xy/5`; a bare
@@ -629,6 +640,10 @@ Never silently change a decided item; if it must change, ask the owner and recor
 ---
 
 ## 14b. Dev environment notes & gotchas
+- egui_dock's splitter widgets have no accessible name, which kittest's accessibility check rejects: UI tests with
+  several docked views use `docked_harness()` (check off); single-view tests keep the check.
+- Slice tabs follow the *rows* that are slices (not computed results), else a freshly loaded layout loses its slice
+  tabs for a frame and they come back in the default place.
 - Stack versions at M0: Rust 1.100 (edition 2024), eframe/egui/egui_kittest 0.38, trunk 0.22.2.
 - egui 0.38 API: `eframe::App::ui(&mut self, ui, frame)`; panels are `egui::Panel::left(id).show(ui, …)` and
   `egui::CentralPanel::default().show(ui, …)`.

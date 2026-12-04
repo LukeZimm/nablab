@@ -9,10 +9,21 @@ use nablab::camera::Projection;
 use nablab::state::Analysis;
 
 fn harness() -> Harness<'static, NablabApp> {
+    harness_with(true)
+}
+
+/// For tests with several docked views: egui_dock's splitters have no accessible name, which kittest's
+/// accessibility check rejects, so it is turned off there.
+fn docked_harness() -> Harness<'static, NablabApp> {
+    harness_with(false)
+}
+
+fn harness_with(accessibility_check: bool) -> Harness<'static, NablabApp> {
     // Background meshing threads request repaints whenever they finish, so allow a few extra frames to settle.
     let mut h = Harness::builder()
         .with_size(Vec2::new(1200.0, 800.0))
         .with_max_steps(16)
+        .with_accessibility_check(accessibility_check)
         .build_ui_state(|ui, app: &mut NablabApp| app.show(ui), NablabApp::default());
     h.run();
     h
@@ -498,8 +509,8 @@ fn clicking_a_surface_pins_an_inspector_card() {
 
 #[test]
 fn slice_rows_open_a_2d_view_with_projection_modes() {
-    // REQ: UI-6, D-10, D-19
-    let mut h = harness();
+    // REQ: UI-6, UI-7, D-10, D-19, D-37
+    let mut h = docked_harness();
     type_expr(&mut h, "z = x^2 + y^2");
     h.key_press(Key::Enter);
     h.run();
@@ -671,4 +682,103 @@ fn toolbar_inserts_templates_at_the_cursor_with_the_sample_selected() {
     h.key_press(Key::Escape);
     h.run();
     h.get_by_label_contains("= 0.3333333333");
+}
+
+#[test]
+fn views_dock_side_by_side_and_presets_rearrange_them() {
+    // REQ: UI-7, D-04, D-37
+    use nablab::views::Tab;
+    let mut h = docked_harness();
+    type_expr(&mut h, "x^2 + y^2 + z^2 = 25");
+    h.key_press(Key::Enter);
+    h.run();
+    type_expr(&mut h, "slice z = 3");
+    h.key_press(Key::Escape);
+    h.run();
+    h.state_mut().jobs.wait_all(&|| {});
+    h.run();
+    let slice = h.state().doc.rows[1].id;
+    // The slice view opens to the right of the 3D view.
+    assert_eq!(
+        h.state().layout.tabs(),
+        vec![Tab::View3d(0), Tab::Slice(slice)]
+    );
+    let view3d = h.get_by_label("3D view").rect();
+    let view2d = h.get_by_label("2D slice view").rect();
+    assert!(
+        view2d.left() >= view3d.right() - 1.0,
+        "{view3d:?} {view2d:?}"
+    );
+    // Another 3D view from the View menu.
+    h.get_by_label("View").click();
+    h.run();
+    h.get_by_label("New 3D view").click();
+    h.run();
+    assert_eq!(h.state().layout.tabs().len(), 3);
+    assert_eq!(h.query_all_by_label("3D view").count(), 2);
+    // Presets keep every view.
+    h.get_by_label("View").click();
+    h.run();
+    h.get_by_label("Stacked").click();
+    h.run();
+    let a = h.get_by_label("2D slice view").rect();
+    assert!(
+        h.query_all_by_label("3D view")
+            .all(|v| v.rect().bottom() <= a.top() + 1.0)
+    );
+    h.get_by_label("View").click();
+    h.run();
+    h.get_by_label("All in tabs").click();
+    h.run();
+    assert_eq!(h.state().layout.tabs().len(), 3);
+    assert_eq!(h.state().layout.dock.iter_leaves().count(), 1);
+    // Hiding the slice row closes its view; showing it brings the view back.
+    h.state_mut().doc.rows[1].visible = false;
+    h.run();
+    assert!(!h.state().layout.has(Tab::Slice(slice)));
+    h.state_mut().doc.rows[1].visible = true;
+    h.run();
+    assert!(h.state().layout.has(Tab::Slice(slice)));
+}
+
+#[test]
+fn the_layout_is_saved_with_the_graph() {
+    // REQ: UI-7 ("layout state serialises/restores"), UI-9
+    use nablab::views::{Preset, Tab};
+    let mut h = docked_harness();
+    type_expr(&mut h, "z = x y / 10");
+    h.key_press(Key::Enter);
+    h.run();
+    type_expr(&mut h, "slice x = 1");
+    h.key_press(Key::Escape);
+    h.run();
+    h.state_mut().jobs.wait_all(&|| {});
+    h.run();
+    let cam = nablab::camera::Camera {
+        yaw: 1.25,
+        ..Default::default()
+    };
+    h.state_mut().layout.add_view3d(cam);
+    h.state_mut().layout.apply(Preset::Stacked);
+    h.run();
+    let saved = h.state().to_json();
+    assert!(saved.contains("\"layout\""), "{saved}");
+
+    let mut h = docked_harness();
+    h.state().files.inject("layout.json", &saved);
+    h.run();
+    h.state_mut().jobs.wait_all(&|| {});
+    h.run();
+    let slice = h.state().doc.rows[1].id;
+    let mut tabs = h.state().layout.tabs();
+    tabs.sort_by_key(|t| format!("{t:?}"));
+    assert_eq!(
+        tabs,
+        vec![Tab::Slice(slice), Tab::View3d(0), Tab::View3d(1)]
+    );
+    assert_eq!(h.state().layout.views3d[&1].camera.yaw, 1.25);
+    assert_eq!(h.state().to_json(), saved);
+    // A graph with just the main view saves no layout.
+    let h = harness();
+    assert!(!h.state().to_json().contains("layout"));
 }

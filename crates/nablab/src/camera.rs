@@ -20,7 +20,8 @@ const DEFAULT_YAW: f64 = 30.0 * std::f64::consts::PI / 180.0;
 const DEFAULT_PITCH: f64 = 22.0 * std::f64::consts::PI / 180.0;
 const HALF_PI: f64 = std::f64::consts::FRAC_PI_2;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum Projection {
     #[default]
     Perspective,
@@ -28,7 +29,8 @@ pub enum Projection {
 }
 
 /// Orientation and distance of the camera. The target is always the box centre.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
 pub struct Camera {
     /// Azimuth of the camera position, from +x towards +y.
     pub yaw: f64,

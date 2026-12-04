@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 use crate::camera::{Camera, Projection};
 use crate::ranges::{AxisRange, ViewBox};
 use crate::state::{DEFAULT_OPACITY, Display, Document, ExprRow, PALETTE, ProjectionMode, Shading};
+use crate::views::layout::SavedLayout;
 
 /// Value of the `format` field.
 pub const FORMAT: &str = "nablab";
@@ -25,6 +26,9 @@ pub struct GraphFile {
     pub view: ViewFile,
     pub camera: CameraFile,
     pub display: DisplayFile,
+    /// Docked views (D-37); absent = the main 3D view only.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub layout: Option<SavedLayout>,
 }
 
 impl Default for GraphFile {
@@ -36,6 +40,7 @@ impl Default for GraphFile {
             view: ViewFile::default(),
             camera: CameraFile::default(),
             display: DisplayFile::default(),
+            layout: None,
         }
     }
 }
@@ -208,8 +213,8 @@ impl std::fmt::Display for LoadError {
 
 impl std::error::Error for LoadError {}
 
-/// The saved form of a document and its 3D view's camera.
-pub fn to_file(doc: &Document, camera: &Camera) -> GraphFile {
+/// The saved form of a document, its main 3D view's camera and the view layout.
+pub fn to_file(doc: &Document, camera: &Camera, layout: Option<&SavedLayout>) -> GraphFile {
     GraphFile {
         format: FORMAT.into(),
         version: VERSION,
@@ -239,17 +244,21 @@ pub fn to_file(doc: &Document, camera: &Camera) -> GraphFile {
         view: ViewFile::from(&doc.view_box),
         camera: CameraFile::from(camera),
         display: DisplayFile::from(&doc.display),
+        layout: layout.cloned(),
     }
 }
 
-/// Pretty-printed JSON of a document and camera.
-pub fn to_json(doc: &Document, camera: &Camera) -> String {
+/// Pretty-printed JSON of a document, camera and layout.
+pub fn to_json(doc: &Document, camera: &Camera, layout: Option<&SavedLayout>) -> String {
     // Serialising plain data with string keys cannot fail.
-    serde_json::to_string_pretty(&to_file(doc, camera)).unwrap_or_default()
+    serde_json::to_string_pretty(&to_file(doc, camera, layout)).unwrap_or_default()
 }
 
-/// Rebuilds a document and camera from a saved file.
-pub fn from_file(file: &GraphFile) -> Result<(Document, Camera), LoadError> {
+/// What a graph file holds once loaded.
+pub type Loaded = (Document, Camera, Option<SavedLayout>);
+
+/// Rebuilds a document, camera and layout from a saved file.
+pub fn from_file(file: &GraphFile) -> Result<Loaded, LoadError> {
     if file.format != FORMAT {
         return Err(LoadError::NotAGraph);
     }
@@ -327,11 +336,15 @@ pub fn from_file(file: &GraphFile) -> Result<(Document, Camera), LoadError> {
             Projection::Perspective
         },
     };
-    Ok((Document::from_parts(rows, view_box, display), camera))
+    Ok((
+        Document::from_parts(rows, view_box, display),
+        camera,
+        file.layout.clone(),
+    ))
 }
 
 /// Parses a saved graph.
-pub fn from_json(text: &str) -> Result<(Document, Camera), LoadError> {
+pub fn from_json(text: &str) -> Result<Loaded, LoadError> {
     let value: serde_json::Value =
         serde_json::from_str(text).map_err(|e| LoadError::Syntax(e.to_string()))?;
     if value.get("format").and_then(|f| f.as_str()) != Some(FORMAT) {
@@ -417,21 +430,22 @@ mod tests {
     #[test]
     fn save_then_load_round_trips() {
         let (doc, camera) = sample();
-        let json = to_json(&doc, &camera);
-        let (back, cam) = from_json(&json).unwrap();
+        let json = to_json(&doc, &camera, None);
+        let (back, cam, layout) = from_json(&json).unwrap();
+        assert!(layout.is_none());
         same(&doc, &back);
         assert!((cam.yaw - camera.yaw).abs() < 1e-6);
         assert!((cam.pitch - camera.pitch).abs() < 1e-6);
         assert!((cam.distance - camera.distance).abs() < 1e-6);
         assert_eq!(cam.projection, camera.projection);
         // Saving again gives the same text.
-        assert_eq!(to_json(&back, &cam), json);
+        assert_eq!(to_json(&back, &cam, None), json);
     }
 
     #[test]
     fn file_is_readable_json() {
         let (doc, camera) = sample();
-        let json = to_json(&doc, &camera);
+        let json = to_json(&doc, &camera, None);
         assert!(json.contains("\"format\": \"nablab\""), "{json}");
         assert!(json.contains("\"text\": \"z = x^2 - y^2\""));
         assert!(json.contains("\"color\": \"#010203\""));
@@ -448,7 +462,7 @@ mod tests {
 
     #[test]
     fn missing_fields_take_defaults_and_unknown_ones_are_ignored() {
-        let (doc, _) = from_json(
+        let (doc, _, _) = from_json(
             r#"{"format":"nablab","version":1,"expressions":[{"text":"z = x"},{"text":"x^2+y^2+z^2=4","color":"bad","future":1}],"later":true}"#,
         )
         .unwrap();
@@ -459,7 +473,7 @@ mod tests {
         assert_eq!(doc.view_box, ViewBox::default());
         assert_eq!(doc.display, Display::default());
         // An empty graph still has one row to type in.
-        let (doc, _) = from_json(r#"{"format":"nablab"}"#).unwrap();
+        let (doc, _, _) = from_json(r#"{"format":"nablab"}"#).unwrap();
         assert_eq!(doc.rows.len(), 1);
     }
 
@@ -482,7 +496,7 @@ mod tests {
 
     #[test]
     fn out_of_range_values_are_clamped() {
-        let (doc, cam) = from_json(
+        let (doc, cam, _) = from_json(
             r#"{"format":"nablab","expressions":[{"text":"z=x","opacity":7}],"camera":{"elevation":400,"distance":-1}}"#,
         )
         .unwrap();

@@ -22,6 +22,8 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 # Native open/save dialogs and the browser's file picker (MIT).
 rfd = "0.18"
+# Docking layout for multiple views: tabs, splits, floating windows (D-37; MIT).
+egui_dock = { version = "0.23", features = ["serde"] }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 env_logger = { version = "0.11", default-features = false, features = ["auto-color", "humantime"] }
