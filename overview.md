@@ -7,7 +7,7 @@
 > decisions, structure, or status. The owner (Luke) has final say on all design decisions — agents
 > **propose** (options + pros/cons + ★ recommendation) and record the owner's choice in §12 before implementing.
 
-Last updated: 2026-12-04 · Phase: **M6 done (inspection) — next M7 (slices, projections, 2D view, docking)**
+Last updated: 2026-12-04 · Phase: **M7 mostly done (slices, projections, 2D view) — docking waits on D-37; then M8/M9**
 
 ---
 
@@ -70,9 +70,10 @@ Non-goals (for now, unless owner changes them)
 | Implicit surfaces (M4) | ✅ `F(x,y,z)=0` incl. extrusions (`x²+y²=1`) and cylindrical/spherical equations rewritten to Cartesian (`r = 2`, `ρ² = 2r²`, `θ = 1`): interval octree (breadth-first, budgeted) + surface nets on minimal edges + Newton snap; poles/jumps rejected; padded grid so surfaces reach the box faces; x/y/z contour mesh lines; "never true" proof via whole-space intervals; status notes (no solutions in view / no surface / shown simplified). 135 tests |
 | Parametric (M5) | ✅ one (u,v) quadtree mesher for explicit **and** parametric surfaces (incl. polar forms `ρ = f(θ,φ)`, `r = f(θ,z)`, `z = f(r,θ)`); adaptive curve mesher (thick lines); points as round dots; editable `0 ≤ t ≤ 1` bounds under tuple rows (any constant expression, e.g. `2pi`); restrictions on tuples `(…){t < 3}`; translucent surfaces drawn back faces first, then front faces. 147 tests |
 | Inspection (M6) | ✅ hover readout (x, y, z) next to the cursor; click pins a marker + card (point, F/∇F or ∂z/∂x, ∂z/∂y or u, v, normal) — picks refined onto the exact surface; points say on/off each surface (F when off); lines `x = a, y = b` are drawn and list/mark their intersections with each surface. BVH ray casting, interval root isolation along lines, Newton in (u, v, t) for parametric surfaces. 157 tests |
+| Slices (M7, partial) | ✅ `slice <plane>` rows: translucent plane + darker slice curves in 3D, offset slider (↺ reset), 2D slice view (pan/zoom/double-click fit, grid, real axis names when axis-aligned) with projection modes *slice only* / *shadow* (projected triangles + silhouette; curves projected) / *contours* (~10 parallel slices, fainter with distance). Marching squares on an interval-pruned 2D lattice; parametric surfaces contoured in (u, v); curve–plane crossings as points. ⏳ Docking (D-04) waits on the crate choice D-37 — 2D views are floating windows meanwhile. 165 tests |
 
-Next action: **M7** (§11): `slice <plane>` rows, projection modes (shadow / contour stack, D-10), 2D view, free docking
-layout (D-04).
+Next action: owner picks the docking crate (**D-37**, §12) → finish M7 (docking, preset layouts, layout saved with the
+graph). Meanwhile: **M9** decided parts (save/load JSON, PNG export, theme) and **M8** (calculus operators).
 
 ---
 
@@ -167,8 +168,9 @@ nablab/
 │  │   │                      #   empty-with-reason, budgets, incremental = one-shot, mesh lines
 │  │   ├─ implicit.rs         # F(x,y,z)=0 (D-06 stage 1): interval octree + surface nets + Newton snap, incremental
 │  │   ├─ fxhash.rs           # fast hasher for the meshers' lattice-keyed caches
-│  │   ├─ implicit2d.rs       # F(s,t)=0 curves (slices, 2D views)
-│  │   ├─ slice.rs            # plane slicing, shadow projection, contour stacks
+│  │   ├─ slice.rs            # Plane + Basis (plane-local axes), zero sets on a plane (interval-pruned marching
+│  │   │                      #   squares), parametric slices in (u,v), curve crossings, shadows (projected
+│  │   │                      #   triangles/lines + silhouette); contour stacks are repeated slices
 │  │   ├─ calculus.rs         # tangent planes, critical points, Hessian classification, Lagrange
 │  └─ nablab/                 # eframe binary (native + wasm)
 │      ├─ index.html          # trunk entry for the web build (wasm-opt feature flags live here)
@@ -178,7 +180,8 @@ nablab/
 │      ├─ state.rs            # document model (rows + cached parse/classify, ranges, display) — serde JSON in M9
 │      ├─ mathview/           # typesetter: mod.rs AST→display tree, layout.rs boxes (TeX-like, testable with a
 │      │                      #   fake font), widget.rs egui painting + font registration (reused by future WYSIWYG)
-│      ├─ views/              # viewport3d.rs: input, box/grid/axes/ticks/labels/gizmo; (M7) 2D views, docking
+│      ├─ views/              # viewport3d.rs: input, box/grid/axes/ticks/labels/gizmo; view2d.rs: 2D slice view
+│      │                      #   (egui painter: pan/zoom, grid, layers); (M7, D-37) docking
 │      ├─ render/             # wgpu: per-view offscreen MSAA target, lines.wgsl (screen-space thick lines),
 │      │                      #   surface.wgsl (fill, lit shading, box clip), blit.wgsl (copy into egui's pass); (M9) PNG export
 │      ├─ camera.rs           # turntable camera, projection math, project/unproject/rays
@@ -188,6 +191,7 @@ nablab/
 │      ├─ assets/fonts/       # NablabMath-Regular.ttf (STIX Two Math subset, OFL-1.1) + OFL.txt
 │      ├─ scene.rs            # document → mesh inputs (wanted) and finished meshes → draw objects (style, frame→box)
 │      ├─ inspect.rs          # picking (probes), point membership, line intersections (cached), marker objects
+│      ├─ slicing.rs          # slice rows → SliceView (cached per plane/mode/view/meshes) + 3D plane/curve overlays
 │      └─ jobs.rs             # meshing jobs per row (D-07): native threads + cancel flag, web time-slicing
 ├─ tools/subset-math-font.sh  # regenerates the bundled math font subset (pyftsubset)
 └─ .github/workflows/         # ci.yml (fmt, clippy, deny, tests on Linux/Windows/macOS, web build), pages.yml (deploy)
@@ -363,8 +367,8 @@ polar angle from +z (Desmos 3D / math-textbook convention).
 | Hover/click inspect ✅ M6 | Hover: (x, y, z) next to the cursor. Click a surface → pinned dark marker + card in the view's top-left: point, then ∂z/∂x, ∂z/∂y (explicit) / F, ∇F (implicit) / u, v (parametric), and the unit normal; × or Esc unpins; clicking empty space unpins; the pin is dropped when its row changes. | Ray → each visible mesh's BVH (built once per mesh, in the mesh frame; only hits inside the box count) → nearest → refined: roots of F (explicit: dep − f) along the ray within ±3 % of the view, or Newton in (u, v, t) from the barycentric (u, v) for parametric surfaces. |
 | Typed point ✅ M6 | `(1,2,3)` plotted (9 pt dot); the row says "on N" / "off N (F = …)" for each visible explicit/implicit surface (N = row number). | Exact test: \|F\| ≤ 1e-9·(1 + \|∇F\|·size). Parametric surfaces are not tested yet. |
 | Typed line ✅ M6 | `x = a, y = b` (two planes) drawn 2 pt wide across the box; the row lists "meets N at (…), (…)" (count only beyond 3) and the points are marked with dots in the line's colour. | `query::line_roots`: interval isolation of F(p + s·d) over the part of the line inside the box, bisection + Newton, poles/jumps rejected, tangential zeros accepted; parametric surfaces via BVH line hits + Newton in (u, v, s). Cached per line row until the line, view or surfaces change. Lines `p + t·d` (vector arithmetic) and curve intersections: later. |
-| Slice plane | Plane `ax+by+cz=d` → curves in a 2D view (plane-local axes; real axis names when axis-aligned) + highlighted in 3D; plane semi-transparent; offset slider. | Basis (u,v), G(s,t)=F(p₀+s·u+t·v); 2D quadtree marching squares + interval pruning. |
-| Projection (setting) | **Shadow**: curves projected orthogonally; surfaces show shadow region bounded by silhouette (where ∇F ⟂ plane normal). **Contour stack**: N parallel slices at spacing Δ projected onto the plane (contour map along any direction). | `slice.rs` |
+| Slice plane ✅ M7 | `slice z = 1`, `slice x + 2y - z = 3` → curves in a 2D view (plane-local axes; real axis names when axis-aligned; otherwise t̂ = in-plane direction closest to +z, ŝ = t̂ × n̂) + drawn darker in 3D on a translucent plane; offset slider under the row (↺ resets). | `slice.rs`: G(s,t) = F(p₀ + s·ŝ + t·t̂); marching squares on a 64×64 lattice refined 3 levels where the interval of G contains 0; parametric surfaces contoured in (u, v) by the signed distance to the plane; curves → crossing points. `slicing.rs` caches per row. |
+| Projection (setting) ✅ M7 | Buttons under the slice row: *slice* / *shadow* / *contours*. **Shadow**: curves projected orthogonally; surfaces show shadow region bounded by silhouette (where ∇F ⟂ plane normal). **Contour stack**: N parallel slices at spacing Δ projected onto the plane (contour map along any direction; levels at a nice step, ~10 across the box, fainter with distance). | `slice.rs`: shadow = mesh triangles projected + silhouette (zero set of n·N̂ on the mesh, where the surface turns edge-on); curves projected segment by segment. |
 | Axis limits | Per-axis `min < x < max`; zoom-to-fit; lock aspect ratio. | |
 | Display options | Per-expression colour, opacity, mesh lines (on by default), lit shading (off by default, D-34), colour-by-height, show/hide; global axes/grid/labels; theme (D-16). | |
 | Save / export | Save/load `.json`; PNG export of any view at chosen resolution. | `state.rs`, `render/` |
@@ -456,7 +460,7 @@ Commands (created in M0): `cargo test --workspace`, `cargo clippy --workspace --
 | M4 ✅ | Implicit surfaces (per D-06), impossible-plot diagnostics, extrusion, cylindrical/spherical | Sphere/torus/cylinder/`sin(x)y=cos(zy)`; §9 meshing tests |
 | M5 ✅ | Parametric curves & surfaces, points, restrictions `{}` | Helix, torus, ρ-sphere, `r = f(θ)` surfaces, points; bounds editing |
 | M6 ✅ | Inspection: picking, typed points, line intersections, inspector panel | Sphere pick exact; sphere ∩ `x=0, y=0` → z = ±1; points on/off |
-| M7 | Slice + projection modes (shadow / contour stack), 2D view, free docking layout | |
+| M7 ◐ | Slice + projection modes (shadow / contour stack), 2D view, free docking layout | ✅ sphere ∩ `z=0` → circle, shadows, contour stacks, 2D view; ⏳ docking (D-37) |
 | M8 | Calculus operators (symbolic d/dx, ∂, ∇; numeric ∫, Σ, Π) + toolbar; learning tools: Derivatives + Optimisation (§8) | |
 | M9 | Save/load JSON, PNG export, theme, polish | |
 | M10 | Release packaging, performance tuning, docs | Binaries + website published |
@@ -538,12 +542,33 @@ Never silently change a decided item; if it must change, ask the owner and recor
   their row number.
 - Intersection markers: 8 pt dots in the line's colour; pinned marker: dark grey dot.
 
+**D-37 — Docking crate for multi-view (D-04) — owner to choose; blocks the rest of M7**
+Both are MIT-compatible, support egui 0.38, and are maintained (both released 2026-12-02).
+- **egui_tiles** 0.19 (MIT/Apache, by Rerun) ★ — tree of tabs / horizontal-vertical / grid containers; grid and linear
+  containers make preset layouts ("3D + slice side by side", "2×2") natural; tree is serde-serialisable (layout saved
+  with the graph); used and tested in Rerun's viewer. Cons: no floating windows (we'd keep egui windows for that);
+  fewer ready-made tab styles.
+- **egui_dock** 0.23 (MIT) — IDE-style docking: tabs, splits, drag tabs out into floating windows, more built-in
+  styling; serde support; very popular (~5M downloads). Cons: layouts are split trees, so grid presets are less direct;
+  floating windows add UI states to test.
+Until decided, each slice row opens a floating egui window (interim, see D-38).
+
+**D-38 — M7 slice UI defaults chosen by the agent (implemented; owner to review, change on request)**
+- Offset slider (range = where the plane crosses the box) and projection buttons *slice / shadow / contours* sit under
+  the slice row; ↺ resets the offset. Default projection: *slice* only.
+- Interim placement: one floating window per slice row titled "Slice N: z = 1" (to become a docked tab, D-37).
+- In 3D: the plane is filled in the row colour at alpha 0.16 with an outline; slice curves are drawn in a darker shade
+  of each surface's colour (also in 2D), crossing points as dots.
+- 2D view: drag = pan, scroll = zoom about the cursor, double-click = fit the plane's footprint in the box (outlined);
+  shadow fill at 12 % of the row colour; contour stack ≈ 10 levels at a nice step, alpha 0.85 → 0.25 with distance.
+
 **D-27 — Remaining M1 syntax defaults (implemented; not yet reviewed by owner, change on request)**
 - `root(n, x)` argument order (index first) · no scientific notation, `e` always Euler's number · Σ/Π limit 10 000 terms.
 
 ---
 
 ## 13. Open questions
+- **Docking crate (D-37, §12):** egui_tiles ★ or egui_dock? Needed to finish M7.
 - **Pinch vs Ctrl+scroll on the web (D-28):** browsers report a trackpad pinch as Ctrl+wheel, so on the website a pinch
   currently moves the camera instead of zooming the ranges (native apps get a real pinch event and behave per D-28).
   Options: (a) keep as is; (b) on web treat Ctrl+wheel as range zoom and use another modifier (e.g. Alt+scroll) for

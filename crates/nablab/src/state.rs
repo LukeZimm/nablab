@@ -115,6 +115,18 @@ pub enum Shading {
     Lit,
 }
 
+/// What a slice row shows besides the plain slice (D-10).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum ProjectionMode {
+    /// Only the slice curves.
+    #[default]
+    None,
+    /// Orthogonal projection: curves' shadows, surfaces' shadow regions and silhouettes.
+    Shadow,
+    /// Slices at evenly spaced parallel planes, all drawn on this plane.
+    Contours,
+}
+
 /// Default fill opacity: "slightly translucent" (D-34).
 pub const DEFAULT_OPACITY: f32 = 0.8;
 
@@ -133,6 +145,10 @@ pub struct ExprRow {
     /// Typed bounds of the parameters of a parametric row, `bounds[param][lower/upper]`; empty = the default
     /// (`0 ≤ t ≤ 1` for tuples, the natural range for polar forms).
     pub bounds: [[String; 2]; 2],
+    /// Slice rows: movement of the plane along its normal set with the offset slider (world units).
+    pub slice_shift: f64,
+    /// Slice rows: shadow / contour-stack projection (D-10).
+    pub projection: ProjectionMode,
     analysis: Analysis,
     analysed_text: String,
 }
@@ -148,6 +164,8 @@ impl ExprRow {
             show_lines: true,
             shading: Shading::Auto,
             bounds: Default::default(),
+            slice_shift: 0.0,
+            projection: ProjectionMode::None,
             analysis: Analysis::of(text),
             analysed_text: text.to_owned(),
         }

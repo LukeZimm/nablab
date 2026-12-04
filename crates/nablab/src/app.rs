@@ -6,11 +6,12 @@ use crate::inspect::{Inspector, world_ray};
 use crate::jobs::MeshJobs;
 use crate::mathview::install_fonts;
 use crate::scene;
+use crate::slicing::Slicer;
 use crate::state::Document;
 use crate::ui::expr_list::{self, ListState};
 use crate::ui::inspector;
 use crate::ui::settings::{self, SettingsState};
-use crate::views::{View3d, viewport3d};
+use crate::views::{View2d, View3d, view2d, viewport3d};
 
 /// Root application state.
 pub struct NablabApp {
@@ -22,6 +23,10 @@ pub struct NablabApp {
     pub jobs: MeshJobs,
     /// Picking, point/line results and markers (M6).
     pub inspector: Inspector,
+    /// Slice rows' results and 3D overlays (M7).
+    pub slicer: Slicer,
+    /// Pan/zoom of each slice row's 2D view.
+    pub views2d: std::collections::HashMap<u64, View2d>,
     /// What the 3D view did last frame (for tests and, later, re-meshing).
     pub last_interaction: viewport3d::Interaction,
     fonts_installed: bool,
@@ -39,6 +44,8 @@ impl Default for NablabApp {
             settings: SettingsState::default(),
             jobs: MeshJobs::default(),
             inspector: Inspector::default(),
+            slicer: Slicer::default(),
+            views2d: std::collections::HashMap::new(),
             last_interaction: viewport3d::Interaction::default(),
             fonts_installed: false,
         }
@@ -88,6 +95,7 @@ impl NablabApp {
 
         let mut objects = scene::objects(&mut self.doc, &self.jobs);
         objects.extend(self.inspector.markers(&self.doc));
+        objects.extend(self.slicer.objects(&self.doc));
         egui::CentralPanel::default()
             .frame(egui::Frame::NONE.fill(ui.visuals().extreme_bg_color))
             .show(ui, |ui| {
@@ -101,6 +109,7 @@ impl NablabApp {
                     objects,
                 );
                 self.inspect(ui, rect);
+                self.slice_windows(ui, rect);
 
                 // Overlay buttons, top-right of the view.
                 let size = Vec2::new(30.0, 30.0);
@@ -131,6 +140,36 @@ impl NablabApp {
         let ctx = ui.ctx().clone();
         self.jobs.update(&wanted, &move || ctx.request_repaint());
         self.inspector.update(&mut self.doc, &self.jobs);
+        self.slicer.update(&mut self.doc, &self.jobs);
+    }
+
+    /// One floating window with a 2D view per visible slice row. (Interim placement until the docking layout,
+    /// D-04, is decided.)
+    fn slice_windows(&mut self, ui: &mut egui::Ui, view_rect: egui::Rect) {
+        let mut live = Vec::new();
+        let mut k = 0.0;
+        for (i, r) in self.doc.rows.iter().enumerate() {
+            if !r.visible {
+                continue;
+            }
+            let Some(slice) = self.slicer.view(r.id) else {
+                continue;
+            };
+            live.push(r.id);
+            let text = r.text.trim();
+            let plane = text.strip_prefix("slice").unwrap_or(text).trim();
+            let view = self.views2d.entry(r.id).or_default();
+            egui::Window::new(format!("Slice {}: {plane}", i + 1))
+                .id(egui::Id::unique(("slice_window", r.id)))
+                .default_size([360.0, 340.0])
+                .default_pos(view_rect.right_top() + Vec2::new(-380.0, 50.0 + k))
+                .resizable(true)
+                .show(ui.ctx(), |ui| {
+                    view2d::show(ui, view, &slice);
+                });
+            k += 30.0;
+        }
+        self.views2d.retain(|id, _| live.contains(id));
     }
 
     /// Picking (click pins a surface point, hover shows a readout) and the inspector card.

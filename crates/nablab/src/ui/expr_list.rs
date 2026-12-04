@@ -297,6 +297,9 @@ fn row_ui(
                 if scene::has_editable_bounds(p) {
                     bounds_editor(ui, id, p, &mut row.bounds);
                 }
+                if let nablab_math::Plot::Slice { normal, offset } = p {
+                    slice_controls(ui, id, *normal, *offset, &view_box, row);
+                }
             }
             if let Some(display) = &display {
                 ui.add(MathLabel::new(display).size(14.0));
@@ -304,6 +307,53 @@ fn row_ui(
         });
     });
     action
+}
+
+/// Under a slice row: the plane's offset slider and the projection mode (D-10).
+fn slice_controls(
+    ui: &mut Ui,
+    id: u64,
+    normal: [f64; 3],
+    offset: f64,
+    view_box: &crate::ranges::ViewBox,
+    row: &mut crate::state::ExprRow,
+) {
+    use crate::state::ProjectionMode;
+    let Some(plane) = nablab_mesh::Plane::new(normal, offset) else {
+        return;
+    };
+    if let Some([lo, hi]) = crate::slicing::offset_range(plane.normal, view_box) {
+        ui.horizontal(|ui| {
+            let mut value = plane.offset + row.slice_shift;
+            let range = lo.min(value)..=hi.max(value);
+            let slider = egui::Slider::new(&mut value, range)
+                .clamping(egui::SliderClamping::Never)
+                .smallest_positive(1e-6)
+                .text("offset");
+            if ui.add(slider).changed() {
+                row.slice_shift = value - plane.offset;
+            }
+            if row.slice_shift != 0.0
+                && ui
+                    .small_button("↺")
+                    .on_hover_text("Back to the typed plane")
+                    .clicked()
+            {
+                row.slice_shift = 0.0;
+            }
+        });
+    }
+    ui.horizontal(|ui| {
+        ui.push_id(("projection", id), |ui| {
+            for (mode, name) in [
+                (ProjectionMode::None, "slice"),
+                (ProjectionMode::Shadow, "shadow"),
+                (ProjectionMode::Contours, "contours"),
+            ] {
+                ui.selectable_value(&mut row.projection, mode, RichText::new(name).small());
+            }
+        });
+    });
 }
 
 /// `[0] ≤ t ≤ [1]` fields under a parametric row (Desmos-style). Empty fields mean the default bound, shown as
@@ -390,7 +440,7 @@ pub fn status_text(p: &nablab_math::Plot, jobs: &MeshJobs, id: u64) -> (String, 
         },
         Plot::Point(_) => None,
         Plot::Line { .. } => None,
-        Plot::Slice { .. } => Some("drawing arrives in M7"),
+        Plot::Slice { .. } => None,
         Plot::Value(_) => None,
     };
     let text = match note {

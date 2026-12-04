@@ -8,6 +8,7 @@ pub mod mathview;
 pub mod ranges;
 pub mod render;
 pub mod scene;
+pub mod slicing;
 pub mod state;
 pub mod ui;
 pub mod views;

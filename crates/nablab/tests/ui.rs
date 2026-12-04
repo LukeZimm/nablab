@@ -9,8 +9,10 @@ use nablab::camera::Projection;
 use nablab::state::Analysis;
 
 fn harness() -> Harness<'static, NablabApp> {
+    // Background meshing threads request repaints whenever they finish, so allow a few extra frames to settle.
     let mut h = Harness::builder()
         .with_size(Vec2::new(1200.0, 800.0))
+        .with_max_steps(16)
         .build_ui_state(|ui, app: &mut NablabApp| app.show(ui), NablabApp::default());
     h.run();
     h
@@ -492,4 +494,41 @@ fn clicking_a_surface_pins_an_inspector_card() {
     h.run();
     assert!(h.state().inspector.pinned.is_none());
     assert!(h.query_by_label("Expression 1").is_none());
+}
+
+#[test]
+fn slice_rows_open_a_2d_view_with_projection_modes() {
+    // REQ: UI-6, D-10, D-19
+    let mut h = harness();
+    type_expr(&mut h, "z = x^2 + y^2");
+    h.key_press(Key::Enter);
+    h.run();
+    type_expr(&mut h, "slice z = 4");
+    h.key_press(Key::Escape);
+    h.run();
+    h.state_mut().jobs.wait_all(&|| {});
+    h.run();
+    h.get_by_label_contains("Slice 2: z = 4");
+    h.get_by_label("2D slice view");
+    let id = h.state().doc.rows[1].id;
+    let view = h.state().slicer.view(id).expect("slice computed");
+    assert!(!view.layers[0].segments.is_empty());
+    for p in view.layers[0].segments.iter().flatten() {
+        assert!((p[0].hypot(p[1]) - 2.0).abs() < 1e-8);
+    }
+    h.get_by_label("contours").click();
+    h.run();
+    assert_eq!(
+        h.state().doc.rows[1].projection,
+        nablab::state::ProjectionMode::Contours
+    );
+    assert!(
+        !h.state().slicer.view(id).unwrap().layers[0]
+            .contours
+            .is_empty()
+    );
+    // Hiding the slice row closes its view.
+    h.state_mut().doc.rows[1].visible = false;
+    h.run();
+    assert!(h.query_by_label("2D slice view").is_none());
 }
