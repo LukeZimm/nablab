@@ -8,20 +8,55 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use nablab_math::Plot;
-use nablab_mesh::{Domain, ExplicitJob, ExplicitSettings, Step, SurfaceMesh};
+use nablab_mesh::{
+    Domain, ExplicitJob, ExplicitSettings, ImplicitJob, ImplicitSettings, Step, SurfaceMesh,
+};
+
+/// Mesher settings for one kind of plot.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum MeshSettings {
+    Explicit(ExplicitSettings),
+    Implicit(ImplicitSettings),
+}
+
+impl MeshSettings {
+    /// Default settings for a plot, if it can be meshed.
+    pub fn for_plot(plot: &Plot) -> Option<Self> {
+        match plot {
+            Plot::Explicit { .. } => Some(Self::Explicit(ExplicitSettings::default())),
+            Plot::Implicit { .. } => Some(Self::Implicit(ImplicitSettings::default())),
+            _ => None,
+        }
+    }
+}
 
 /// Everything a mesh depends on. A new job starts whenever this changes.
 #[derive(Clone, Debug, PartialEq)]
 pub struct MeshKey {
     pub plot: Plot,
     pub domain: Domain,
-    pub settings: ExplicitSettings,
+    pub settings: MeshSettings,
 }
 
 impl MeshKey {
-    /// Whether this kind of plot can be meshed yet (explicit surfaces from M3; more kinds in M4/M5).
+    /// Whether this kind of plot can be meshed yet (explicit surfaces from M3, implicit from M4; more in M5).
     pub fn supported(plot: &Plot) -> bool {
-        matches!(plot, Plot::Explicit { .. })
+        MeshSettings::for_plot(plot).is_some()
+    }
+}
+
+/// A running mesher of any kind.
+enum Job {
+    Explicit(ExplicitJob),
+    Implicit(ImplicitJob),
+}
+
+impl Job {
+    fn step(&mut self, budget: usize) -> Step {
+        match self {
+            Job::Explicit(j) => j.step(budget),
+            Job::Implicit(j) => j.step(budget),
+        }
     }
 }
 
@@ -44,7 +79,7 @@ struct Running {
 #[cfg(target_arch = "wasm32")]
 struct Running {
     key: MeshKey,
-    job: Option<ExplicitJob>,
+    job: Option<Job>,
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -73,9 +108,16 @@ pub struct MeshJobs {
     next_generation: u64,
 }
 
-fn build_job(key: &MeshKey) -> Option<ExplicitJob> {
-    match &key.plot {
-        Plot::Explicit { dep, expr } => ExplicitJob::new(*dep, expr, key.domain, key.settings).ok(),
+fn build_job(key: &MeshKey) -> Option<Job> {
+    match (&key.plot, key.settings) {
+        (Plot::Explicit { dep, expr }, MeshSettings::Explicit(s)) => {
+            ExplicitJob::new(*dep, expr, key.domain, s)
+                .ok()
+                .map(Job::Explicit)
+        }
+        (Plot::Implicit { f }, MeshSettings::Implicit(s)) => {
+            ImplicitJob::new(f, key.domain, s).ok().map(Job::Implicit)
+        }
         _ => None,
     }
 }
@@ -235,10 +277,12 @@ mod tests {
     use nablab_math::{classify, parse_statement};
 
     fn key(src: &str, h: f64) -> MeshKey {
+        let plot = classify(&parse_statement(src).unwrap()).unwrap();
         MeshKey {
-            plot: classify(&parse_statement(src).unwrap()).unwrap(),
+            settings: MeshSettings::for_plot(&plot)
+                .unwrap_or(MeshSettings::Explicit(ExplicitSettings::default())),
+            plot,
             domain: Domain::new([[-h, h]; 3]),
-            settings: ExplicitSettings::default(),
         }
     }
 
@@ -307,12 +351,23 @@ mod tests {
     }
 
     #[test]
-    fn unsupported_plots_start_no_job() {
-        assert!(!MeshKey::supported(
-            &classify(&parse_statement("x^2+y^2+z^2=1").unwrap()).unwrap()
-        ));
+    fn implicit_surfaces_are_meshed_too() {
+        // REQ: IN-4, IN-5 (M4)
         let mut jobs = MeshJobs::default();
         jobs.update(&[(1, key("x^2 + y^2 + z^2 = 1", 3.0))], &noop());
+        assert!(jobs.busy(1));
+        jobs.wait_all(&noop());
+        assert!(!jobs.ready(1).unwrap().mesh.is_empty());
+    }
+
+    #[test]
+    fn unsupported_plots_start_no_job() {
+        let curve = "(cos(t), sin(t), t)";
+        assert!(!MeshKey::supported(
+            &classify(&parse_statement(curve).unwrap()).unwrap()
+        ));
+        let mut jobs = MeshJobs::default();
+        jobs.update(&[(1, key(curve, 3.0))], &noop());
         assert!(!jobs.busy(1));
         assert!(jobs.ready(1).is_none());
     }

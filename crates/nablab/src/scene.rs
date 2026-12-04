@@ -1,27 +1,32 @@
 //! Glue between the document, the meshing jobs and the renderer: which rows need meshes, with what inputs, and
 //! how finished meshes are drawn (colours, D-34 style, frame → box transform).
 
-use eframe::egui::Color32;
-use nablab_math::Plot;
-use nablab_mesh::ExplicitSettings;
-
-use crate::jobs::{MeshJobs, MeshKey};
+use crate::jobs::{MeshJobs, MeshKey, MeshSettings};
 use crate::ranges::{ViewBox, nice_step};
 use crate::render::SceneObject;
 use crate::state::Document;
+use eframe::egui::Color32;
+use nablab_math::Plot;
 
 /// Mesh lines per axis across the view (D-34 mesh lines), roughly.
 pub const MESH_LINES_PER_AXIS: usize = 16;
 
 /// Meshing settings for the current view: line spacing follows the visible ranges.
-pub fn mesh_settings(view_box: &ViewBox, plot: &Plot) -> ExplicitSettings {
-    let mut s = ExplicitSettings::default();
-    if let Plot::Explicit { dep, .. } = plot {
-        let [a, b] = dep.others();
-        s.line_spacing = [a as usize, b as usize]
-            .map(|i| nice_step(view_box.ranges[i].width(), MESH_LINES_PER_AXIS));
-    }
-    s
+/// Explicit surfaces get lines of constant independent variables; implicit ones constant-x, -y and -z contours.
+pub fn mesh_settings(view_box: &ViewBox, plot: &Plot) -> Option<MeshSettings> {
+    let spacing = |i: usize| nice_step(view_box.ranges[i].width(), MESH_LINES_PER_AXIS);
+    Some(match (MeshSettings::for_plot(plot)?, plot) {
+        (MeshSettings::Explicit(mut s), Plot::Explicit { dep, .. }) => {
+            let [a, b] = dep.others();
+            s.line_spacing = [spacing(a as usize), spacing(b as usize)];
+            MeshSettings::Explicit(s)
+        }
+        (MeshSettings::Implicit(mut s), _) => {
+            s.line_spacing = [0, 1, 2].map(spacing);
+            MeshSettings::Implicit(s)
+        }
+        (other, _) => other,
+    })
 }
 
 /// The mesh inputs for every visible row that can be meshed.
@@ -34,17 +39,15 @@ pub fn wanted(doc: &mut Document) -> Vec<(u64, MeshKey)> {
         .filter_map(|r| {
             let id = r.id;
             let plot = r.analysis().plot()?.clone();
-            MeshKey::supported(&plot).then(|| {
-                let settings = mesh_settings(&view_box, &plot);
-                (
-                    id,
-                    MeshKey {
-                        plot,
-                        domain,
-                        settings,
-                    },
-                )
-            })
+            let settings = mesh_settings(&view_box, &plot)?;
+            Some((
+                id,
+                MeshKey {
+                    plot,
+                    domain,
+                    settings,
+                },
+            ))
         })
         .collect()
 }
@@ -104,14 +107,23 @@ mod tests {
         doc.rows[0].text = "z = x y".into();
         let hidden = doc.push_row("z = x");
         doc.row_mut(hidden).unwrap().visible = false;
-        doc.push_row("x^2 + y^2 + z^2 = 1"); // implicit: M4
+        let sphere = doc.push_row("x^2 + y^2 + z^2 = 1"); // implicit (M4)
         doc.push_row("(1, 2, 3)");
+        doc.push_row("(cos(t), sin(t), t)"); // curves: M5
         doc.push_row("x +");
         let w = wanted(&mut doc);
-        assert_eq!(w.len(), 1);
+        assert_eq!(w.len(), 2);
         assert_eq!(w[0].0, doc.rows[0].id);
         assert_eq!(w[0].1.domain.ranges, doc.view_box.as_array());
-        assert_eq!(w[0].1.settings.line_spacing, [1.0, 1.0]);
+        let MeshSettings::Explicit(s) = w[0].1.settings else {
+            panic!("explicit settings expected")
+        };
+        assert_eq!(s.line_spacing, [1.0, 1.0]);
+        assert_eq!(w[1].0, sphere);
+        let MeshSettings::Implicit(s) = w[1].1.settings else {
+            panic!("implicit settings expected")
+        };
+        assert_eq!(s.line_spacing, [1.0; 3]);
     }
 
     #[test]
@@ -123,7 +135,11 @@ mod tests {
         doc.view_box.zoom_about([0.0; 3], 0.1);
         let after = wanted(&mut doc)[0].1.clone();
         assert_ne!(before, after);
-        assert!(after.settings.line_spacing[0] < before.settings.line_spacing[0]);
+        let spacing = |k: &MeshKey| match k.settings {
+            MeshSettings::Explicit(s) => s.line_spacing[0],
+            MeshSettings::Implicit(s) => s.line_spacing[0],
+        };
+        assert!(spacing(&after) < spacing(&before));
     }
 
     #[test]

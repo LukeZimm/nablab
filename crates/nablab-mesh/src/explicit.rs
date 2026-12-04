@@ -16,11 +16,11 @@
 //! The work is incremental ([`ExplicitJob::step`] takes an evaluation budget) so the web build can time-slice it and
 //! native threads can cancel it between steps (D-07).
 
-use std::collections::{HashMap, HashSet};
+use crate::fxhash::{FxHashMap as HashMap, FxHashSet as HashSet};
 
 use nablab_math::{Axis, CompileError, Dual, Expr, Interval, Tape};
 
-use crate::mesh::{Domain, EmptyReason, SurfaceMesh};
+use crate::mesh::{Domain, EmptyReason, Step, SurfaceMesh};
 
 /// Tuning knobs. Defaults suit a view a few hundred pixels across.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -50,13 +50,6 @@ impl Default for ExplicitSettings {
             line_spacing: [0.0, 0.0],
         }
     }
-}
-
-/// Progress of a step.
-#[derive(Debug)]
-pub enum Step {
-    Working,
-    Done(Box<SurfaceMesh>),
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -163,7 +156,7 @@ impl ExplicitJob {
             phase: Phase::Refine,
             stack,
             leaves: Vec::new(),
-            samples: HashMap::new(),
+            samples: HashMap::default(),
             evals: 0,
             cells_seen: 0,
             skipped_undefined: 0,
@@ -175,8 +168,8 @@ impl ExplicitJob {
                 domain: Some(domain),
                 ..SurfaceMesh::default()
             },
-            vertex_of: HashMap::new(),
-            rim_of: HashMap::new(),
+            vertex_of: HashMap::default(),
+            rim_of: HashMap::default(),
         })
     }
 
@@ -773,9 +766,9 @@ impl ExplicitJob {
                 },
             );
         }
-        self.samples = HashMap::new();
-        self.vertex_of = HashMap::new();
-        self.rim_of = HashMap::new();
+        self.samples = HashMap::default();
+        self.vertex_of = HashMap::default();
+        self.rim_of = HashMap::default();
     }
 }
 

@@ -36,13 +36,26 @@ impl Domain {
     }
 }
 
+/// Progress of an incremental mesher step.
+#[derive(Debug)]
+pub enum Step {
+    Working,
+    Done(Box<SurfaceMesh>),
+}
+
 /// Why a mesher produced no triangles.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EmptyReason {
     /// The expression has no real values anywhere in the view (e.g. `z = sqrt(-1 - x^2)`).
     NoRealValues,
-    /// It has values, but all of them lie outside the visible range of the dependent axis.
+    /// It has values, but all of them lie outside the visible range of the dependent axis (explicit), or the
+    /// equation has no solutions inside the view (implicit).
     OutsideView,
+    /// Implicit: proved never true for any real point (e.g. `x^2 + y^2 + z^2 = -1`).
+    NoSolutions,
+    /// Implicit: solutions may exist in view but form no surface (isolated points or curves, e.g. `x^2 + y^2 = 0`,
+    /// or a surface the equation only touches without crossing, e.g. `(x^2 + y^2 + z^2 - 1)^2 = 0`).
+    NoSurface,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -110,6 +123,34 @@ impl SurfaceMesh {
             .filter(|(_, c)| *c == 1)
             .map(|(e, _)| e)
             .collect()
+    }
+
+    /// Edges used by more than two triangles (non-manifold).
+    pub fn non_manifold_edges(&self) -> usize {
+        let mut count: HashMap<[u32; 2], u32> = HashMap::new();
+        for t in self.indices.as_chunks::<3>().0 {
+            for k in 0..3 {
+                let (a, b) = (t[k], t[(k + 1) % 3]);
+                *count.entry([a.min(b), a.max(b)]).or_default() += 1;
+            }
+        }
+        count.values().filter(|c| **c > 2).count()
+    }
+
+    /// Total world-space surface area.
+    pub fn area(&self) -> f64 {
+        self.world_triangles()
+            .map(|t| {
+                let u: [f64; 3] = std::array::from_fn(|k| t[1][k] - t[0][k]);
+                let v: [f64; 3] = std::array::from_fn(|k| t[2][k] - t[0][k]);
+                let c = [
+                    u[1] * v[2] - u[2] * v[1],
+                    u[2] * v[0] - u[0] * v[2],
+                    u[0] * v[1] - u[1] * v[0],
+                ];
+                0.5 * (c[0] * c[0] + c[1] * c[1] + c[2] * c[2]).sqrt()
+            })
+            .sum()
     }
 
     /// Total world-space area projected onto the plane of axes `a` and `b`.

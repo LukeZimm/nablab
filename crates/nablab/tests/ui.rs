@@ -392,3 +392,24 @@ fn typing_an_explicit_surface_meshes_it_and_zooming_remeshes() {
     h.run();
     assert!(h.state().jobs.ready(id).is_none());
 }
+
+#[test]
+fn implicit_surfaces_mesh_and_impossible_ones_say_why() {
+    // REQ: IN-4, IN-5, T-1 — a sphere is drawn; `x²+y²+z² = −1` draws nothing and explains it.
+    let mut h = harness();
+    type_expr(&mut h, "x^2 + y^2 + z^2 = 25");
+    let id = h.state().doc.rows[0].id;
+    h.state_mut().jobs.wait_all(&|| {});
+    h.run();
+    assert!(!h.state().jobs.ready(id).unwrap().mesh.is_empty());
+    assert!(h.query_by_label_contains("⚠").is_none());
+
+    h.key_press(Key::Enter);
+    h.run();
+    type_expr(&mut h, "x^2 + y^2 + z^2 = -1");
+    let id = h.state().doc.rows[1].id;
+    h.state_mut().jobs.wait_all(&|| {});
+    h.run();
+    assert!(h.state().jobs.ready(id).unwrap().mesh.is_empty());
+    h.get_by_label_contains("never true");
+}

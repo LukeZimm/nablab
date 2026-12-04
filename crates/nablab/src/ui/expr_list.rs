@@ -261,11 +261,13 @@ fn row_ui(
                         .color(ui.visuals().error_fg_color),
                 );
             } else if let Some(p) = analysis.plot() {
-                ui.label(
-                    RichText::new(status_text(p, jobs, id))
-                        .small()
-                        .color(color.gamma_multiply(0.9)),
-                );
+                let (text, warn) = status_text(p, jobs, id);
+                let c = if warn {
+                    ui.visuals().error_fg_color
+                } else {
+                    color.gamma_multiply(0.9)
+                };
+                ui.label(RichText::new(text).small().color(c));
             }
             if editing && let Analysis::Parsed { display, .. } = analysis {
                 ui.add(MathLabel::new(display).size(14.0));
@@ -289,21 +291,34 @@ fn remember_empty(ui: &Ui, id: u64, empty: bool) {
 }
 
 /// "What this row draws", plus meshing progress or why nothing is visible.
-pub fn status_text(p: &nablab_math::Plot, jobs: &MeshJobs, id: u64) -> String {
+/// The line under a row: what it draws plus mesh notes. The flag marks a warning (shown like an error).
+pub fn status_text(p: &nablab_math::Plot, jobs: &MeshJobs, id: u64) -> (String, bool) {
     use nablab_math::Plot;
     use nablab_mesh::EmptyReason;
     let kind = plot_kind(p);
     let note = match p {
-        Plot::Explicit { .. } => match jobs.ready(id) {
+        Plot::Explicit { .. } | Plot::Implicit { .. } => match jobs.ready(id) {
             Some(r) if !jobs.busy(id) => match r.mesh.empty {
                 Some(EmptyReason::NoRealValues) => Some("no real values in view"),
+                Some(EmptyReason::OutsideView) if matches!(p, Plot::Implicit { .. }) => {
+                    Some("no solutions in view")
+                }
                 Some(EmptyReason::OutsideView) => Some("outside the visible range"),
+                Some(EmptyReason::NoSolutions) => {
+                    return (
+                        "⚠ never true for real x, y, z: nothing to plot".to_owned(),
+                        true,
+                    );
+                }
+                Some(EmptyReason::NoSurface) => {
+                    Some("no surface to draw (solutions are only points or curves)")
+                }
+                None if r.mesh.stats.budget_hit => Some("very detailed: shown simplified"),
                 None => None,
             },
             None if jobs.busy(id) => Some("meshing…"),
             _ => None,
         },
-        Plot::Implicit { .. } => Some("drawing arrives in M4"),
         Plot::ParametricCurve { .. } | Plot::ParametricSurface { .. } | Plot::Point(_) => {
             Some("drawing arrives in M5")
         }
@@ -311,8 +326,9 @@ pub fn status_text(p: &nablab_math::Plot, jobs: &MeshJobs, id: u64) -> String {
         Plot::Slice { .. } => Some("drawing arrives in M7"),
         Plot::Value(_) => None,
     };
-    match note {
+    let text = match note {
         Some(n) => format!("{kind} · {n}"),
         None => kind,
-    }
+    };
+    (text, false)
 }

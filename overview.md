@@ -7,7 +7,7 @@
 > decisions, structure, or status. The owner (Luke) has final say on all design decisions — agents
 > **propose** (options + pros/cons + ★ recommendation) and record the owner's choice in §12 before implementing.
 
-Last updated: 2026-12-04 · Phase: **M3 done (explicit surfaces) — next M4 (implicit surfaces)**
+Last updated: 2026-12-04 · Phase: **M4 done (implicit surfaces) — next M5 (parametric curves & surfaces)**
 
 ---
 
@@ -67,8 +67,10 @@ Non-goals (for now, unless owner changes them)
 | Math engine (M1) | ✅ lexer (natural + LaTeX), Pratt parser, text/LaTeX printers, tape compiler (fold + CSE), f64/Interval/Dual evaluation, classification. ~5.3k lines incl. tests; 50+ tests incl. property tests |
 | 3D view + expression list (M2) | ✅ wgpu offscreen MSAA view (thick-line shader), turntable camera (perspective/ortho), cube box + aspect lock, grid, origin axes, tick labels, axis gizmo, scroll = zoom ranges, settings window (typed limits accepting `2pi` etc.), expression rows with typeset math (own typesetter + bundled STIX Two Math subset), live errors, kind/value line. 41 unit + 17 kittest UI tests. wasm 5.7 MB / 2.35 MB gzipped |
 | Explicit surfaces (M3) | ✅ `z=f(x,y)` / `x=…` / `y=…`: incremental anisotropic adaptive quadtree (interval pruning, crack-free fans, NaN-rim bisection, jump/asymptote detection → no walls), mesh lines clipped to the box, background jobs (native thread per row, web time-slicing) that keep the old mesh until the new one is ready, surface pipeline (translucent flat fill, optional lit shading), row context menu (colour, opacity, mesh lines, shading). 123 tests. wasm 5.8 MB / 2.38 MB gzipped |
+| Implicit surfaces (M4) | ✅ `F(x,y,z)=0` incl. extrusions (`x²+y²=1`) and cylindrical/spherical equations rewritten to Cartesian (`r = 2`, `ρ² = 2r²`, `θ = 1`): interval octree (breadth-first, budgeted) + surface nets on minimal edges + Newton snap; poles/jumps rejected; padded grid so surfaces reach the box faces; x/y/z contour mesh lines; "never true" proof via whole-space intervals; status notes (no solutions in view / no surface / shown simplified). 135 tests |
 
-Next action: **M4** (§11): implicit surfaces (D-06 stage 1), impossible-plot diagnostics, cylindrical/spherical.
+Next action: **M5** (§11): parametric curves & surfaces (this also draws the polar forms `ρ = f(θ, φ)`, `r = f(θ, z)`,
+`z = f(r, θ)`, which classification turns into parametric surfaces), points, restrictions `{}`.
 
 ---
 
@@ -156,8 +158,10 @@ nablab/
 │  │   ├─ mesh.rs             # Domain (world ⇄ normalised [-1,1]³ frame), SurfaceMesh (f32 positions/normals in the
 │  │   │                      #   normalised frame, u32 indices, mesh-line segments, stats, EmptyReason)
 │  │   ├─ explicit.rs         # z=f(x,y) (and x=…, y=…): incremental (`step(budget)`) anisotropic adaptive quadtree
-│  │   ├─ tests/              # explicit.rs: accuracy, cracks, walls, rims, budgets, incremental = one-shot
-│  │   ├─ implicit.rs         # F(x,y,z)=0 (algorithm per D-06)
+│  │   ├─ tests/              # explicit.rs / implicit.rs: accuracy, cracks/watertightness, area, walls, rims,
+│  │   │                      #   empty-with-reason, budgets, incremental = one-shot, mesh lines
+│  │   ├─ implicit.rs         # F(x,y,z)=0 (D-06 stage 1): interval octree + surface nets + Newton snap, incremental
+│  │   ├─ fxhash.rs           # fast hasher for the meshers' lattice-keyed caches
 │  │   ├─ parametric.rs       # curves r(t), surfaces r(u,v)
 │  │   ├─ implicit2d.rs       # F(s,t)=0 curves (slices, 2D views)
 │  │   ├─ slice.rs            # plane slicing, shadow projection, contour stacks
@@ -291,6 +295,23 @@ Own implementation, staged (Appendix B explains the method and alternatives):
 1. **Stage 1 (M4):** interval-arithmetic octree pruning → refine by curvature/screen-space error → surface-nets vertex
    per crossed leaf cell → Newton snap onto F=0 → quads from sign-changing edges → normals from ∇F (dual numbers).
    Whole-domain interval test proves "no real solutions".
+   As built (M4):
+   - Base grid 8³, every cell that may contain the surface split to depth 3 (64 cells per axis), then further (max
+     depth 5 → 256 per axis) where corner gradients differ by > 0.5 rad, the domain of F ends inside the cell, or the
+     centre's sign differs from the corners'. Breadth-first with a 400 000-cell budget, so a budget cut is uniform.
+   - The meshed grid is the view box padded by 1/64 of each range, so surfaces reach the box faces and are clipped
+     exactly by the fragment shader.
+   - Crossings: only on *minimal* edges (no smaller leaf around them); 12 bisection steps; rejected unless |F|
+     shrinks to ≤ 5 % of the end values on both sides of the bracket (poles like `1/x`, jumps like `floor`, branch
+     cuts of `θ`). Each quad (triangle at a size change) joins the vertices of the leaves around a crossed edge.
+   - Vertex = mean of the crossings attributed to the leaf, Newton-snapped (≤ 4 steps, clamped to the leaf); dropped
+     if still farther than ¼ of the leaf diagonal from F = 0 (a jump between two pieces) — leaves a gap, never a wall.
+   - Mesh lines: contours x, y, z = multiples of the spacing (~16 per axis) cut from the triangles.
+   - Empty reasons: `NoSolutions` (F over all of ℝ³ excludes 0: "never true"), `OutsideView` (all cells pruned),
+     `NoRealValues` (F undefined in view), `NoSurface` (only points/curves or touching zeros, e.g. `x²+y²=0`,
+     `(x²+y²+z²−1)² = 0` — a known limit of sign-change meshing).
+   - Typical timings (native, release, view ±10): sphere 15 ms, torus 15 ms, `xyz=1` 40 ms,
+     `sin x + sin y + sin z = 0` 200 ms, `sin(x)y = cos(zy)` ~0.6 s (budget hit, "shown simplified").
 2. **Stage 2 (later, only if testing shows need):** QEF dual-contouring vertex placement (sharp features) + manifold
    clustering test (MDC).
 
@@ -415,7 +436,7 @@ Commands (created in M0): `cargo test --workspace`, `cargo clippy --workspace --
 | M1 ✅ | Expression engine: natural lexer, LaTeX-subset lexer, Pratt parser, AST, errors, LaTeX emitter, tape, f64/Interval/Dual eval, classification | ≥100-case parser table; LaTeX round trip; property tests |
 | M2 ✅ | 3D viewport: wgpu render-to-texture, turntable camera, axes/grid/labels, bounding box, axis-limit inputs, expression list UI with plain-text editor + rendered preview | Orbit/pan/zoom works; kittest camera & UI tests |
 | M3 ✅ | Explicit surfaces: adaptive quadtree, discontinuity handling, colours, lighting, job system (threads + time-slicing) | `z=x²−y²`, `z=tan x`, hemisphere render correctly |
-| M4 | Implicit surfaces (per D-06), impossible-plot diagnostics, extrusion, cylindrical/spherical | Sphere/torus/cylinder/`sin(x)y=cos(zy)`; §9 meshing tests |
+| M4 ✅ | Implicit surfaces (per D-06), impossible-plot diagnostics, extrusion, cylindrical/spherical | Sphere/torus/cylinder/`sin(x)y=cos(zy)`; §9 meshing tests |
 | M5 | Parametric curves & surfaces, points, restrictions `{}` | |
 | M6 | Inspection: picking, typed points, line intersections, inspector panel | |
 | M7 | Slice + projection modes (shadow / contour stack), 2D view, free docking layout | |
@@ -483,6 +504,10 @@ Never silently change a decided item; if it must change, ask the owner and recor
   each row's Shading is Default / Flat / Lit. Lit = two-sided light from over the viewer's shoulder,
   brightness 0.45 + 0.55·|n·l|. Row swatch right-click menu: colour, opacity slider, mesh lines, shading.
 - (M3) Row status line shows "meshing…", "no real values in view", or "outside the visible range" when relevant.
+- (M4) Implicit surfaces get mesh lines of constant x, y and z (explicit ones: constant independent variables only).
+- (M4) Status notes for implicit rows: "no solutions in view", "no surface to draw (solutions are only points or
+  curves)", "very detailed: shown simplified" (also explicit, when the cell budget is reached); "⚠ never true for
+  real x, y, z: nothing to plot" in the error colour.
 
 **D-27 — Remaining M1 syntax defaults (implemented; not yet reviewed by owner, change on request)**
 - `root(n, x)` argument order (index first) · no scientific notation, `e` always Euler's number · Σ/Π limit 10 000 terms.
@@ -530,6 +555,9 @@ Never silently change a decided item; if it must change, ask the owner and recor
 - **Mesh/render gotchas (M3):** draw surfaces first (depth write), then lines without depth write but with a small
   depth bias — otherwise grid lines punch holes into translucent surfaces. Mesh lines must be clipped to the box
   separately (the fragment discard only clips at box faces, so near-vertical lines become bars).
+- **Implicit meshing gotchas (M4):** surface-net vertices stop half a cell short of the grid edge — mesh a padded
+  grid and let the shader clip. Refine breadth-first, or a budget cut leaves one corner fine and the rest coarse.
+  The std `HashMap` (SipHash) was ~40 % of meshing time; `fxhash.rs` replaces it in the meshers.
 - Web screenshots with typing: `playwright-core` + system `/usr/bin/chromium` (script kept outside the repo); typing
   works after clicking into the canvas.
 - Headless check of the web build: serve `dist/` and run `chromium --headless=new --enable-unsafe-swiftshader --screenshot …`.
