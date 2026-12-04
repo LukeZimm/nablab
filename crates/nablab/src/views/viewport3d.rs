@@ -25,6 +25,11 @@ const GIZMO_COLORS: [Color32; 3] = [
     Color32::from_rgb(0x3a, 0x76, 0xd6),
 ];
 
+/// Colours of the x, y and z axes (gizmo; also the learning tools' traces).
+pub fn axis_colors() -> [Color32; 3] {
+    GIZMO_COLORS
+}
+
 /// Per-view state (several views share the document's axis ranges, each has its own camera).
 #[derive(Clone, Debug)]
 pub struct View3d {

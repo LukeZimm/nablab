@@ -7,7 +7,7 @@
 > decisions, structure, or status. The owner (Luke) has final say on all design decisions — agents
 > **propose** (options + pros/cons + ★ recommendation) and record the owner's choice in §12 before implementing.
 
-Last updated: 2026-12-04 · Phase: **M7 done; M9 save/open/theme/PNG (screenshot) done; next learning tools (D-41)**
+Last updated: 2026-12-04 · Phase: **M8 done (learning tools); M9 save/open/theme/PNG (screenshot) done; next M9 polish, M10**
 
 ---
 
@@ -72,9 +72,9 @@ Non-goals (for now, unless owner changes them)
 | Inspection (M6) | ✅ hover readout (x, y, z) next to the cursor; click pins a marker + card (point, F/∇F or ∂z/∂x, ∂z/∂y or u, v, normal) — picks refined onto the exact surface; points say on/off each surface (F when off); lines `x = a, y = b` are drawn and list/mark their intersections with each surface. BVH ray casting, interval root isolation along lines, Newton in (u, v, t) for parametric surfaces. 157 tests |
 | Slices & docking (M7) | ✅ `slice <plane>` rows: translucent plane + darker slice curves in 3D, offset slider (↺ reset), 2D slice view (pan/zoom/double-click fit, grid, real axis names when axis-aligned) with projection modes *slice only* / *shadow* (projected triangles + silhouette; curves projected) / *contours* (~10 parallel slices, fainter with distance). Marching squares on an interval-pruned 2D lattice; parametric surfaces contoured in (u, v); curve–plane crossings as points. Docking (egui_dock, D-37): views are tabs that can be split, re-arranged or dragged out into floating windows; View menu: *New 3D view* (own camera) and presets *Side by side / Stacked / Grid (2×2) / All in tabs*; the layout and extra cameras are saved in the graph file. 208 tests |
 | Files & theme (M9, partial) | ✅ File menu (Open… Ctrl+O, Save Ctrl+S, Save as… Ctrl+Shift+S) + drag-and-drop: versioned JSON graph files (rows with colours/options/bounds/slice settings, ranges, camera, display toggles); native system dialogs (rfd), web download / browser file picker (verified in Chromium); clear messages for bad/newer files. Theme System/Light/Dark in Graph settings (D-16). PNG export (D-39, interim): File → *Export view as PNG…* (Ctrl+Shift+E, the 3D view last used) or a tab's right-click menu → a screenshot cropped to the view at screen resolution, buttons/hover tips left out (verified as a download in Chromium). 211 tests |
-| Calculus operators (M8, partial) | ✅ symbolic `d/dx`, `∂`, `∇` (diff.rs: all built-in functions, piecewise/restrictions, Leibniz rule for ∫, Σ/Π; polar bodies differentiated in Cartesian form) + simplifier (like terms/factors, small fractions); rows show the worked-out result (`z = d/dx(x²y)/5` → `z = 2xy/5`); ∇ rows show the vector and say vector fields aren't plotted yet; numeric definite ∫ (composite Gauss–Legendre unrolled into the tape — works on f64/interval/dual, nested, variable limits); math toolbar (√ ∛ \|x\| d/dx ∂/∂y ∇ ∫ Σ Π piecewise) inserting templates at the cursor with the sample selected or wrapping the selection. Engine for the learning tools ready (calculus.rs: tangent plane, directional derivative, critical points with max/min/saddle/inconclusive, Lagrange extrema with bordered Hessian, critical curves detected); ⏳ their UI waits on D-41. 200 tests |
+| Calculus operators + learning tools (M8) | ✅ symbolic `d/dx`, `∂`, `∇` (diff.rs: all built-in functions, piecewise/restrictions, Leibniz rule for ∫, Σ/Π; polar bodies differentiated in Cartesian form) + simplifier (like terms/factors, small fractions); rows show the worked-out result (`z = d/dx(x²y)/5` → `z = 2xy/5`); ∇ rows show the vector and say vector fields aren't plotted yet; numeric definite ∫ (composite Gauss–Legendre unrolled into the tape — works on f64/interval/dual, nested, variable limits); math toolbar (√ ∛ \|x\| d/dx ∂/∂y ∇ ∫ Σ Π piecewise) inserting templates at the cursor with the sample selected or wrapping the selection. Learning tools (D-41; calculus.rs engine + learn.rs): the pinned point's card toggles tangent plane (any surface), traces with tangent lines, gradient arrow and directional derivative (slider or drag the arrow's tip), each with its formula and numbers (`tangent plane: z = 9 + 2(x − 1) + 8(y − 2)`); an explicit surface's row menu adds level curves on the box floor, a gradient field, critical points (max/min/saddle/inconclusive via the Hessian, critical curves detected) and extrema on another row's curve (Lagrange, bordered Hessian); row tools are saved in the graph file (verified in Chromium). 219 tests |
 
-Next action: learning tools from the point card and row menu (D-41, finishes M8); then M9 polish and M10 (offscreen PNG at a chosen size, release packaging, notices).
+Next action: M9 polish, then M10 (offscreen PNG at a chosen size, release packaging, notices — needs `cargo-about`, see §10.4). Owner review pending for the agent defaults D-40, D-42, D-44, D-45, D-46 (§12).
 
 ---
 
@@ -183,6 +183,9 @@ nablab/
 │      ├─ state.rs            # document model (rows + cached parse/classify, ranges, display)
 │      ├─ file.rs             # saved-graph JSON format (versioned, decoupled from state types; serde)
 │      ├─ export.rs           # PNG export: screenshot → crop to the view → png encode (D-39)
+│      ├─ learn.rs            # learning tools (D-41): row tools (contours, gradient field, critical points,
+│      │                      #   constrained extrema; cached per row) + point tools (tangent plane, traces,
+│      │                      #   gradient, directional derivative) → overlay objects, 3D labels, card lines
 │      ├─ mathview/           # typesetter: mod.rs AST→display tree, layout.rs boxes (TeX-like, testable with a
 │      │                      #   fake font), widget.rs egui painting + font registration (reused by future WYSIWYG)
 │      ├─ views/              # viewport3d.rs: input, box/grid/axes/ticks/labels/gizmo; view2d.rs: 2D slice view
@@ -389,7 +392,7 @@ polar angle from +z (Desmos 3D / math-textbook convention).
 
 ## 8. Multivariable-calculus learning tools (D-09)
 
-**v1:**
+**v1** (✅ M8; UI per D-41, defaults D-46):
 - **Derivatives:** partial-derivative traces at a point (x- and y-slices with tangent lines + slopes), tangent plane,
   linear approximation, gradient vector, directional derivative with draggable direction.
 - **Optimisation:** contour/level-curve map (2D view and projected under the surface), gradient field over contours,
@@ -483,7 +486,7 @@ wasm 2.4 MB gzipped.
 | M5 ✅ | Parametric curves & surfaces, points, restrictions `{}` | Helix, torus, ρ-sphere, `r = f(θ)` surfaces, points; bounds editing |
 | M6 ✅ | Inspection: picking, typed points, line intersections, inspector panel | Sphere pick exact; sphere ∩ `x=0, y=0` → z = ±1; points on/off |
 | M7 ✅ | Slice + projection modes (shadow / contour stack), 2D view, free docking layout | Sphere ∩ `z=0` → circle, shadows, contour stacks, 2D view; docked views, presets, layout saved/restored with the graph |
-| M8 ◐ | Calculus operators (symbolic d/dx, ∂, ∇; numeric ∫, Σ, Π) + toolbar; learning tools: Derivatives + Optimisation (§8) | ✅ operators + toolbar (derivatives agree with dual numbers for every function; templates parse and match typed forms); ⏳ learning tools (D-41) |
+| M8 ✅ | Calculus operators (symbolic d/dx, ∂, ∇; numeric ∫, Σ, Π) + toolbar; learning tools: Derivatives + Optimisation (§8) | Derivatives agree with dual numbers for every function; templates parse and match typed forms; `z = x² + 2y²` at (1, 2, 9): tangent plane `z = 9 + 2(x − 1) + 8(y − 2)`, D_u f along +x = 2; critical points classified max/min/saddle (many-point and critical-curve cases); Lagrange: `x² + y²` on `x + y = 1` and `xy` on `x² + y² = 2` |
 | M9 ◐ | Save/load JSON, PNG export, theme, polish | ✅ save→open round trip, bad files refused with reasons, theme, PNG (screenshot); polish ongoing |
 | M10 | Release packaging, performance tuning, docs | Binaries + website published |
 | Later | Sliders & user functions (D-12); inequality regions (D-11); integration & vector-calculus tools; WYSIWYG editor (D-01); share links, STL/OBJ (D-15); Web Workers (D-07); full mobile layout (D-18); optional GPU ray-marched "exact" render mode (Appendix B) | |
@@ -603,6 +606,23 @@ Never silently change a decided item; if it must change, ask the owner and recor
 - Saved layout (graph file, only when there's more than the main view): `"layout": {"root": {"split": "right" |
   "below", "fraction": 0.58, "first": {…}, "second": {"tabs": [{"view3d": 0}, {"slice": 2}], "active": 0}},
   "windows": [...], "cameras": [...]}` — slices by row position, extra 3D views by camera index.
+
+**D-46 — Learning-tool defaults chosen by the agent (implemented; owner to review, change on request)**
+- Point card (under the numbers): checkboxes *Tangent plane* (every surface; implicit/parametric use the normal), and
+  for explicit surfaces *Traces*, *Gradient*, *Directional derivative*; result lines in small text under them. The
+  direction starts at 30° from +a (the first input axis), set with a 0–360° slider or by dragging the orange arrow's
+  tip (circle handle) in the 3D view. Tools stay on when another point is pinned; they're not saved in the file.
+- Sizes: tangent-plane patch and traces span ±18 % of the box around the point; the gradient arrow is drawn in the
+  input plane at the point's height, purple; the directional arrow orange with the section curve and its tangent line.
+- Row menu (right-click the swatch, explicit surfaces only) → "Learning tools": *Level curves below* (~10 levels at
+  a nice step, drawn on the box floor in the row colour, darker), *Gradient field* (14 × 14 arrows on the floor,
+  scaled to the largest), *Critical points* (dots + "max"/"min"/"saddle" labels: red/blue/green), *Constrained
+  extrema* (combo of rows that are curves in the same two inputs, e.g. `x^2 + y^2 = 4`; the constraint is lifted onto
+  the surface and the extrema labelled). The row's status line adds "level curves every 2 · 1 critical point: 1 min".
+  The menu stays open while toggling (closes on a click outside). Row tools are saved with the row
+  (`"tools": {"contours": true, "constraint": 1}`, constraint by row position).
+- Native builds draw egui's colour-picker 📋 icon with a small built-in glyph (no bundled font has it; browsers draw
+  their own).
 
 **D-45 — PNG export defaults chosen by the agent (implemented; owner to review, change on request)**
 - File → "Export view as PNG…" (Ctrl+Shift+E) exports the 3D view used last; any view's tab has "Export as PNG…" in

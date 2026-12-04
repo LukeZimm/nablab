@@ -11,6 +11,7 @@ use crate::export::Exporter;
 use crate::file;
 use crate::inspect::{Inspector, world_ray};
 use crate::jobs::MeshJobs;
+use crate::learn::{Graph, Label3d, Learn, PointTools, PointView, point_tools};
 use crate::mathview::install_fonts;
 use crate::render::SceneObject;
 use crate::scene;
@@ -37,6 +38,10 @@ pub struct NablabApp {
     pub pinned_view: u64,
     /// Slice rows' results and 3D overlays (M7).
     pub slicer: Slicer,
+    /// Row learning tools' results (M8, D-41).
+    pub learn: Learn,
+    /// Point tools shown at the pinned point (D-41).
+    pub point_tools: PointTools,
     /// Docked views (M7, D-37).
     pub layout: Layout,
     /// What the 3D view that last saw input did that frame (for tests and, later, re-meshing).
@@ -64,6 +69,8 @@ impl Default for NablabApp {
             inspector: Inspector::default(),
             pinned_view: 0,
             slicer: Slicer::default(),
+            learn: Learn::default(),
+            point_tools: PointTools::default(),
             layout: Layout::default(),
             last_interaction: viewport3d::Interaction::default(),
             files: FileIo::default(),
@@ -115,13 +122,17 @@ impl NablabApp {
                 self.view_request(view_request);
                 self.file_message(ui);
                 ui.add_space(4.0);
-                expr_list::show(
-                    ui,
-                    &mut self.doc,
-                    &mut self.list,
-                    &self.jobs,
-                    &self.inspector.notes,
-                );
+                let mut notes = self.inspector.notes.clone();
+                for (id, n) in self.learn.notes() {
+                    notes
+                        .entry(id)
+                        .and_modify(|e| {
+                            e.push_str(" · ");
+                            e.push_str(n);
+                        })
+                        .or_insert_with(|| n.to_owned());
+                }
+                expr_list::show(ui, &mut self.doc, &mut self.list, &self.jobs, &notes);
             });
 
         // Slice views follow the visible slice rows.
@@ -139,6 +150,17 @@ impl NablabApp {
         let mut objects = scene::objects(&mut self.doc, &self.jobs);
         objects.extend(self.inspector.markers(&self.doc));
         objects.extend(self.slicer.objects(&self.doc));
+        objects.extend(self.learn.objects(&self.doc));
+        let point_view = self
+            .inspector
+            .pinned
+            .clone()
+            .map(|p| point_tools(&p, &self.point_tools, &mut self.doc));
+        let mut labels = self.learn.labels(&self.doc);
+        if let Some(v) = &point_view {
+            objects.extend(v.objects.iter().cloned());
+            labels.extend(v.labels.iter().cloned());
+        }
         if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
             self.inspector.pinned = None;
         }
@@ -179,6 +201,9 @@ impl NablabApp {
                     rects: &mut self.view_rects,
                     exporting,
                     export_tab: &mut export_tab,
+                    labels: &labels,
+                    point_view: point_view.as_ref(),
+                    point_tools: &mut self.point_tools,
                 };
                 if single {
                     // Just the main view, without a tab bar.
@@ -212,6 +237,7 @@ impl NablabApp {
         self.jobs.update(&wanted, &move || ctx.request_repaint());
         self.inspector.update(&mut self.doc, &self.jobs);
         self.slicer.update(&mut self.doc, &self.jobs);
+        self.learn.update(&mut self.doc);
     }
 
     /// The graph as saved JSON (rows, ranges, main camera, layout).
@@ -234,6 +260,7 @@ impl NablabApp {
         self.jobs = MeshJobs::default();
         self.inspector = Inspector::default();
         self.slicer = Slicer::default();
+        self.learn = Learn::default();
         Ok(())
     }
 
@@ -359,6 +386,9 @@ struct Viewer<'a> {
     /// A screenshot is being taken: leave out buttons and hover tips.
     exporting: bool,
     export_tab: &'a mut Option<Tab>,
+    labels: &'a [Label3d],
+    point_view: Option<&'a PointView>,
+    point_tools: &'a mut PointTools,
 }
 
 impl Viewer<'_> {
@@ -415,9 +445,78 @@ impl Viewer<'_> {
                 inspector::hover_tip(ui, rect, at, probe);
             }
         }
+        // Labels of critical points etc.
+        let painter = ui.painter_at(rect);
+        let to_screen = |w: [f64; 3]| {
+            let b = view_box.to_box(w);
+            frame
+                .project(glam::DVec3::from_array(b))
+                .map(|(s, _)| rect.min + Vec2::new(s.x as f32, s.y as f32))
+        };
+        for l in self.labels {
+            if let Some(s) = to_screen(l.world).filter(|s| rect.contains(*s)) {
+                painter.text(
+                    s + Vec2::new(7.0, -5.0),
+                    Align2::LEFT_BOTTOM,
+                    &l.text,
+                    egui::FontId::proportional(12.0),
+                    l.color,
+                );
+            }
+        }
+
+        // Directional derivative: drag the arrow's tip to turn it (D-41).
+        if *self.pinned_view == id
+            && self.point_tools.directional
+            && let Some(handle) = self.point_view.and_then(|v| v.handle)
+            && let Some(probe) = &self.inspector.pinned
+            && let Some(at) = to_screen(handle)
+        {
+            let r = Rect::from_center_size(at, Vec2::splat(24.0));
+            let resp = ui
+                .interact(
+                    r,
+                    ui.scope_id().with(("direction_handle", id)),
+                    egui::Sense::drag(),
+                )
+                .on_hover_cursor(egui::CursorIcon::Grab);
+            resp.widget_info(|| {
+                egui::WidgetInfo::labeled(egui::Role::Slider, true, "direction handle")
+            });
+            painter.circle_stroke(
+                at,
+                if resp.hovered() || resp.dragged() {
+                    8.0
+                } else {
+                    6.0
+                },
+                egui::Stroke::new(2.0, egui::Color32::from_rgb(0xe0, 0x7b, 0x10)),
+            );
+            if resp.dragged()
+                && let Some(pos) = resp.interact_pointer_pos()
+                && let Some(graph) = self
+                    .doc
+                    .row_mut(probe.row)
+                    .and_then(|r| r.analysis().plot().and_then(Graph::of))
+            {
+                let local = pos - rect.min;
+                let (o, d) = ray(egui::pos2(local.x, local.y));
+                let dep = graph.dep as usize;
+                if d[dep].abs() > 1e-12 {
+                    let t = (probe.world[dep] - o[dep]) / d[dep];
+                    let hit = [0, 1, 2].map(|k| o[k] + t * d[k]);
+                    let (ia, ib) = (graph.ab[0] as usize, graph.ab[1] as usize);
+                    let v = [hit[ia] - probe.world[ia], hit[ib] - probe.world[ib]];
+                    if v[0] != 0.0 || v[1] != 0.0 {
+                        self.point_tools.angle = v[1].atan2(v[0]);
+                    }
+                }
+            }
+        }
+
         if *self.pinned_view == id
             && let Some(probe) = &self.inspector.pinned
-            && inspector::card(ui, rect, probe, self.doc)
+            && inspector::card(ui, rect, probe, self.doc, self.point_tools, self.point_view)
         {
             self.inspector.pinned = None;
         }

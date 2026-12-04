@@ -172,6 +172,8 @@ pub struct ExprRow {
     pub slice_shift: f64,
     /// Slice rows: shadow / contour-stack projection (D-10).
     pub projection: ProjectionMode,
+    /// Learning tools from the row menu (D-41).
+    pub tools: crate::learn::RowTools,
     analysis: Analysis,
     analysed_text: String,
 }
@@ -189,6 +191,7 @@ impl ExprRow {
             bounds: Default::default(),
             slice_shift: 0.0,
             projection: ProjectionMode::None,
+            tools: crate::learn::RowTools::default(),
             analysis: Analysis::of(text),
             analysed_text: text.to_owned(),
         }

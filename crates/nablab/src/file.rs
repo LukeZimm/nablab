@@ -63,6 +63,23 @@ pub struct ExprFile {
     pub slice_offset: f64,
     #[serde(skip_serializing_if = "is_default")]
     pub projection: ProjectionFile,
+    /// Learning tools turned on for the row (D-41).
+    #[serde(skip_serializing_if = "is_default")]
+    pub tools: ToolsFile,
+}
+
+/// Saved [`RowTools`](crate::learn::RowTools); the constraint row is stored by its position in the list.
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[serde(default)]
+pub struct ToolsFile {
+    #[serde(skip_serializing_if = "is_default")]
+    pub contours: bool,
+    #[serde(skip_serializing_if = "is_default")]
+    pub gradient_field: bool,
+    #[serde(skip_serializing_if = "is_default")]
+    pub critical_points: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub constraint: Option<usize>,
 }
 
 impl Default for ExprFile {
@@ -77,6 +94,7 @@ impl Default for ExprFile {
             bounds: Default::default(),
             slice_offset: 0.0,
             projection: ProjectionFile::None,
+            tools: ToolsFile::default(),
         }
     }
 }
@@ -239,6 +257,15 @@ pub fn to_file(doc: &Document, camera: &Camera, layout: Option<&SavedLayout>) ->
                     ProjectionMode::Shadow => ProjectionFile::Shadow,
                     ProjectionMode::Contours => ProjectionFile::Contours,
                 },
+                tools: ToolsFile {
+                    contours: r.tools.contours,
+                    gradient_field: r.tools.gradient_field,
+                    critical_points: r.tools.critical_points,
+                    constraint: r
+                        .tools
+                        .constraint
+                        .and_then(|c| doc.rows.iter().position(|o| o.id == c)),
+                },
             })
             .collect(),
         view: ViewFile::from(&doc.view_box),
@@ -305,6 +332,18 @@ pub fn from_file(file: &GraphFile) -> Result<Loaded, LoadError> {
                 ProjectionFile::None => ProjectionMode::None,
                 ProjectionFile::Shadow => ProjectionMode::Shadow,
                 ProjectionFile::Contours => ProjectionMode::Contours,
+            };
+            // Loaded rows' ids are their positions.
+            let n = file.expressions.len();
+            r.tools = crate::learn::RowTools {
+                contours: e.tools.contours,
+                gradient_field: e.tools.gradient_field,
+                critical_points: e.tools.critical_points,
+                constraint: e
+                    .tools
+                    .constraint
+                    .filter(|&c| c < n && c != i)
+                    .map(|c| c as u64),
             };
             r
         })
@@ -379,7 +418,7 @@ fn parse_hex(s: &str) -> Option<Color32> {
 
 #[cfg(test)]
 mod tests {
-    // REQ: UI-9
+    // REQ: UI-9, D-41 (row tools are saved)
     use super::*;
 
     fn sample() -> (Document, Camera) {
@@ -397,6 +436,8 @@ mod tests {
         r.shading = Shading::Lit;
         r.opacity = 0.4;
         r.show_lines = false;
+        doc.rows[0].tools.critical_points = true;
+        doc.rows[0].tools.constraint = Some(id);
         doc.view_box.ranges[2] = AxisRange::new(-3.0, 7.0).unwrap();
         doc.view_box.lock_aspect = true;
         doc.display.show_grid = false;
@@ -422,6 +463,12 @@ mod tests {
             assert_eq!(x.bounds, y.bounds);
             assert_eq!(x.slice_shift, y.slice_shift);
             assert_eq!(x.projection, y.projection);
+            assert_eq!(x.tools.contours, y.tools.contours);
+            assert_eq!(x.tools.critical_points, y.tools.critical_points);
+            let pos = |d: &Document, c: Option<u64>| {
+                c.and_then(|c| d.rows.iter().position(|r| r.id == c))
+            };
+            assert_eq!(pos(a, x.tools.constraint), pos(b, y.tools.constraint));
         }
         assert_eq!(a.view_box, b.view_box);
         assert_eq!(a.display, b.display);
@@ -512,5 +559,30 @@ mod tests {
         }
         assert_eq!(parse_hex("#12345"), None);
         assert_eq!(parse_hex("#gg0000"), None);
+    }
+}
+
+#[cfg(test)]
+mod tools_tests {
+    // REQ: D-41
+    use super::*;
+
+    #[test]
+    fn row_tools_round_trip_and_bad_constraints_are_dropped() {
+        let json = r#"{"format":"nablab","version":1,"expressions":[
+            {"text":"z = x^2 + y^2","tools":{"contours":true,"constraint":1}},
+            {"text":"x^2 + y^2 = 1","tools":{"constraint":1}},
+            {"text":"z = x","tools":{"constraint":9}}]}"#;
+        let (doc, _, _) = from_json(json).unwrap();
+        assert!(doc.rows[0].tools.contours);
+        assert_eq!(doc.rows[0].tools.constraint, Some(doc.rows[1].id));
+        assert_eq!(
+            doc.rows[1].tools.constraint, None,
+            "a row can't constrain itself"
+        );
+        assert_eq!(doc.rows[2].tools.constraint, None, "no such row");
+        // Rows without tools write nothing extra.
+        let saved = to_json(&doc, &Camera::default(), None);
+        assert_eq!(saved.matches("\"tools\"").count(), 1);
     }
 }

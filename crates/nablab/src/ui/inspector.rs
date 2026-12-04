@@ -4,11 +4,20 @@
 use eframe::egui::{self, Color32, Pos2, Rect, Ui, Vec2};
 
 use crate::inspect::{Detail, Probe, short, short3};
+use crate::learn::{PointTools, PointView};
 use crate::scene::display_param;
 use crate::state::Document;
 
-/// Draws the pinned-probe card. Returns true if its close button was clicked.
-pub fn card(ui: &mut Ui, view: Rect, probe: &Probe, doc: &Document) -> bool {
+/// Draws the pinned-probe card with the point tools' toggles and results (D-41). Returns true if its close button
+/// was clicked.
+pub fn card(
+    ui: &mut Ui,
+    view: Rect,
+    probe: &Probe,
+    doc: &Document,
+    tools: &mut PointTools,
+    results: Option<&PointView>,
+) -> bool {
     let (number, color) = doc
         .rows
         .iter()
@@ -69,6 +78,34 @@ pub fn card(ui: &mut Ui, view: Rect, probe: &Probe, doc: &Document) -> bool {
                 }
                 if let Some(n) = probe.normal {
                     ui.label(format!("normal {}", short3(n)));
+                }
+                ui.separator();
+                let explicit = results.is_some_and(|r| r.explicit);
+                ui.horizontal_wrapped(|ui| {
+                    ui.checkbox(&mut tools.tangent_plane, "Tangent plane");
+                    if explicit {
+                        ui.checkbox(&mut tools.traces, "Traces");
+                        ui.checkbox(&mut tools.gradient, "Gradient");
+                        ui.checkbox(&mut tools.directional, "Directional derivative");
+                    }
+                });
+                if explicit && tools.directional {
+                    let mut deg = tools.angle.to_degrees().rem_euclid(360.0);
+                    let slider = egui::Slider::new(&mut deg, 0.0..=360.0)
+                        .text("direction (°)")
+                        .step_by(1.0);
+                    if ui
+                        .add(slider)
+                        .on_hover_text("Or drag the orange arrow's tip")
+                        .changed()
+                    {
+                        tools.angle = deg.to_radians();
+                    }
+                }
+                if let Some(r) = results {
+                    for line in &r.lines {
+                        ui.label(egui::RichText::new(line).small());
+                    }
                 }
             });
         });

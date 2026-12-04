@@ -177,6 +177,50 @@ pub fn wanted(doc: &mut Document) -> Vec<(u64, MeshKey)> {
         .collect()
 }
 
+/// A translucent quadrilateral (world corners, in order) with an outline, e.g. a tangent plane.
+pub fn patch(id: u64, quad: [[f64; 3]; 4], color: Color32, view_box: &ViewBox) -> SceneObject {
+    let domain = Domain::new(view_box.as_array());
+    let pts: Vec<[f32; 3]> = quad
+        .iter()
+        .map(|p| [0, 1, 2].map(|k| domain.normalize(k, p[k]) as f32))
+        .collect();
+    let (a, b, c) = (pts[0], pts[1], pts[2]);
+    let u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+    let v = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
+    let n = [
+        u[1] * v[2] - u[2] * v[1],
+        u[2] * v[0] - u[0] * v[2],
+        u[0] * v[1] - u[1] * v[0],
+    ];
+    let l = (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt().max(1e-30);
+    let n = n.map(|x| x / l);
+    let lines: Vec<[[f32; 3]; 2]> = (0..4).map(|i| [pts[i], pts[(i + 1) % 4]]).collect();
+    let generation = pts.iter().flatten().fold(0x84222325u64, |h, v| {
+        (h ^ u64::from(v.to_bits())).wrapping_mul(0x100_0000_01b3)
+    }) | (1 << 63);
+    let (scale, offset) = view_box.frame_to_box(&domain.ranges);
+    let mesh = SurfaceMesh {
+        domain: Some(domain),
+        positions: pts,
+        normals: vec![n; 4],
+        indices: vec![0, 1, 2, 0, 2, 3],
+        lines,
+        ..SurfaceMesh::default()
+    };
+    SceneObject {
+        id,
+        generation,
+        mesh: Arc::new(mesh),
+        scale: scale.map(|v| v as f32),
+        offset: offset.map(|v| v as f32),
+        fill: straight(color, 0.35),
+        line: straight(crate::slicing::darker(color), 1.0),
+        line_width: 1.5,
+        lit: false,
+        show_lines: true,
+    }
+}
+
 fn straight(c: Color32, alpha: f32) -> [f32; 4] {
     let [r, g, b, _] = c.to_srgba_unmultiplied();
     [

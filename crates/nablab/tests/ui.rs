@@ -802,3 +802,103 @@ fn export_png_takes_a_screenshot_of_the_active_view() {
     // While it is taken, the view's buttons are left out of the picture.
     assert!(h.query_by_label("⌂").is_none());
 }
+
+fn click_at(h: &mut Harness<'_, NablabApp>, pos: Pos2) {
+    for pressed in [true, false] {
+        h.event(Event::PointerButton {
+            pos,
+            button: PointerButton::Primary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        });
+    }
+    h.run();
+}
+
+#[test]
+fn row_menu_turns_on_learning_tools() {
+    // REQ: D-41 (row menu: level curves, gradient field, critical points, constrained extrema)
+    let mut h = harness();
+    type_expr(&mut h, "z = x^2 + y^2 - 2x");
+    h.key_press(Key::Enter);
+    h.run();
+    type_expr(&mut h, "x^2 + y^2 = 4");
+    h.key_press(Key::Escape);
+    h.run();
+    let (f, g) = (h.state().doc.rows[0].id, h.state().doc.rows[1].id);
+    h.get_by_label("Show expression 1").click_secondary();
+    h.run();
+    h.get_by_label("Learning tools");
+    h.get_by_label("Critical points").click();
+    h.run();
+    h.get_by_label("Level curves below").click();
+    h.run();
+    let r = h.state().learn.result(f).expect("computed");
+    assert!(!r.contours.is_empty());
+    let c = r.criticals.as_ref().unwrap();
+    assert_eq!(c.points.len(), 1);
+    assert!((c.points[0].at[0] - 1.0).abs() < 1e-6 && c.points[0].at[1].abs() < 1e-6);
+    assert!(r.critical_points.iter().any(|(_, k)| k.contains("min")));
+    // The constraint list offers the circle; picking it finds the extrema on it (x = ±2).
+    assert_eq!(
+        nablab::learn::constraint_candidates(&mut h.state_mut().doc, f),
+        vec![(g, 1)]
+    );
+    h.state_mut().doc.rows[0].tools.constraint = Some(g);
+    h.run();
+    let r = h.state().learn.result(f).unwrap();
+    let pts = &r.constrained.as_ref().expect("constrained").points;
+    assert!(pts.iter().any(|p| (p.at[0] + 2.0).abs() < 1e-6));
+    assert!(pts.iter().any(|p| (p.at[0] - 2.0).abs() < 1e-6));
+    // The menu isn't offered for rows that aren't explicit surfaces.
+    h.key_press(Key::Escape);
+    h.run();
+    h.get_by_label("Show expression 2").click_secondary();
+    h.run();
+    assert!(h.query_by_label("Learning tools").is_none());
+}
+
+#[test]
+fn pinned_point_card_shows_tangent_plane_and_directional_derivative() {
+    // REQ: D-41 (point card: tangent plane, traces, gradient, directional derivative with a draggable direction)
+    let mut h = harness();
+    type_expr(&mut h, "z = x^2 + y^2");
+    h.key_press(Key::Escape);
+    h.run();
+    h.state_mut().jobs.wait_all(&|| {});
+    h.run();
+    let c = view_centre(&h);
+    click_at(&mut h, c);
+    let probe = h.state().inspector.pinned.clone().expect("pinned");
+    h.get_by_label("Tangent plane").click();
+    h.run();
+    h.get_by_label("Directional derivative").click();
+    h.run();
+    assert!(h.state().point_tools.tangent_plane && h.state().point_tools.directional);
+    // The card shows the tangent plane's equation and D_u f in the chosen direction.
+    h.get_by_label_contains("tangent plane: z = ");
+    h.get_by_label_contains("D_u f = ∇f·u = ");
+    assert!(h.query_all_by_label_contains("direction (°)").count() > 0);
+    // Dragging the arrow's tip turns the direction.
+    let handle = h.get_by_label("direction handle").rect().center();
+    let before = h.state().point_tools.angle;
+    h.drag_at(handle);
+    h.run();
+    for step in 1..=5 {
+        h.hover_at(handle + Vec2::new(0.0, -12.0 * step as f32));
+        h.run();
+    }
+    h.event(Event::PointerButton {
+        pos: handle + Vec2::new(0.0, -60.0),
+        button: PointerButton::Primary,
+        pressed: false,
+        modifiers: Modifiers::NONE,
+    });
+    h.run();
+    assert_ne!(
+        h.state().point_tools.angle,
+        before,
+        "dragging turns the arrow"
+    );
+    assert!(probe.world.iter().all(|v| v.is_finite()));
+}

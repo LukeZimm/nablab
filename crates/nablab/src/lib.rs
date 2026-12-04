@@ -6,6 +6,7 @@ pub mod export;
 pub mod file;
 pub mod inspect;
 pub mod jobs;
+pub mod learn;
 pub mod mathview;
 pub mod ranges;
 pub mod render;

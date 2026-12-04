@@ -37,6 +37,49 @@ pub fn install_fonts(ctx: &egui::Context) {
             .push(MATH_FONT_NAME.to_owned());
     }
     ctx.set_fonts(fonts);
+    ctx.add_glyph_rasterizer(icon_rasterizer());
+}
+
+/// Draws the few icons egui's own widgets use that no bundled font has (the colour picker's 📋 copy button), so
+/// they don't show as boxes.
+pub fn icon_rasterizer() -> egui::epaint::text::GlyphRasterizer {
+    use egui::epaint::text::{GlyphBitmap, GlyphRasterizer, RasterizedGlyph};
+    GlyphRasterizer::new("nablab::icons", |req| {
+        if req.cluster != "📋" {
+            return None;
+        }
+        // A clipboard: a board outline with a clip at the top, standing on the baseline.
+        let s = req.font_size_px;
+        let (w, h) = (
+            (0.62 * s).round().max(4.0) as usize,
+            (0.8 * s).round().max(5.0) as usize,
+        );
+        let t = (s / 14.0).round().max(1.0) as usize;
+        let clip_w = (w / 2).max(2);
+        let clip_x = (w - clip_w) / 2;
+        let clip_h = (2 * t + 1).min(h / 3);
+        let mut image = egui::ColorImage::filled([w, h], Color32::TRANSPARENT);
+        for y in 0..h {
+            for x in 0..w {
+                let clip = y < clip_h && (clip_x..clip_x + clip_w).contains(&x);
+                let board_top = clip_h / 2;
+                let board =
+                    y >= board_top && (x < t || x >= w - t || y < board_top + t || y >= h - t);
+                if clip || board {
+                    image[(x, y)] = Color32::WHITE;
+                }
+            }
+        }
+        let bearing = (0.1 * s).round();
+        Some(RasterizedGlyph {
+            bitmap: GlyphBitmap {
+                image,
+                offset_px: egui::vec2(bearing, -(h as f32)),
+                is_color: false,
+            },
+            advance_px: w as f32 + 2.0 * bearing,
+        })
+    })
 }
 
 /// The math font family if it has been installed, else the proportional font (first frame, tests).

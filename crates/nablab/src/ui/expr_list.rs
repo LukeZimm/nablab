@@ -137,6 +137,32 @@ fn swatch(ui: &mut Ui, color: Color32, visible: bool, index: usize) -> egui::Res
     resp.on_hover_text("Click to show/hide · right-click to change colour")
 }
 
+/// The row's learning tools (REQ: D-41, row menu).
+fn tools_menu(ui: &mut Ui, tools: &mut crate::learn::RowTools, candidates: &[(u64, usize)]) {
+    ui.separator();
+    ui.label("Learning tools");
+    ui.checkbox(&mut tools.contours, "Level curves below")
+        .on_hover_text("Contour lines of the surface drawn on the box floor");
+    ui.checkbox(&mut tools.gradient_field, "Gradient field")
+        .on_hover_text("Arrows of ∇f on the box floor, pointing uphill");
+    ui.checkbox(&mut tools.critical_points, "Critical points")
+        .on_hover_text("Where ∇f = 0, classified by the second-derivative test");
+    let label = |c: Option<u64>| match c.and_then(|c| candidates.iter().find(|(id, _)| *id == c)) {
+        Some((_, i)) => format!("on expression {}", i + 1),
+        None => "none".to_owned(),
+    };
+    egui::ComboBox::new("constraint", "Constrained extrema")
+        .selected_text(label(tools.constraint))
+        .show_ui(ui, |ui| {
+            ui.selectable_value(&mut tools.constraint, None, "none");
+            for (id, _) in candidates {
+                ui.selectable_value(&mut tools.constraint, Some(*id), label(Some(*id)));
+            }
+        })
+        .response
+        .on_hover_text("Lagrange multipliers: extrema of this surface along another row's curve");
+}
+
 fn row_ui(
     ui: &mut Ui,
     doc: &mut Document,
@@ -146,6 +172,17 @@ fn row_ui(
     i: usize,
 ) -> Option<Action> {
     let mut action = None;
+    // Learning tools apply to explicit surfaces (D-41); the constraint list needs the whole document.
+    let explicit = doc.rows[i]
+        .analysis()
+        .plot()
+        .and_then(crate::learn::Graph::of)
+        .is_some();
+    let candidates = if explicit {
+        crate::learn::constraint_candidates(doc, doc.rows[i].id)
+    } else {
+        Vec::new()
+    };
     let row = &mut doc.rows[i];
     let id = row.id;
     let editing = st.editing == Some(id);
@@ -156,23 +193,28 @@ fn row_ui(
         if sw.clicked() {
             row.visible = !row.visible;
         }
-        egui::Popup::context_menu(&sw).show(|ui| {
-            ui.label("Colour");
-            egui::color_picker::color_picker_color32(
-                ui,
-                &mut row.color,
-                egui::color_picker::Alpha::Opaque,
-            );
-            ui.separator();
-            ui.add(egui::Slider::new(&mut row.opacity, 0.1..=1.0).text("Opacity"));
-            ui.checkbox(&mut row.show_lines, "Mesh lines");
-            ui.horizontal(|ui| {
-                ui.label("Shading:");
-                ui.radio_value(&mut row.shading, Shading::Auto, "Default");
-                ui.radio_value(&mut row.shading, Shading::Flat, "Flat");
-                ui.radio_value(&mut row.shading, Shading::Lit, "Lit");
+        egui::Popup::context_menu(&sw)
+            .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+            .show(|ui| {
+                ui.label("Colour");
+                egui::color_picker::color_picker_color32(
+                    ui,
+                    &mut row.color,
+                    egui::color_picker::Alpha::Opaque,
+                );
+                ui.separator();
+                ui.add(egui::Slider::new(&mut row.opacity, 0.1..=1.0).text("Opacity"));
+                ui.checkbox(&mut row.show_lines, "Mesh lines");
+                ui.horizontal(|ui| {
+                    ui.label("Shading:");
+                    ui.radio_value(&mut row.shading, Shading::Auto, "Default");
+                    ui.radio_value(&mut row.shading, Shading::Flat, "Flat");
+                    ui.radio_value(&mut row.shading, Shading::Lit, "Lit");
+                });
+                if explicit {
+                    tools_menu(ui, &mut row.tools, &candidates);
+                }
             });
-        });
 
         // Delete button pinned right; the expression takes the remaining width (never more, so the panel
         // doesn't grow).
