@@ -1,0 +1,273 @@
+//! Expression list (REQ: UI-5, D-31): one row per expression with a colour swatch (click = show/hide,
+//! right-click = colour), typeset math unless being edited, live errors and a short "what is this" note.
+//!
+//! Keyboard: Enter adds a row below; ↑/↓ move between rows; Backspace in an empty row deletes it; Esc stops editing.
+
+use eframe::egui::{self, Color32, Id, Key, RichText, Sense, Stroke, Ui, Vec2};
+use nablab_math::statement_to_text;
+
+use crate::mathview::MathLabel;
+use crate::state::{Analysis, Document, plot_kind};
+
+/// Transient UI state of the list (not saved).
+#[derive(Clone, Debug, Default)]
+pub struct ListState {
+    /// Row being edited as plain text.
+    pub editing: Option<u64>,
+    /// Row whose text field should grab keyboard focus this frame.
+    pub focus: Option<u64>,
+}
+
+impl ListState {
+    pub fn edit(&mut self, id: u64) {
+        self.editing = Some(id);
+        self.focus = Some(id);
+    }
+}
+
+pub fn text_edit_id(row: u64) -> Id {
+    Id::unique(("expr_text", row))
+}
+
+enum Action {
+    InsertAfter(usize),
+    Remove(u64, usize),
+    Move(usize, isize),
+}
+
+pub fn show(ui: &mut Ui, doc: &mut Document, st: &mut ListState) {
+    ui.horizontal(|ui| {
+        ui.strong("Expressions");
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            if ui
+                .button("+")
+                .on_hover_text("Add an expression (or press Enter in a row)")
+                .clicked()
+            {
+                let id = doc.push_row("");
+                st.edit(id);
+            }
+        });
+    });
+    ui.separator();
+
+    let mut action = None;
+    let n = doc.rows.len();
+    egui::ScrollArea::vertical()
+        .auto_shrink([false, true])
+        .show(ui, |ui| {
+            for i in 0..n {
+                if let Some(a) = row_ui(ui, doc, st, i) {
+                    action = Some(a);
+                }
+                ui.separator();
+            }
+            // Clicking the empty space below the list starts a new row (Desmos-like).
+            let rest = ui.available_size().max(Vec2::new(0.0, 40.0));
+            let (_, resp) = ui.allocate_exact_size(rest, Sense::click());
+            if resp.clicked() {
+                match doc.rows.last() {
+                    Some(last) if last.text.trim().is_empty() => st.edit(last.id),
+                    _ => {
+                        let id = doc.push_row("");
+                        st.edit(id);
+                    }
+                }
+            }
+        });
+
+    match action {
+        Some(Action::InsertAfter(i)) => {
+            let id = doc.insert_row(i + 1, "");
+            st.edit(id);
+        }
+        Some(Action::Remove(id, i)) => {
+            doc.remove_row(id);
+            let prev = doc.rows[i.saturating_sub(1).min(doc.rows.len() - 1)].id;
+            st.edit(prev);
+        }
+        Some(Action::Move(i, d)) => {
+            let j = i as isize + d;
+            if j >= 0 && (j as usize) < doc.rows.len() {
+                st.edit(doc.rows[j as usize].id);
+            }
+        }
+        None => {}
+    }
+}
+
+fn swatch(ui: &mut Ui, color: Color32, visible: bool, index: usize) -> egui::Response {
+    let (rect, resp) = ui.allocate_exact_size(Vec2::splat(22.0), Sense::click());
+    let c = rect.center();
+    if visible {
+        ui.painter().circle_filled(c, 8.0, color);
+    } else {
+        ui.painter().circle_stroke(c, 7.0, Stroke::new(2.0, color));
+    }
+    if resp.hovered() {
+        ui.painter()
+            .circle_stroke(c, 10.0, Stroke::new(1.0, ui.visuals().weak_text_color()));
+    }
+    resp.widget_info(|| {
+        egui::WidgetInfo::selected(
+            egui::Role::CheckBox,
+            true,
+            visible,
+            format!("Show expression {}", index + 1),
+        )
+    });
+    resp.on_hover_text("Click to show/hide · right-click to change colour")
+}
+
+fn row_ui(ui: &mut Ui, doc: &mut Document, st: &mut ListState, i: usize) -> Option<Action> {
+    let mut action = None;
+    let row = &mut doc.rows[i];
+    let id = row.id;
+    let editing = st.editing == Some(id);
+
+    ui.horizontal(|ui| {
+        ui.weak(format!("{}", i + 1));
+        let sw = swatch(ui, row.color, row.visible, i);
+        if sw.clicked() {
+            row.visible = !row.visible;
+        }
+        egui::Popup::context_menu(&sw).show(|ui| {
+            ui.label("Colour");
+            egui::color_picker::color_picker_color32(
+                ui,
+                &mut row.color,
+                egui::color_picker::Alpha::Opaque,
+            );
+        });
+
+        // Delete button pinned right; the expression takes the remaining width (never more, so the panel
+        // doesn't grow).
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            if ui
+                .small_button("×")
+                .on_hover_text("Delete expression")
+                .clicked()
+            {
+                action = Some(Action::Remove(id, i));
+            }
+            ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                if editing {
+                    let resp = ui.add(
+                        egui::TextEdit::singleline(&mut row.text)
+                            .id(text_edit_id(id))
+                            .font(egui::TextStyle::Monospace)
+                            .hint_text("e.g. x^2 + y^2 + z^2 = 1")
+                            .desired_width(f32::INFINITY),
+                    );
+                    if st.focus == Some(id) {
+                        resp.request_focus();
+                        st.focus = None;
+                    }
+                    if resp.has_focus() {
+                        let (up, down, backspace, escape) = ui.input(|inp| {
+                            (
+                                inp.key_pressed(Key::ArrowUp),
+                                inp.key_pressed(Key::ArrowDown),
+                                inp.key_pressed(Key::Backspace),
+                                inp.key_pressed(Key::Escape),
+                            )
+                        });
+                        if up {
+                            action = Some(Action::Move(i, -1));
+                        } else if down {
+                            action = Some(Action::Move(i, 1));
+                        } else if backspace && row.text.is_empty() && resp_was_empty(ui, id) {
+                            action = Some(Action::Remove(id, i));
+                        } else if escape {
+                            resp.surrender_focus();
+                        }
+                    }
+                    remember_empty(ui, id, row.text.is_empty());
+                    if resp.lost_focus() {
+                        if ui.input(|inp| inp.key_pressed(Key::Enter)) {
+                            action = Some(Action::InsertAfter(i));
+                        } else if st.editing == Some(id) && action.is_none() {
+                            st.editing = None;
+                        }
+                    }
+                } else {
+                    let clicked = match row.analysis() {
+                        Analysis::Parsed {
+                            display, statement, ..
+                        } => {
+                            let text = statement_to_text(statement);
+                            // Long expressions scroll sideways instead of widening the panel.
+                            egui::ScrollArea::horizontal()
+                                .id_salt(("row_math", id))
+                                .show(ui, |ui| {
+                                    let resp = ui.add(
+                                        MathLabel::new(display).size(19.0).sense(Sense::click()),
+                                    );
+                                    resp.widget_info(|| {
+                                        egui::WidgetInfo::labeled(egui::Role::Label, true, &text)
+                                    });
+                                    resp.on_hover_cursor(egui::CursorIcon::Text).clicked()
+                                })
+                                .inner
+                        }
+                        Analysis::Empty => ui
+                            .add(
+                                egui::Label::new(RichText::new("Type an expression").weak())
+                                    .sense(Sense::click()),
+                            )
+                            .clicked(),
+                        Analysis::ParseError(_) => ui
+                            .add(
+                                egui::Label::new(RichText::new(&row.text).monospace())
+                                    .sense(Sense::click()),
+                            )
+                            .clicked(),
+                    };
+                    if clicked {
+                        st.edit(id);
+                    }
+                }
+            });
+        });
+    });
+
+    // Status lines: error, or what the row draws; live preview while editing.
+    let row = &mut doc.rows[i];
+    let color = row.color;
+    let analysis = row.analysis();
+    ui.horizontal(|ui| {
+        ui.add_space(44.0);
+        ui.vertical(|ui| {
+            if let Some(err) = analysis.error() {
+                ui.label(
+                    RichText::new(format!("⚠ {err}"))
+                        .small()
+                        .color(ui.visuals().error_fg_color),
+                );
+            } else if let Some(p) = analysis.plot() {
+                ui.label(
+                    RichText::new(plot_kind(p))
+                        .small()
+                        .color(color.gamma_multiply(0.9)),
+                );
+            }
+            if editing && let Analysis::Parsed { display, .. } = analysis {
+                ui.add(MathLabel::new(display).size(14.0));
+            }
+        });
+    });
+    action
+}
+
+/// Backspace deletes a row only if it was already empty before the key press (so deleting the last character
+/// doesn't also delete the row).
+fn resp_was_empty(ui: &Ui, id: u64) -> bool {
+    ui.data(|d| {
+        d.get_temp::<bool>(Id::unique(("expr_was_empty", id)))
+            .unwrap_or(false)
+    })
+}
+
+fn remember_empty(ui: &Ui, id: u64, empty: bool) {
+    ui.data_mut(|d| d.insert_temp(Id::unique(("expr_was_empty", id)), empty));
+}

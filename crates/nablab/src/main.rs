@@ -2,10 +2,12 @@
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")] // no console window on Windows release builds
 
-use nablab::{APP_NAME, NablabApp};
+use nablab::NablabApp;
 
 #[cfg(not(target_arch = "wasm32"))]
 fn main() -> eframe::Result {
+    use nablab::APP_NAME;
+
     env_logger::init();
 
     let options = eframe::NativeOptions {

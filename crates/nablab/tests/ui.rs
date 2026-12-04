@@ -1,0 +1,368 @@
+//! End-to-end UI tests (REQ: UI-1, UI-5, IN-6; D-28, D-30, D-31).
+
+#![allow(clippy::unwrap_used)]
+
+use eframe::egui::{self, Event, Key, Modifiers, MouseWheelUnit, PointerButton, Pos2, Vec2};
+use egui_kittest::{Harness, kittest::Queryable as _};
+use nablab::NablabApp;
+use nablab::camera::Projection;
+use nablab::state::Analysis;
+
+fn harness() -> Harness<'static, NablabApp> {
+    let mut h = Harness::builder()
+        .with_size(Vec2::new(1200.0, 800.0))
+        .build_ui_state(|ui, app: &mut NablabApp| app.show(ui), NablabApp::default());
+    h.run();
+    h
+}
+
+fn text_inputs(h: &Harness<'_, NablabApp>) -> usize {
+    h.query_all_by_role(egui::accesskit::Role::TextInput)
+        .count()
+}
+
+/// Types into the row currently being edited.
+fn type_expr(h: &mut Harness<'_, NablabApp>, text: &str) {
+    h.get_by_role(egui::accesskit::Role::TextInput)
+        .type_text(text);
+    h.run();
+}
+
+fn view_centre(h: &Harness<'_, NablabApp>) -> Pos2 {
+    h.get_by_label("3D view").rect().center()
+}
+
+#[test]
+fn starts_with_one_empty_row_ready_for_typing() {
+    let h = harness();
+    h.get_by_label("Nablab");
+    h.get_by_label("Expressions");
+    h.get_by_label("3D view");
+    assert_eq!(h.state().doc.rows.len(), 1);
+    assert_eq!(text_inputs(&h), 1);
+    assert!(h.get_by_role(egui::accesskit::Role::TextInput).is_focused());
+}
+
+#[test]
+fn typing_parses_live_and_shows_kind() {
+    let mut h = harness();
+    type_expr(&mut h, "x^2 + y^2 + z^2 = 1");
+    assert_eq!(h.state().doc.rows[0].text, "x^2 + y^2 + z^2 = 1");
+    h.get_by_label("implicit surface");
+    assert!(h.query_by_label_contains("⚠").is_none());
+}
+
+#[test]
+fn bad_input_shows_error_and_unsupported_input_explains_why() {
+    // REQ: T-1 negative cases
+    let mut h = harness();
+    type_expr(&mut h, "x + ");
+    h.get_by_label_contains("⚠");
+    let mut h = harness();
+    type_expr(&mut h, "a = 2");
+    h.get_by_label_contains("⚠");
+}
+
+#[test]
+fn enter_adds_a_row_and_leaving_shows_typeset_math() {
+    let mut h = harness();
+    type_expr(&mut h, "z = x y");
+    h.key_press(Key::Enter);
+    h.run();
+    assert_eq!(h.state().doc.rows.len(), 2);
+    assert_eq!(h.state().list.editing, Some(h.state().doc.rows[1].id));
+    // Row 1 is now typeset; its accessible label is the canonical text.
+    h.get_by_label("z = x * y");
+    type_expr(&mut h, "(1, 2, 3)");
+    h.key_press(Key::Escape);
+    h.run();
+    assert_eq!(h.state().list.editing, None);
+    h.get_by_label("(1, 2, 3)");
+    h.get_by_label("point");
+    // Clicking typeset math edits it again.
+    h.get_by_label("z = x * y").click();
+    h.run();
+    assert_eq!(h.state().list.editing, Some(h.state().doc.rows[0].id));
+    assert_eq!(text_inputs(&h), 1);
+}
+
+#[test]
+fn arrows_move_between_rows_and_backspace_deletes_empty_row() {
+    let mut h = harness();
+    type_expr(&mut h, "z = x");
+    h.key_press(Key::Enter);
+    h.run();
+    assert_eq!(h.state().doc.rows.len(), 2);
+    h.key_press(Key::ArrowUp);
+    h.run();
+    assert_eq!(h.state().list.editing, Some(h.state().doc.rows[0].id));
+    h.key_press(Key::ArrowDown);
+    h.run();
+    assert_eq!(h.state().list.editing, Some(h.state().doc.rows[1].id));
+    h.key_press(Key::Backspace);
+    h.run();
+    h.key_press(Key::Backspace);
+    h.run();
+    assert_eq!(h.state().doc.rows.len(), 1);
+    assert_eq!(h.state().list.editing, Some(h.state().doc.rows[0].id));
+}
+
+#[test]
+fn add_and_delete_buttons() {
+    let mut h = harness();
+    h.get_by_label("+").click();
+    h.run();
+    assert_eq!(h.state().doc.rows.len(), 2);
+    h.get_all_by_label("×").next().unwrap().click();
+    h.run();
+    assert_eq!(h.state().doc.rows.len(), 1);
+    // Deleting the last row leaves an empty one.
+    h.get_by_label("×").click();
+    h.run();
+    assert_eq!(h.state().doc.rows.len(), 1);
+}
+
+#[test]
+fn swatch_toggles_visibility() {
+    let mut h = harness();
+    assert!(h.state().doc.rows[0].visible);
+    h.get_by_label("Show expression 1").click();
+    h.run();
+    assert!(!h.state().doc.rows[0].visible);
+    h.get_by_label("Show expression 1").click();
+    h.run();
+    assert!(h.state().doc.rows[0].visible);
+}
+
+#[test]
+fn analysis_is_cached_per_row() {
+    let mut h = harness();
+    type_expr(&mut h, "sum_{n=1}^{4} n");
+    let row = &mut h.state_mut().doc.rows[0];
+    assert!(matches!(row.analysis(), Analysis::Parsed { .. }));
+    h.get_by_label("= 10");
+}
+
+// ------------------------------------------------------------------ 3D view (REQ: UI-1)
+
+#[test]
+fn left_drag_orbits_camera() {
+    let mut h = harness();
+    let yaw = h.state().view.camera.yaw;
+    let c = view_centre(&h);
+    h.drag_at(c);
+    h.run();
+    h.hover_at(c + Vec2::new(60.0, 20.0));
+    h.run();
+    h.drop_at(c + Vec2::new(60.0, 20.0));
+    h.run();
+    let cam = h.state().view.camera;
+    assert!((cam.yaw - yaw).abs() > 0.1, "yaw unchanged");
+    assert_eq!(
+        h.state().doc.view_box.ranges[0].width(),
+        20.0,
+        "ranges unchanged by rotation"
+    );
+}
+
+#[test]
+fn right_drag_pans_ranges() {
+    let mut h = harness();
+    let c = view_centre(&h);
+    h.hover_at(c);
+    h.run();
+    h.event(Event::PointerButton {
+        pos: c,
+        button: PointerButton::Secondary,
+        pressed: true,
+        modifiers: Modifiers::NONE,
+    });
+    h.run();
+    h.hover_at(c + Vec2::new(80.0, 0.0));
+    h.run();
+    h.event(Event::PointerButton {
+        pos: c + Vec2::new(80.0, 0.0),
+        button: PointerButton::Secondary,
+        pressed: false,
+        modifiers: Modifiers::NONE,
+    });
+    h.run();
+    let r = h.state().doc.view_box.ranges;
+    assert!(
+        r[0].center().abs() > 0.1 || r[1].center().abs() > 0.1,
+        "{r:?}"
+    );
+    assert!((r[0].width() - 20.0).abs() < 1e-9, "pan keeps the size");
+}
+
+fn wheel(h: &mut Harness<'_, NablabApp>, at: Pos2, dy: f32, modifiers: Modifiers) {
+    h.hover_at(at);
+    h.run();
+    h.event(Event::MouseWheel {
+        unit: MouseWheelUnit::Point,
+        delta: Vec2::new(0.0, dy),
+        phase: egui::TouchPhase::Move,
+        source: egui::MouseWheelSource::Unknown,
+        modifiers,
+    });
+    h.run();
+}
+
+#[test]
+fn scroll_zooms_axis_ranges_not_camera() {
+    // D-28: scrolling changes the ranges; the camera stays put.
+    let mut h = harness();
+    let c = view_centre(&h);
+    let cam = h.state().view.camera;
+    wheel(&mut h, c, 200.0, Modifiers::NONE);
+    let w = h.state().doc.view_box.ranges[0].width();
+    assert!(w < 20.0, "scrolling up zooms in: width {w}");
+    assert_eq!(h.state().view.camera, cam);
+    wheel(&mut h, c, -400.0, Modifiers::NONE);
+    assert!(h.state().doc.view_box.ranges[0].width() > 20.0);
+}
+
+#[test]
+fn ctrl_scroll_moves_camera() {
+    let mut h = harness();
+    let c = view_centre(&h);
+    let ranges = h.state().doc.view_box.ranges;
+    wheel(&mut h, c, -200.0, Modifiers::CTRL);
+    assert!(h.state().view.camera.distance > 1.0);
+    assert_eq!(h.state().doc.view_box.ranges, ranges);
+}
+
+#[test]
+fn double_click_resets_camera() {
+    // Short frames so the two clicks fall inside egui's double-click window.
+    let mut h = Harness::builder()
+        .with_size(Vec2::new(1200.0, 800.0))
+        .with_step_dt(1.0 / 60.0)
+        .build_ui_state(|ui, app: &mut NablabApp| app.show(ui), NablabApp::default());
+    h.run();
+    h.state_mut().view.camera.yaw = 2.0;
+    h.state_mut().view.camera.distance = 2.0;
+    let c = view_centre(&h);
+    h.hover_at(c);
+    h.run();
+    for pressed in [true, false, true, false] {
+        h.event(Event::PointerButton {
+            pos: c,
+            button: PointerButton::Primary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        });
+        h.step();
+    }
+    h.run();
+    assert_eq!(h.state().view.camera.distance, 1.0);
+    assert_ne!(h.state().view.camera.yaw, 2.0);
+}
+
+#[test]
+fn home_button_resets_ranges_and_camera() {
+    let mut h = harness();
+    h.state_mut().doc.view_box.translate([5.0, 5.0, 5.0]);
+    h.state_mut().view.camera.pitch = -1.0;
+    h.get_by_label("⌂").click();
+    h.run();
+    assert_eq!(h.state().doc.view_box.ranges[0].min(), -10.0);
+    assert_ne!(h.state().view.camera.pitch, -1.0);
+}
+
+// ------------------------------------------------------------------ settings (REQ: IN-6, D-29, D-30, D-32)
+
+fn open_settings(h: &mut Harness<'_, NablabApp>) {
+    h.get_by_label("⚙").click();
+    h.run();
+    h.get_by_label("Graph settings");
+}
+
+#[test]
+fn typed_axis_limits_apply_and_invalid_ones_are_rejected() {
+    let mut h = harness();
+    // Stop editing the expression row so the only text inputs are the range fields.
+    h.key_press(Key::Escape);
+    h.run();
+    open_settings(&mut h);
+    assert_eq!(text_inputs(&h), 6);
+    // x min field: select all, type 0.
+    let field = h
+        .get_all_by_role(egui::accesskit::Role::TextInput)
+        .next()
+        .unwrap();
+    field.focus();
+    h.run();
+    h.key_press_modifiers(Modifiers::COMMAND, Key::A);
+    h.get_all_by_role(egui::accesskit::Role::TextInput)
+        .next()
+        .unwrap()
+        .type_text("0");
+    h.run();
+    h.key_press(Key::Enter);
+    h.run();
+    let x = h.state().doc.view_box.ranges[0];
+    assert_eq!((x.min(), x.max()), (0.0, 10.0));
+
+    // Invalid: min above max is rejected with a message, range unchanged.
+    let field = h
+        .get_all_by_role(egui::accesskit::Role::TextInput)
+        .next()
+        .unwrap();
+    field.click();
+    h.run();
+    h.key_press_modifiers(Modifiers::COMMAND, Key::A);
+    h.get_all_by_role(egui::accesskit::Role::TextInput)
+        .next()
+        .unwrap()
+        .type_text("50");
+    h.run();
+    h.key_press(Key::Enter);
+    h.run();
+    assert_eq!(h.state().doc.view_box.ranges[0].min(), 0.0);
+    h.get_by_label_contains("less than");
+}
+
+#[test]
+fn settings_toggles() {
+    let mut h = harness();
+    open_settings(&mut h);
+    h.get_by_label("Orthographic").click();
+    h.run();
+    assert_eq!(h.state().view.camera.projection, Projection::Orthographic);
+    h.get_by_label("Lock aspect ratio (true proportions)")
+        .click();
+    h.run();
+    assert!(h.state().doc.view_box.lock_aspect);
+    for (label, get) in [
+        (
+            "Bounding box",
+            (|a: &NablabApp| a.doc.display.show_box) as fn(&NablabApp) -> bool,
+        ),
+        ("Tick labels", |a| a.doc.display.show_labels),
+        ("Axes through the origin", |a| a.doc.display.show_axes),
+        ("Grid on the xy-plane", |a| a.doc.display.show_grid),
+    ] {
+        assert!(get(h.state()));
+        h.get_by_label(label).click();
+        h.run();
+        assert!(!get(h.state()), "{label}");
+    }
+}
+
+#[test]
+fn range_fields_follow_zoom() {
+    // D-28: axis-limit fields update live while zooming.
+    let mut h = harness();
+    h.key_press(Key::Escape);
+    h.run();
+    open_settings(&mut h);
+    let c = view_centre(&h) + Vec2::new(-200.0, 100.0);
+    wheel(&mut h, c, 300.0, Modifiers::NONE);
+    let min = h.state().doc.view_box.ranges[0].min();
+    let shown = nablab::views::viewport3d::format_limit(min);
+    assert!(
+        h.query_all_by_value(&shown).count() >= 1,
+        "fields show {shown}"
+    );
+}

@@ -1,8 +1,14 @@
-//! Nablab application (egui/eframe). Shared by the native binary and the web build.
+//! Nablab application crate: egui UI, wgpu rendering and the native/web entry points.
 
 mod app;
+pub mod camera;
+pub mod mathview;
+pub mod ranges;
+pub mod render;
+pub mod state;
+pub mod ui;
+pub mod views;
 
 pub use app::NablabApp;
 
-/// Window / page title.
 pub const APP_NAME: &str = "Nablab";

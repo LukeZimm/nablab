@@ -1,47 +1,110 @@
-//! Top-level application state and layout.
-//!
-//! M0 shell: expression panel on the left, placeholder 3D view in the centre.
-//! The real expression list (M2), viewports (M2) and docking (M7) replace these placeholders.
+//! Top-level application state and layout: expression list on the left, 3D view in the centre.
 
-use eframe::egui;
+use eframe::egui::{self, Align2, Vec2};
+
+use crate::mathview::install_fonts;
+use crate::state::Document;
+use crate::ui::expr_list::{self, ListState};
+use crate::ui::settings::{self, SettingsState};
+use crate::views::{View3d, viewport3d};
 
 /// Root application state.
-#[derive(Default)]
 pub struct NablabApp {
-    /// Raw text of the single placeholder expression row (replaced by the expression list in M2).
-    pub draft_expression: String,
+    pub doc: Document,
+    pub list: ListState,
+    pub view: View3d,
+    pub settings: SettingsState,
+    /// What the 3D view did last frame (for tests and, later, re-meshing).
+    pub last_interaction: viewport3d::Interaction,
+    fonts_installed: bool,
+}
+
+impl Default for NablabApp {
+    fn default() -> Self {
+        let doc = Document::default();
+        let mut list = ListState::default();
+        list.edit(doc.rows[0].id);
+        Self {
+            doc,
+            list,
+            view: View3d::new(0),
+            settings: SettingsState::default(),
+            last_interaction: viewport3d::Interaction::default(),
+            fonts_installed: false,
+        }
+    }
 }
 
 impl NablabApp {
     /// Called once by eframe when the window/canvas is created.
-    pub fn new(_cc: &eframe::CreationContext<'_>) -> Self {
-        Self::default()
+    pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
+        install_fonts(&cc.egui_ctx);
+        if let Some(rs) = &cc.wgpu_render_state {
+            crate::render::install(rs);
+        } else {
+            log::warn!("no wgpu render state: 3D views will be blank");
+        }
+        Self {
+            fonts_installed: true,
+            ..Self::default()
+        }
     }
 
     /// Draws the whole UI. Separate from [`eframe::App::ui`] so tests can drive it without a `Frame`.
     pub fn show(&mut self, ui: &mut egui::Ui) {
+        if !self.fonts_installed {
+            install_fonts(ui.ctx());
+            self.fonts_installed = true;
+        }
+
         egui::Panel::left("expressions")
             .resizable(true)
-            .default_size(280.0)
+            .default_size(340.0)
+            .min_size(220.0)
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
                     ui.heading(crate::APP_NAME);
-                    ui.weak(format!("v{}", nablab_mesh::math_version()));
+                    ui.weak(format!("v{}", nablab_math::VERSION));
                 });
-                ui.separator();
-                ui.label("Expressions");
-                ui.add(
-                    egui::TextEdit::singleline(&mut self.draft_expression)
-                        .hint_text("x^2 + y^2 + z^2 = 1")
-                        .desired_width(f32::INFINITY),
-                );
+                ui.add_space(4.0);
+                expr_list::show(ui, &mut self.doc, &mut self.list);
             });
 
-        egui::CentralPanel::default().show(ui, |ui| {
-            ui.centered_and_justified(|ui| {
-                ui.label("3D view (coming in M2)");
+        egui::CentralPanel::default()
+            .frame(egui::Frame::NONE.fill(ui.visuals().extreme_bg_color))
+            .show(ui, |ui| {
+                let rect = ui.max_rect();
+                self.last_interaction = viewport3d::show(
+                    ui,
+                    rect,
+                    &mut self.view,
+                    &mut self.doc.view_box,
+                    self.doc.display,
+                );
+
+                // Overlay buttons, top-right of the view.
+                let size = Vec2::new(30.0, 30.0);
+                let settings_rect =
+                    Align2::RIGHT_TOP.align_size_within_rect(size, rect.shrink(8.0));
+                let home_rect = settings_rect.translate(Vec2::new(-size.x - 6.0, 0.0));
+                let gear = ui
+                    .put(
+                        settings_rect,
+                        egui::Button::new("⚙").selected(self.settings.open),
+                    )
+                    .on_hover_text("Graph settings");
+                if gear.clicked() {
+                    self.settings.open = !self.settings.open;
+                }
+                let home = ui
+                    .put(home_rect, egui::Button::new("⌂"))
+                    .on_hover_text("Reset view (ranges and camera)");
+                if home.clicked() {
+                    settings::reset_view(&mut self.doc.view_box, &mut self.view);
+                }
             });
-        });
+
+        settings::window(ui.ctx(), &mut self.settings, &mut self.doc, &mut self.view);
     }
 }
 

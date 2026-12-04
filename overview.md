@@ -7,7 +7,7 @@
 > decisions, structure, or status. The owner (Luke) has final say on all design decisions — agents
 > **propose** (options + pros/cons + ★ recommendation) and record the owner's choice in §12 before implementing.
 
-Last updated: 2026-12-03 · Phase: **M1 done (expression engine) — next M2 (3D viewport)**
+Last updated: 2026-12-04 · Phase: **M2 done (3D view, expression list) — next M3 (explicit surfaces)**
 
 ---
 
@@ -65,8 +65,9 @@ Non-goals (for now, unless owner changes them)
 | Website | https://lukezimm.github.io/nablab/ (deployed at milestones: tag `mN`/`vX.Y.Z` or manual run, D-25) |
 | App | ✅ M0 shell runs natively and in the browser (verified headless Chromium) |
 | Math engine (M1) | ✅ lexer (natural + LaTeX), Pratt parser, text/LaTeX printers, tape compiler (fold + CSE), f64/Interval/Dual evaluation, classification. ~5.3k lines incl. tests; 50+ tests incl. property tests |
+| 3D view + expression list (M2) | ✅ wgpu offscreen MSAA view (thick-line shader), turntable camera (perspective/ortho), cube box + aspect lock, grid, origin axes, tick labels, axis gizmo, scroll = zoom ranges, settings window (typed limits accepting `2pi` etc.), expression rows with typeset math (own typesetter + bundled STIX Two Math subset), live errors, kind/value line. 41 unit + 17 kittest UI tests. wasm 5.7 MB / 2.35 MB gzipped |
 
-Next action: start **M2** (§11): wgpu 3D viewport, camera, axes/grid, axis limits, expression list with rendered preview.
+Next action: **M3** (§11): explicit surfaces — adaptive quadtree meshing, discontinuities, D-34 surface style, job system.
 
 ---
 
@@ -165,13 +166,18 @@ nablab/
 │      ├─ tests/              # egui_kittest end-to-end UI tests
 │      ├─ main.rs             # native entry (run_native) + wasm entry (WebRunner on #nablab_canvas)
 │      ├─ lib.rs / app.rs     # NablabApp; `show(ui)` is the testable UI entry point
-│      ├─ state.rs            # document model (expressions, settings, layout) — serde JSON
-│      ├─ ui/                 # expression list, text editor, toolbar, settings, inspector
-│      ├─ mathview/           # (M2) math typesetting of the AST with egui; reused by future WYSIWYG
-│      ├─ views/              # 3D viewport, 2D viewport, docking layout
-│      ├─ render/             # wgpu pipelines, WGSL shaders, GPU buffers, PNG export
-│      ├─ camera.rs           # turntable camera, projection math
+│      ├─ state.rs            # document model (rows + cached parse/classify, ranges, display) — serde JSON in M9
+│      ├─ mathview/           # typesetter: mod.rs AST→display tree, layout.rs boxes (TeX-like, testable with a
+│      │                      #   fake font), widget.rs egui painting + font registration (reused by future WYSIWYG)
+│      ├─ views/              # viewport3d.rs: input, box/grid/axes/ticks/labels/gizmo; (M7) 2D views, docking
+│      ├─ render/             # wgpu: per-view offscreen MSAA target, lines.wgsl (screen-space thick lines),
+│      │                      #   blit.wgsl (copy into egui's pass); (M3) surfaces; (M9) PNG export
+│      ├─ camera.rs           # turntable camera, projection math, project/unproject/rays
+│      ├─ ranges.rs           # axis ranges (ViewBox), world⇄box mapping, zoom/pan of ranges, nice ticks
+│      ├─ ui/                 # expr_list.rs (rows, keyboard), settings.rs (graph settings window)
+│      ├─ assets/fonts/       # NablabMath-Regular.ttf (STIX Two Math subset, OFL-1.1) + OFL.txt
 │      └─ jobs.rs             # meshing scheduler, cache, cancellation
+├─ tools/subset-math-font.sh  # regenerates the bundled math font subset (pyftsubset)
 └─ .github/workflows/         # ci.yml (fmt, clippy, deny, tests on Linux/Windows/macOS, web build), pages.yml (deploy)
 ```
 Why split: math/mesh crates compile and test fast without GPU/UI, are deterministic, and hold most tests.
@@ -374,6 +380,10 @@ Commands (created in M0): `cargo test --workspace`, `cargo clippy --workspace --
   distributed binary/website must include their copyright + licence notices.
 - Project is source-available, not open source, for now (D-21, PolyForm Strict): **no GPL/AGPL/LGPL dependencies** (would force the app open). MPL-2.0 deps
   only if unmodified. Permissive (MIT/Apache/BSD/Zlib) preferred.
+- Bundled font (D-33): `crates/nablab/assets/fonts/NablabMath-Regular.ttf` is a subset of **STIX Two Math 2.13**
+  (SIL OFL-1.1). A subset is a "Modified Version", so it is renamed "Nablab Math" and ships with `OFL.txt`; the
+  M10 notices dialog must list it. Regenerate with `tools/subset-math-font.sh` (add code points there when new
+  symbols/icons are needed — egui 0.38's default fonts have no emoji/icon glyphs, so UI icons ⌂ ⚙ ⚠ ↺ live in it).
 - `cargo-deny` (in CI since M0) rejects licences outside the allowlist in `deny.toml`. M10 adds `cargo-about`
   (generates a third-party notices file shown in an in-app "About → Licences" dialog and shipped with releases).
 
@@ -385,7 +395,7 @@ Commands (created in M0): `cargo test --workspace`, `cargo clippy --workspace --
 |---|---|---|
 | M0 ✅ | git init + public GitHub repo, PolyForm Strict LICENSE + CONTRIBUTING note, workspace skeleton (3 crates), CI (test/clippy/fmt/wasm + licence check), Pages deploy, eframe+wgpu window native & web, CLAUDE.md | Empty app runs on desktop & in browser via Pages; CI green |
 | M1 ✅ | Expression engine: natural lexer, LaTeX-subset lexer, Pratt parser, AST, errors, LaTeX emitter, tape, f64/Interval/Dual eval, classification | ≥100-case parser table; LaTeX round trip; property tests |
-| M2 | 3D viewport: wgpu render-to-texture, turntable camera, axes/grid/labels, bounding box, axis-limit inputs, expression list UI with plain-text editor + rendered preview | Orbit/pan/zoom works; kittest camera & UI tests |
+| M2 ✅ | 3D viewport: wgpu render-to-texture, turntable camera, axes/grid/labels, bounding box, axis-limit inputs, expression list UI with plain-text editor + rendered preview | Orbit/pan/zoom works; kittest camera & UI tests |
 | M3 | Explicit surfaces: adaptive quadtree, discontinuity handling, colours, lighting, job system (threads + time-slicing) | `z=x²−y²`, `z=tan x`, hemisphere render correctly |
 | M4 | Implicit surfaces (per D-06), impossible-plot diagnostics, extrusion, cylindrical/spherical | Sphere/torus/cylinder/`sin(x)y=cos(zy)`; §9 meshing tests |
 | M5 | Parametric curves & surfaces, points, restrictions `{}` | |
@@ -440,12 +450,27 @@ Never silently change a decided item; if it must change, ask the owner and recor
 | D-22 | Project folder | Stay in `~/Sync/…` for now (owner accepted). | Revisit if sync of `target/` becomes a problem. |
 
 ### Pending
+**D-35 — M2 defaults chosen by the agent (implemented; owner to review, change on request)**
+- xy grid drawn on z = 0 (or the box floor if 0 is out of range), on by default; grid lines at the tick spacing.
+- Row colour palette: red, blue, green, purple, orange, teal (cycled by row id).
+- Row keys: Enter = new row below, ↑/↓ = move between rows, Backspace in an empty row = delete it, Esc = stop editing;
+  clicking empty space under the list starts a new row; "+" button; "×" deletes (one empty row always remains).
+- Swatch: click = show/hide, right-click = colour picker. Under each row: error (red) or what it draws / its value.
+- Piecewise displayed as stacked cases with "if …" / "otherwise"; `d/dx` shown as ∂ when the body has several variables.
+- Tick labels: x/y on the lowest box edges on screen, z on the leftmost vertical edge; axis names at the + ends.
+- Camera: 30° vertical FOV, default view azimuth 30°, elevation 22°; double-click resets the camera; "⌂" resets ranges
+  and camera; gizmo (bottom-left) click = look along that axis.
+
 **D-27 — Remaining M1 syntax defaults (implemented; not yet reviewed by owner, change on request)**
 - `root(n, x)` argument order (index first) · no scientific notation, `e` always Euler's number · Σ/Π limit 10 000 terms.
 
 ---
 
 ## 13. Open questions
+- **Pinch vs Ctrl+scroll on the web (D-28):** browsers report a trackpad pinch as Ctrl+wheel, so on the website a pinch
+  currently moves the camera instead of zooming the ranges (native apps get a real pinch event and behave per D-28).
+  Options: (a) keep as is; (b) on web treat Ctrl+wheel as range zoom and use another modifier (e.g. Alt+scroll) for
+  the camera everywhere ★; (c) same as (b) but only on web.
 - Keyboard-only workflow / accessibility expectations?
 
 ---
@@ -474,6 +499,13 @@ Never silently change a decided item; if it must change, ask the owner and recor
 - Web build size at M0: 5.3 MB wasm, 2.1 MB gzipped (budget 6 MB gzipped).
 - Iterate locally (D-25): `cargo test --workspace`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo fmt --all`,
   `cargo run -p nablab`, `~/.cargo/bin/trunk serve` in `crates/nablab`. Don't wait on CI/Pages between small steps.
+- **Testing gotchas (M2):** kittest panics on any glyph missing from the fonts (good: catches tofu) — add code points
+  to the font subset script. Kittest's default frame step is 0.25 s, longer than egui's double-click window: use
+  `with_step_dt(1/60)` for double-click tests. egui reports `lost_focus()` on two consecutive frames, so commit-on-blur
+  logic must track focus itself (see `ui/settings.rs`). kittest's accessibility check requires every widget to have
+  a name (TextEdits get one from `hint_text`).
+- Web screenshots with typing: `playwright-core` + system `/usr/bin/chromium` (script kept outside the repo); typing
+  works after clicking into the canvas.
 - Headless check of the web build: serve `dist/` and run `chromium --headless=new --enable-unsafe-swiftshader --screenshot …`.
 
 ## 15. Conventions for contributors/agents
