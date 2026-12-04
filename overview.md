@@ -62,7 +62,7 @@ Non-goals (for now, unless owner changes them)
 | Requirements captured | ✅ (§3, Appendix A) |
 | Design decisions | ✅ all v1 decisions made |
 | Repo / workspace skeleton | ✅ https://github.com/LukeZimm/nablab (public), 3-crate workspace, CI + Pages workflows |
-| Website | https://lukezimm.github.io/nablab/ (deployed by `pages.yml` on push to main) |
+| Website | https://lukezimm.github.io/nablab/ (deployed at milestones: tag `mN`/`vX.Y.Z` or manual run, D-25) |
 | App | ✅ M0 shell runs natively and in the browser (verified headless Chromium); 4 tests pass |
 
 Next action: start **M1** (§11).
@@ -348,7 +348,7 @@ Commands (created in M0): `cargo test --workspace`, `cargo clippy --workspace --
 
 ### 10.2 Web (DEP-2)
 - `trunk build --release` → static `dist/`; wasm profile `opt-level = "s"` + `wasm-opt`.
-- Deployed to **GitHub Pages** by Actions on push to main (D-14). wgpu uses WebGPU, falling back to WebGL2.
+- Deployed to **GitHub Pages** by Actions at milestones: push a tag (`git tag m1 && git push origin m1`) or run the workflow manually (D-25). wgpu uses WebGPU, falling back to WebGL2.
 
 ### 10.3 Performance budgets (proposed — owner may adjust)
 | Metric | Target |
@@ -419,6 +419,7 @@ Never silently change a decided item; if it must change, ask the owner and recor
 | D-21 | Licence | **Public GitHub repo under PolyForm Strict 1.0.0** (noncommercial use only; no modification, no redistribution). Revisit (loosen) when ready to publish. `CONTRIBUTING.md`: not accepting contributions yet. | Options analysed with owner: MIT/Apache, MPL-2.0, GPL-3.0/AGPL-3.0, PolyForm Noncommercial, PolyForm Shield (lean: Shield or Noncommercial + trademark policy for the name; contributor terms if accepting code). |
 | D-24 | Name | **Nablab** (∇ nabla + lab). Repo `nablab`; crates `nablab-math`, `nablab-mesh`, `nablab` (app). | Quick web search found no conflict; do a USPTO/app-store trademark check before publishing. Alternatives researched: Gradiform, Quadriform, Gradica. |
 | D-23 | Web hosting | **GitHub Pages** (free, repo is public). | |
+| D-25 | Dev workflow | **Iterate by compiling/testing locally on the owner's machine; deploy Pages only at larger milestones** (tag push `mN`/`vX.Y.Z` or manual `workflow_dispatch`). CI still runs on push to main. | Owner request 2026-12-03: Pages/CI round-trips are slow. |
 | D-22 | Project folder | Stay in `~/Sync/…` for now (owner accepted). | Revisit if sync of `target/` becomes a problem. |
 
 ### Pending
@@ -453,6 +454,8 @@ Never silently change a decided item; if it must change, ask the owner and recor
   so `crates/nablab/index.html` passes `data-wasm-opt-params="--enable-…"`. Keep that list in sync if wasm-opt errors.
 - Owner's machine: `~/.cargo/bin` is not on `PATH` (cargo comes from the system package), so `trunk` is at `~/.cargo/bin/trunk`.
 - Web build size at M0: 5.3 MB wasm, 2.1 MB gzipped (budget 6 MB gzipped).
+- Iterate locally (D-25): `cargo test --workspace`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo fmt --all`,
+  `cargo run -p nablab`, `~/.cargo/bin/trunk serve` in `crates/nablab`. Don't wait on CI/Pages between small steps.
 - Headless check of the web build: serve `dist/` and run `chromium --headless=new --enable-unsafe-swiftshader --screenshot …`.
 
 ## 15. Conventions for contributors/agents
