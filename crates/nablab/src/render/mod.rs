@@ -24,6 +24,8 @@ pub const OFFSCREEN_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unor
 pub const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 /// Preferred MSAA sample count (falls back to 1 where unsupported).
 pub const MSAA: u32 = 4;
+/// View id of the offscreen export render (PNG at a chosen size, D-48).
+pub const EXPORT_VIEW_ID: u64 = u64::MAX;
 /// Depth nudge (NDC units) so mesh lines win against the surface they lie on.
 pub const MESH_LINE_BIAS: f32 = 6e-4;
 /// Smaller nudge for decorations so the grid stays visible on a surface lying in the grid plane.
@@ -512,6 +514,11 @@ impl SceneRenderer {
         }
     }
 
+    /// Frees a view's offscreen target (the export's, once it is drawn).
+    pub fn drop_target(&mut self, id: u64) {
+        self.targets.remove(&id);
+    }
+
     /// Makes sure the view has a target of the right size.
     fn ensure_target(&mut self, device: &wgpu::Device, id: u64, size: [u32; 2]) {
         if self.targets.get(&id).is_none_or(|t| t.size != size) {
@@ -700,8 +707,11 @@ impl SceneRenderer {
         for o in &frame.objects {
             self.ensure_object(device, queue, o);
         }
-        self.objects
-            .retain(|id, _| frame.objects.iter().any(|o| o.id == *id));
+        // (An export draws one view: it must not drop what other views show.)
+        if frame.view_id != EXPORT_VIEW_ID {
+            self.objects
+                .retain(|id, _| frame.objects.iter().any(|o| o.id == *id));
+        }
 
         let max = device.limits().max_texture_dimension_2d;
         let size = [frame.size_px[0].min(max), frame.size_px[1].min(max)];

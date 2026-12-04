@@ -252,7 +252,10 @@ fn alt_scroll_moves_camera_and_ctrl_scroll_zooms_ranges() {
     assert!(h.state().doc.view_box.ranges[0].width() < 19.0);
     h.event(Event::Zoom(0.5));
     h.run();
-    assert!(h.state().doc.view_box.ranges[0].width() > 19.0, "pinch out zooms out");
+    assert!(
+        h.state().doc.view_box.ranges[0].width() > 19.0,
+        "pinch out zooms out"
+    );
     assert_eq!(h.state().view.camera, cam);
 }
 
@@ -795,12 +798,12 @@ fn the_layout_is_saved_with_the_graph() {
 }
 
 #[test]
-fn export_png_takes_a_screenshot_of_the_active_view() {
-    // REQ: UI-9, D-39 (the crop/encode step is unit-tested in export.rs)
+fn export_png_asks_for_a_size_then_draws_the_view_offscreen() {
+    // REQ: UI-9, D-48 (sizes and read-back are unit-tested in export.rs; the GPU path in export_png_on_the_gpu)
     let mut h = harness();
     h.key_press(Key::Escape);
     h.run();
-    assert!(!h.state().exporter.busy());
+    assert!(h.state().exporter.dialog.is_none());
     h.event(Event::Key {
         key: Key::E,
         physical_key: None,
@@ -809,9 +812,127 @@ fn export_png_takes_a_screenshot_of_the_active_view() {
         modifiers: Modifiers::COMMAND | Modifiers::SHIFT,
     });
     h.run();
-    assert!(h.state().exporter.busy(), "screenshot requested");
-    // While it is taken, the view's buttons are left out of the picture.
-    assert!(h.query_by_label("⌂").is_none());
+    let d = h.state().exporter.dialog.clone().expect("size dialog");
+    // Starts at twice the view's size.
+    assert_eq!(
+        d.size,
+        [
+            (d.view.x * 2.0).round() as u32,
+            (d.view.y * 2.0).round() as u32
+        ]
+    );
+    h.get_by_label("1920 × 1080").click();
+    h.run();
+    assert_eq!(
+        h.state().exporter.dialog.as_ref().unwrap().size,
+        [1920, 1080]
+    );
+    h.get_by_label("Cancel").click();
+    h.run();
+    assert!(h.state().exporter.dialog.is_none() && !h.state().exporter.busy());
+
+    // Without a GPU (this harness) the export says why it failed.
+    h.event(Event::Key {
+        key: Key::E,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: Modifiers::COMMAND | Modifiers::SHIFT,
+    });
+    h.run();
+    h.get_by_label("Export").click();
+    h.run();
+    let msg = h.state().files.message.clone();
+    assert!(
+        msg.as_ref()
+            .is_some_and(|(m, err)| *err && m.contains("no GPU")),
+        "{msg:?}"
+    );
+}
+
+/// Whether wgpu finds any adapter here (CI machines without a GPU or software renderer skip GPU tests).
+fn have_gpu() -> bool {
+    use eframe::egui_wgpu::wgpu;
+    let instance =
+        wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());
+    let found = !pollster::block_on(instance.enumerate_adapters(wgpu::Backends::all())).is_empty();
+    if !found {
+        eprintln!("no GPU adapter: skipping");
+    }
+    found
+}
+
+#[test]
+fn export_png_on_the_gpu() {
+    // REQ: UI-9 ("PNG of given size produced"), D-48: the view drawn offscreen at the chosen size, with its labels.
+    if !have_gpu() {
+        return;
+    }
+    let out = std::sync::Arc::new(std::sync::Mutex::new(Vec::<(String, Vec<u8>)>::new()));
+    let sink = out.clone();
+    let mut h = Harness::builder()
+        .with_size(Vec2::new(1000.0, 700.0))
+        .with_max_steps(16)
+        // egui_dock's splitter (two docked views) has no accessible name.
+        .with_accessibility_check(false)
+        .wgpu()
+        .build_eframe(move |cc| {
+            let mut app = NablabApp::new(cc);
+            let sink = sink.clone();
+            app.png_sink = Some(Box::new(move |name: &str, png: &[u8]| {
+                sink.lock().unwrap().push((name.to_owned(), png.to_vec()));
+            }));
+            app
+        });
+    h.run();
+    type_expr(&mut h, "z = x^2/10 - y^2/10");
+    h.key_press(Key::Enter);
+    h.run();
+    type_expr(&mut h, "slice z = 1");
+    h.key_press(Key::Escape);
+    let row = h.state().doc.rows[0].id;
+    for _ in 0..100 {
+        h.run();
+        if !h.state().jobs.busy(row) {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    let slice = nablab::views::Tab::Slice(h.state().doc.rows[1].id);
+    let main = nablab::views::Tab::View3d(0);
+    for (tab, size, file) in [
+        (main, [640u32, 360u32], "nablab-3d.png"),
+        (main, [300, 500], "nablab-3d.png"),
+        (slice, [400, 400], "nablab-slice-2.png"),
+    ] {
+        let ctx = h.ctx.clone();
+        h.state_mut().export(&ctx, tab);
+        h.run();
+        h.state_mut().exporter.dialog.as_mut().unwrap().size = size;
+        h.get_by_label("Export").click();
+        h.run();
+        h.run();
+        let (name, png) = out.lock().unwrap().pop().expect("exported");
+        if let Ok(dir) = std::env::var("NABLAB_TEST_OUT") {
+            // To look at the images: NABLAB_TEST_OUT=<dir> cargo test --test ui export_png_on_the_gpu
+            std::fs::write(format!("{dir}/{}x{}-{name}", size[0], size[1]), &png).unwrap();
+        }
+        assert_eq!(name, file);
+        let decoder = png::Decoder::new(std::io::Cursor::new(&png));
+        let mut reader = decoder.read_info().unwrap();
+        let (w, ht) = (reader.info().width, reader.info().height);
+        assert_eq!([w, ht], size);
+        let mut buf = vec![0; reader.output_buffer_size().unwrap()];
+        reader.next_frame(&mut buf).unwrap();
+        let px: Vec<&[u8]> = buf.chunks(4).collect();
+        assert!(px.iter().all(|p| p[3] == 255), "opaque");
+        // Background, the surface's colour, lines and anti-aliased text: many distinct colours.
+        let distinct: std::collections::HashSet<&[u8]> = px.iter().copied().collect();
+        assert!(distinct.len() > 100, "{} colours", distinct.len());
+        let bg = px[0];
+        let drawn = px.iter().filter(|p| **p != bg).count();
+        assert!(drawn > px.len() / 20, "{drawn} drawn pixels");
+    }
 }
 
 fn click_at(h: &mut Harness<'_, NablabApp>, pos: Pos2) {

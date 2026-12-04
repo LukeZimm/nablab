@@ -7,7 +7,7 @@
 > decisions, structure, or status. The owner (Luke) has final say on all design decisions — agents
 > **propose** (options + pros/cons + ★ recommendation) and record the owner's choice in §12 before implementing.
 
-Last updated: 2026-12-04 · Phase: **M8 done + deployed (m8); release workflow ready; next M10: PNG at a chosen size (needs §13 answer)**
+Last updated: 2026-12-04 · Phase: **M8 done + deployed (m8); release workflow ready; PNG at a chosen size done (D-48); next: rest of M10 (docs), then v0.1.0 (D-49)**
 
 ---
 
@@ -71,10 +71,10 @@ Non-goals (for now, unless owner changes them)
 | Parametric (M5) | ✅ one (u,v) quadtree mesher for explicit **and** parametric surfaces (incl. polar forms `ρ = f(θ,φ)`, `r = f(θ,z)`, `z = f(r,θ)`); adaptive curve mesher (thick lines); points as round dots; editable `0 ≤ t ≤ 1` bounds under tuple rows (any constant expression, e.g. `2pi`); restrictions on tuples `(…){t < 3}`; translucent surfaces drawn back faces first, then front faces. 147 tests |
 | Inspection (M6) | ✅ hover readout (x, y, z) next to the cursor; click pins a marker + card (point, F/∇F or ∂z/∂x, ∂z/∂y or u, v, normal) — picks refined onto the exact surface; points say on/off each surface (F when off); lines `x = a, y = b` are drawn and list/mark their intersections with each surface. BVH ray casting, interval root isolation along lines, Newton in (u, v, t) for parametric surfaces. 157 tests |
 | Slices & docking (M7) | ✅ `slice <plane>` rows: translucent plane + darker slice curves in 3D, offset slider (↺ reset), 2D slice view (pan/zoom/double-click fit, grid, real axis names when axis-aligned) with projection modes *slice only* / *shadow* (projected triangles + silhouette; curves projected) / *contours* (~10 parallel slices, fainter with distance). Marching squares on an interval-pruned 2D lattice; parametric surfaces contoured in (u, v); curve–plane crossings as points. Docking (egui_dock, D-37): views are tabs that can be split, re-arranged or dragged out into floating windows; View menu: *New 3D view* (own camera) and presets *Side by side / Stacked / Grid (2×2) / All in tabs*; the layout and extra cameras are saved in the graph file. 208 tests |
-| Files & theme (M9, partial) | ✅ File menu (Open… Ctrl+O, Save Ctrl+S, Save as… Ctrl+Shift+S) + drag-and-drop: versioned JSON graph files (rows with colours/options/bounds/slice settings, ranges, camera, display toggles); native system dialogs (rfd), web download / browser file picker (verified in Chromium); clear messages for bad/newer files. Theme System/Light/Dark in Graph settings (D-16). Row menu *Copy as LaTeX* / *Copy as text* (IN-7). PNG export (D-39, interim): File → *Export view as PNG…* (Ctrl+Shift+E, the 3D view last used) or a tab's right-click menu → a screenshot cropped to the view at screen resolution, buttons/hover tips left out (verified as a download in Chromium). 211 tests |
+| Files & theme (M9, partial) | ✅ File menu (Open… Ctrl+O, Save Ctrl+S, Save as… Ctrl+Shift+S) + drag-and-drop: versioned JSON graph files (rows with colours/options/bounds/slice settings, ranges, camera, display toggles); native system dialogs (rfd), web download / browser file picker (verified in Chromium); clear messages for bad/newer files. Theme System/Light/Dark in Graph settings (D-16). Row menu *Copy as LaTeX* / *Copy as text* (IN-7). PNG export at a chosen size (D-48): File → *Export view as PNG…* (Ctrl+Shift+E, the 3D view last used) or a tab's right-click menu → size dialog (width × height, presets) → the view is drawn again offscreen at that size and shape with its labels (verified natively and as a download in Chromium/WebGL). 211 tests |
 | Calculus operators + learning tools (M8) | ✅ symbolic `d/dx`, `∂`, `∇` (diff.rs: all built-in functions, piecewise/restrictions, Leibniz rule for ∫, Σ/Π; polar bodies differentiated in Cartesian form) + simplifier (like terms/factors, small fractions); rows show the worked-out result (`z = d/dx(x²y)/5` → `z = 2xy/5`); ∇ rows show the vector and say vector fields aren't plotted yet; numeric definite ∫ (composite Gauss–Legendre unrolled into the tape — works on f64/interval/dual, nested, variable limits); math toolbar (√ ∛ \|x\| d/dx ∂/∂y ∇ ∫ Σ Π piecewise) inserting templates at the cursor with the sample selected or wrapping the selection. Learning tools (D-41; calculus.rs engine + learn.rs): the pinned point's card toggles tangent plane (any surface), traces with tangent lines, gradient arrow and directional derivative (slider or drag the arrow's tip), each with its formula and numbers (`tangent plane: z = 9 + 2(x − 1) + 8(y − 2)`); an explicit surface's row menu adds level curves on the box floor, a gradient field, critical points (max/min/saddle/inconclusive via the Hessian, critical curves detected) and extrema on another row's curve (Lagrange, bordered Hessian); row tools are saved in the graph file (verified in Chromium). 219 tests |
 
-Next action: M9 polish, then M10 (offscreen PNG at a chosen size, release packaging, notices — needs `cargo-about`, see §10.4). Owner review pending for the agent defaults D-40, D-42, D-44, D-45, D-46, D-47 (§12).
+Next action: rest of M10 (docs, performance check), then tag v0.1.0 (D-49). Owner review pending for the agent defaults D-40, D-42, D-44, D-46, D-47, D-51 (§12).
 
 ---
 
@@ -183,7 +183,8 @@ nablab/
 │      ├─ lib.rs / app.rs     # NablabApp; `show(ui)` is the testable UI entry point
 │      ├─ state.rs            # document model (rows + cached parse/classify, ranges, display)
 │      ├─ file.rs             # saved-graph JSON format (versioned, decoupled from state types; serde)
-│      ├─ export.rs           # PNG export: screenshot → crop to the view → png encode (D-39)
+│      ├─ export.rs           # PNG export (D-48): size dialog; view redrawn in its own egui context → temporary
+│      │                      #   egui_wgpu renderer (scene renderer lent to it) → texture → buffer read-back → png
 │      ├─ learn.rs            # learning tools (D-41): row tools (contours, gradient field, critical points,
 │      │                      #   constrained extrema; cached per row) + point tools (tangent plane, traces,
 │      │                      #   gradient, directional derivative) → overlay objects, 3D labels, card lines
@@ -388,7 +389,7 @@ polar angle from +z (Desmos 3D / math-textbook convention).
 | Projection (setting) ✅ M7 | Buttons under the slice row: *slice* / *shadow* / *contours*. **Shadow**: curves projected orthogonally; surfaces show shadow region bounded by silhouette (where ∇F ⟂ plane normal). **Contour stack**: N parallel slices at spacing Δ projected onto the plane (contour map along any direction; levels at a nice step, ~10 across the box, fainter with distance). | `slice.rs`: shadow = mesh triangles projected + silhouette (zero set of n·N̂ on the mesh, where the surface turns edge-on); curves projected segment by segment. |
 | Axis limits | Per-axis `min < x < max`; zoom-to-fit; lock aspect ratio. | |
 | Display options | Per-expression colour, opacity, mesh lines (on by default), lit shading (off by default, D-34), colour-by-height, show/hide; global axes/grid/labels; theme (D-16). | |
-| Save / export | Save/load `.json` ✅ M9 (File menu, Ctrl+S/O, drag-and-drop; format below); PNG export of any view ✅ (screenshot at screen resolution, D-39; chosen size at M10). | `file.rs`, `ui/file_menu.rs`, `export.rs` |
+| Save / export | Save/load `.json` ✅ M9 (File menu, Ctrl+S/O, drag-and-drop; format below); PNG export of any view at a chosen size ✅ (offscreen, D-48). | `file.rs`, `ui/file_menu.rs`, `export.rs` |
 
 ---
 
@@ -421,7 +422,7 @@ Principle: **every feature gets tests in the same change**; tests cite requireme
 | Queries | Sphere ∩ `x=0,y=0` ⇒ z=±1; slice sphere at z=0 ⇒ unit circle; shadow of helix ⇒ circle; contour stack; ray pick. | |
 | Calculus tools | Tangent plane of paraboloid at known point; critical points of `x²−y²` ⇒ saddle at origin; Lagrange on known problem. | |
 | Camera | project/unproject round trip; turntable keeps z up. | |
-| UI end-to-end | Type expression → listed, no error, mesh produced; bad input → error; toolbar inserts template; docking layout save/restore; save/load JSON round trip; PNG export size. | `egui_kittest` |
+| UI end-to-end | Type expression → listed, no error, mesh produced; bad input → error; toolbar inserts template; docking layout save/restore; save/load JSON round trip; PNG export size (on a real or software GPU via kittest's wgpu renderer; skipped where wgpu finds no adapter). | `egui_kittest` |
 | Rendering | Optional image snapshots of views. | `egui_kittest` snapshots |
 | Web | wasm32 build in CI; optional `wasm-bindgen-test` for core crates. | |
 | Performance | Benchmarks for parser, tape eval, reference meshes; regression alerts. | `criterion` |
@@ -496,8 +497,8 @@ wasm 2.4 MB gzipped.
 | M6 ✅ | Inspection: picking, typed points, line intersections, inspector panel | Sphere pick exact; sphere ∩ `x=0, y=0` → z = ±1; points on/off |
 | M7 ✅ | Slice + projection modes (shadow / contour stack), 2D view, free docking layout | Sphere ∩ `z=0` → circle, shadows, contour stacks, 2D view; docked views, presets, layout saved/restored with the graph |
 | M8 ✅ | Calculus operators (symbolic d/dx, ∂, ∇; numeric ∫, Σ, Π) + toolbar; learning tools: Derivatives + Optimisation (§8) | Derivatives agree with dual numbers for every function; templates parse and match typed forms; `z = x² + 2y²` at (1, 2, 9): tangent plane `z = 9 + 2(x − 1) + 8(y − 2)`, D_u f along +x = 2; critical points classified max/min/saddle (many-point and critical-curve cases); Lagrange: `x² + y²` on `x + y = 1` and `xy` on `x² + y² = 2` |
-| M9 ◐ | Save/load JSON, PNG export, theme, polish | ✅ save→open round trip, bad files refused with reasons, theme, PNG (screenshot); polish ongoing |
-| M10 ◐ | Release packaging, performance tuning, docs | Binaries + website published · ✅ release workflow (dry run 2026-12-04: Linux/Windows/macOS-universal archives built, 5.8–10 MB) + notices in CI and at `notices.html` on the site (m8), About window linking them; first `v*` tag = owner's call; ⏳ offscreen PNG at a chosen size (D-39, scope question in §13), docs |
+| M9 ◐ | Save/load JSON, PNG export, theme, polish | ✅ save→open round trip, bad files refused with reasons, theme, PNG; polish ongoing |
+| M10 ◐ | Release packaging, performance tuning, docs | Binaries + website published · ✅ release workflow (dry run 2026-12-04: Linux/Windows/macOS-universal archives built, 5.8–10 MB) + notices in CI and at `notices.html` on the site (m8), About window linking them; first `v*` tag (v0.1.0) when M10 is done (D-49); ✅ PNG at a chosen size (D-48); ⏳ docs |
 | Later | Sliders & user functions (D-12); inequality regions (D-11); integration & vector-calculus tools; WYSIWYG editor (D-01); share links, STL/OBJ (D-15); Web Workers (D-07); full mobile layout (D-18); optional GPU ray-marched "exact" render mode (Appendix B) | |
 
 ---
@@ -543,7 +544,7 @@ Never silently change a decided item; if it must change, ask the owner and recor
 | D-34 | Surface style default | **Mesh lines over a flat, unlit, slightly translucent fill in the expression's colour; lit shading is a toggle** (global + per expression). | Owner chose this over the shaded default. |
 | D-22 | Project folder | Stay in `~/Sync/…` for now (owner accepted). | Revisit if sync of `target/` becomes a problem. |
 | D-37 | Docking crate (2026-12-04) | **egui_dock** (MIT): IDE-style tabs/splits, tabs can be dragged out into floating windows. | Considered egui_tiles (grid containers, Rerun); owner chose egui_dock. |
-| D-39 | PNG export (2026-12-04) | **Screenshot of the view now, offscreen render at a chosen size later** (M10). | Offscreen = re-render the view at 1×/2×/4× or W×H incl. labels. |
+| D-39 | PNG export (2026-12-04) | **Screenshot of the view now, offscreen render at a chosen size later** (M10). | Offscreen = re-render the view at 1×/2×/4× or W×H incl. labels. Second part done as D-48. |
 | D-41 | Learning tools UI (2026-12-04) | **From the picked point and the row menu**: the pinned-point card toggles tangent plane, x/y traces with tangent lines + slopes, gradient arrow, directional derivative (draggable direction), with formulas and numbers; the row menu offers contours below the surface, gradient field, critical points (max/min/saddle via Hessian) and constrained extrema (pick the constraint row). | Alternatives were typed tool rows or a Learn panel. |
 | D-43 | Trailing restrictions (2026-12-04) | **A `{…}` at the very end of a statement restricts the whole statement** and is displayed after it (Desmos-style): `z = x y / 10 {x > 0}`. | |
 | D-48 | PNG at a chosen size (2026-12-04) | **Any width × height**: the view is drawn again offscreen at that size and shape, with its labels (completes D-39). | Alternatives were a 1×/2×/4× multiplier or the GPU scene without text. |
@@ -648,8 +649,17 @@ Never silently change a decided item; if it must change, ask the owner and recor
 **D-45 — PNG export defaults chosen by the agent (implemented; owner to review, change on request)**
 - File → "Export view as PNG…" (Ctrl+Shift+E) exports the 3D view used last; any view's tab has "Export as PNG…" in
   its right-click menu. Native: save dialog; web: downloads `nablab-3d.png` / `nablab-slice-N.png`.
-- The image is the view as on screen (incl. axis gizmo and a pinned point's card), without the ⌂/⚙ buttons and the
-  hover readout; if no screenshot arrives within 3 s the export is abandoned with a message.
+- (The interim screenshot export it described was replaced by D-48/D-51.)
+
+**D-51 — PNG-at-a-chosen-size defaults chosen by the agent (implemented; owner to review, change on request)**
+- Exporting opens a small "Export PNG" dialog: Width / Height in pixels, starting at twice the view's size in points;
+  presets *As on screen*, *2× view*, *1920 × 1080*, *3840 × 2160*; Export / Cancel.
+- Layout: the tighter side of the image shows exactly what that side of the view shows, the other side gets more (or
+  less) room; text and lines scale with it (the dialog says by how much, e.g. "200% of the view's pixel size").
+- Limits: 8192 px a side and 16.8 megapixels (4096²; 4K UHD fits), so the 4× MSAA scene stays within GPU memory.
+- Contents: as on screen with the current theme: scene, box/ticks/axis names, gizmo, labels (critical points etc.)
+  and the pinned point's card; no ⌂/⚙ buttons, hover readout or direction handle. The views themselves don't change.
+- Failures (no GPU, too large, GPU didn't answer in 15 s) are reported under the header.
 
 **D-42 — M8 operator defaults chosen by the agent (implemented; owner to review, change on request)**
 - Rows containing `d/dx`, `∂` or `∇` show the worked-out form typeset under the status line (`z = 2xy/5`; a bare
@@ -718,6 +728,12 @@ Never silently change a decided item; if it must change, ask the owner and recor
   The std `HashMap` (SipHash) was ~40 % of meshing time; `fxhash.rs` replaces it in the meshers.
 - Web screenshots with typing: `playwright-core` + system `/usr/bin/chromium` (script kept outside the repo); typing
   works after clicking into the canvas.
+- **PNG export (D-48):** the export draws its view in a fresh `egui::Context` (fonts installed, theme copied,
+  animations off, 3 frames so Areas such as the point card are measured and shown) and renders it with a temporary
+  `egui_wgpu::Renderer`; the `SceneRenderer` is moved into that renderer's callback resources for the export and moved
+  back (view id `EXPORT_VIEW_ID`, whose target is dropped afterwards). `TexturesDelta`s must be applied then
+  `clear()`ed or epaint panics in debug. WebGL finishes buffer maps lazily: the exporter polls the device every frame.
+  To look at the GPU test's images: `NABLAB_TEST_OUT=<dir> cargo test --test ui export_png_on_the_gpu`.
 - Headless check of the web build: serve `dist/` and run `chromium --headless=new --enable-unsafe-swiftshader --screenshot …`.
 
 ## 15. Conventions for contributors/agents

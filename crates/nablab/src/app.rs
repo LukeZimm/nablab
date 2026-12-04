@@ -4,10 +4,11 @@
 use std::collections::HashMap;
 
 use eframe::egui::{self, Align2, Rect, Vec2};
+use eframe::egui_wgpu;
 use egui_dock::tab_viewer::OnCloseResponse;
 use egui_dock::{DockArea, Style, TabViewer};
 
-use crate::export::Exporter;
+use crate::export::{self, Exporter};
 use crate::file;
 use crate::inspect::{Inspector, world_ray};
 use crate::jobs::MeshJobs;
@@ -48,8 +49,12 @@ pub struct NablabApp {
     pub last_interaction: viewport3d::Interaction,
     /// Open/save state (M9).
     pub files: FileIo,
-    /// PNG export of a view (D-39).
+    /// PNG export of a view at a chosen size (D-39, D-48).
     pub exporter: Exporter,
+    /// Where finished PNG exports go instead of a save dialog / download (tests).
+    pub png_sink: Option<export::PngSink>,
+    /// The GPU (for exports); `None` in tests without one.
+    render_state: Option<egui_wgpu::RenderState>,
     /// Whether the About window is open.
     pub about: bool,
     /// Where each view was drawn last frame (for exporting it).
@@ -77,6 +82,8 @@ impl Default for NablabApp {
             last_interaction: viewport3d::Interaction::default(),
             files: FileIo::default(),
             exporter: Exporter::default(),
+            png_sink: None,
+            render_state: None,
             about: false,
             view_rects: HashMap::new(),
             fonts_installed: false,
@@ -95,6 +102,7 @@ impl NablabApp {
         }
         Self {
             fonts_installed: true,
+            render_state: cc.wgpu_render_state.clone(),
             ..Self::default()
         }
     }
@@ -170,12 +178,20 @@ impl NablabApp {
         self.inspector.hover = None;
         if let Some((name, png)) = self.exporter.take(ui.input(|i| i.time)) {
             match png {
-                Ok(png) => self.files.save_png(&name, &png),
+                Ok(png) => match &mut self.png_sink {
+                    Some(sink) => sink(&name, &png),
+                    None => self.files.save_png(&name, &png),
+                },
                 Err(e) => self.files.message = Some((format!("could not export: {e}"), true)),
             }
         }
-        let exporting = self.exporter.busy();
+        if self.exporter.busy() {
+            // Check on the read-back every few frames until the image arrives.
+            ui.ctx()
+                .request_repaint_after(std::time::Duration::from_millis(30));
+        }
         let mut export_tab = None;
+        let export_job = self.exporter.take_job();
 
         egui::CentralPanel::default()
             .frame(egui::Frame::NONE.fill(ui.visuals().extreme_bg_color))
@@ -202,7 +218,7 @@ impl NablabApp {
                     active3d,
                     last_interaction: &mut self.last_interaction,
                     rects: &mut self.view_rects,
-                    exporting,
+                    capture: false,
                     export_tab: &mut export_tab,
                     labels: &labels,
                     point_view: point_view.as_ref(),
@@ -221,6 +237,19 @@ impl NablabApp {
                         .show_leaf_collapse_buttons(false)
                         .show_inside(ui, &mut viewer);
                 }
+                // A PNG export draws its view again, offscreen, at the chosen size (D-48).
+                if let Some((job, name)) = export_job {
+                    match &self.render_state {
+                        Some(rs) => {
+                            viewer.capture = true;
+                            let mut tab = job.tab;
+                            export::render(&mut self.exporter, ui.ctx(), rs, &job, name, |ui| {
+                                viewer.ui(ui, &mut tab);
+                            });
+                        }
+                        None => self.exporter.fail(name, "no GPU renderer"),
+                    }
+                }
             });
         self.layout.drop_closed_views();
         if let Some(tab) = export_tab {
@@ -234,6 +263,11 @@ impl NablabApp {
         };
         settings::window(ui.ctx(), &mut self.settings, &mut self.doc, view);
         crate::ui::about::window(ui.ctx(), &mut self.about);
+        if let Some((tab, view, size)) = export::dialog(ui.ctx(), &mut self.exporter.dialog) {
+            let name = self.export_name(tab);
+            self.exporter.queue(tab, view, size, &name);
+            ui.ctx().request_repaint();
+        }
 
         // After all edits of this frame (typing, zooming): start/refresh meshing jobs.
         let wanted = scene::wanted(&mut self.doc);
@@ -268,20 +302,23 @@ impl NablabApp {
         Ok(())
     }
 
-    /// Starts a PNG export of `tab` (a screenshot of it, D-39).
+    /// Starts a PNG export of `tab`: opens the size dialog (D-48).
     pub fn export(&mut self, ctx: &egui::Context, tab: Tab) {
-        let Some(rect) = self.view_rects.get(&tab).copied() else {
-            return;
-        };
-        let name = match tab {
+        if let Some(rect) = self.view_rects.get(&tab) {
+            self.exporter.open(tab, rect.size(), ctx.pixels_per_point());
+        }
+    }
+
+    /// The file name an exported view is saved as.
+    fn export_name(&self, tab: Tab) -> String {
+        match tab {
             Tab::View3d(0) => "nablab-3d.png".to_owned(),
             Tab::View3d(id) => format!("nablab-3d-{}.png", id + 1),
             Tab::Slice(id) => format!(
                 "nablab-slice-{}.png",
                 self.doc.index_of(id).map_or(0, |i| i + 1)
             ),
-        };
-        self.exporter.request(ctx, rect, &name);
+        }
     }
 
     fn view_request(&mut self, request: Option<ViewRequest>) {
@@ -388,8 +425,8 @@ struct Viewer<'a> {
     active3d: &'a mut u64,
     last_interaction: &'a mut viewport3d::Interaction,
     rects: &'a mut HashMap<Tab, Rect>,
-    /// A screenshot is being taken: leave out buttons and hover tips.
-    exporting: bool,
+    /// Drawing a view for a PNG export: no buttons, hover tips or handles, and no changes to the views (D-48).
+    capture: bool,
     export_tab: &'a mut Option<Tab>,
     labels: &'a [Label3d],
     point_view: Option<&'a PointView>,
@@ -399,10 +436,24 @@ struct Viewer<'a> {
 impl Viewer<'_> {
     fn view3d(&mut self, ui: &mut egui::Ui, id: u64) {
         let rect = ui.max_rect();
-        self.rects.insert(Tab::View3d(id), rect);
+        let capture = self.capture;
+        if !capture {
+            self.rects.insert(Tab::View3d(id), rect);
+        }
         let view = match self.views3d.get_mut(&id) {
             Some(v) if id != 0 => v,
             _ => &mut *self.main,
+        };
+        // An export draws a copy of the view into its own offscreen target.
+        let mut copy;
+        let view = if capture {
+            copy = View3d {
+                id: crate::render::EXPORT_VIEW_ID,
+                ..view.clone()
+            };
+            &mut copy
+        } else {
+            view
         };
         let act = viewport3d::show(
             ui,
@@ -420,10 +471,10 @@ impl Viewer<'_> {
                 || act.reset
                 || act.snapped.is_some()
                 || act.click.is_some());
-        if touched {
+        if touched && !capture {
             *self.active3d = id;
         }
-        if id == 0 || touched {
+        if (id == 0 || touched) && !capture {
             *self.last_interaction = act;
         }
 
@@ -443,7 +494,7 @@ impl Viewer<'_> {
             self.inspector.pinned = self.inspector.pick(self.doc, self.jobs, o, d);
             *self.pinned_view = id;
         }
-        if let Some(at) = act.hover.filter(|_| !self.exporting) {
+        if let Some(at) = act.hover.filter(|_| !capture) {
             let (o, d) = ray(at);
             self.inspector.hover = self.inspector.pick(self.doc, self.jobs, o, d);
             if let Some(probe) = &self.inspector.hover {
@@ -472,6 +523,7 @@ impl Viewer<'_> {
 
         // Directional derivative: drag the arrow's tip to turn it (D-41).
         if *self.pinned_view == id
+            && !capture
             && self.point_tools.directional
             && let Some(handle) = self.point_view.and_then(|v| v.handle)
             && let Some(probe) = &self.inspector.pinned
@@ -526,7 +578,7 @@ impl Viewer<'_> {
             self.inspector.pinned = None;
         }
 
-        if !self.exporting {
+        if !capture {
             overlay_buttons(ui, rect, self.settings, &mut self.doc.view_box, view);
         }
     }
@@ -589,8 +641,14 @@ impl TabViewer for Viewer<'_> {
         match *tab {
             Tab::View3d(id) => self.view3d(ui, id),
             Tab::Slice(id) => {
-                self.rects.insert(*tab, ui.max_rect());
-                if let Some(slice) = self.slicer.view(id) {
+                let Some(slice) = self.slicer.view(id) else {
+                    return;
+                };
+                if self.capture {
+                    let mut view = self.views2d.get(&id).cloned().unwrap_or_default();
+                    view2d::show(ui, &mut view, &slice);
+                } else {
+                    self.rects.insert(*tab, ui.max_rect());
                     let view = self.views2d.entry(id).or_default();
                     view2d::show(ui, view, &slice);
                 }

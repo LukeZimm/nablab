@@ -6,8 +6,8 @@ It runs as a native desktop app and in the browser (WebAssembly). Built in Rust 
 > **Status:** in development. Working: explicit, implicit, parametric and polar surfaces; curves and points;
 > picking and intersections; slices with shadow/contour projections and a 2D view; docked views; symbolic
 > derivatives and numeric integrals; learning tools (tangent plane, traces, gradient, directional derivative,
-> level curves, critical points, Lagrange multipliers); open/save; PNG export; light/dark theme. Next: release
-> builds, PNG export at a chosen size. Try it at
+> level curves, critical points, Lagrange multipliers); open/save; PNG export at any size; light/dark theme. Next: docs, then the first
+> release (v0.1.0). Try it at
 > https://lukezimm.github.io/nablab/ (updated at milestones). See [`overview.md`](overview.md) for the full plan,
 > requirements, design decisions and roadmap.
 
@@ -37,7 +37,8 @@ Tabs can be dragged into splits or out as windows; the layout is saved with the 
 
 **Mouse:** drag = rotate, right-drag or Shift+drag = pan, scroll or pinch = zoom the axis ranges, Alt+scroll =
 camera distance, double-click = reset, click a surface = inspect the point. **Keys:** Enter = new row, ↑/↓ = move between
-rows, Esc = stop editing / unpin, Ctrl+S / Ctrl+O = save / open, Ctrl+Shift+E = export the view as PNG.
+rows, Esc = stop editing / unpin, Ctrl+S / Ctrl+O = save / open, Ctrl+Shift+E = export the view as a PNG of any size
+(a view's tab menu exports that view).
 
 ## Build & run
 

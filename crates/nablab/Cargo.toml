@@ -40,7 +40,10 @@ web-sys = { version = "0.3", features = [
 js-sys = "0.3"
 
 [dev-dependencies]
-egui_kittest = "0.38"
+# UI tests; "wgpu" + "eframe" give tests a real (software) GPU for the PNG export (D-48).
+egui_kittest = { version = "0.38", features = ["wgpu", "eframe"] }
+# Blocks on wgpu's adapter query in tests (MIT OR Apache-2.0; already used by egui_kittest).
+pollster = "1"
 # Validates our WGSL shaders in unit tests (same version wgpu uses, so no extra build).
 naga = { version = "30", features = ["wgsl-in"] }
 
