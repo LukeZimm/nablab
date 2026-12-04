@@ -26,6 +26,8 @@ pub enum Request {
     SaveAs,
     /// Export the active view as a PNG image (D-39).
     ExportPng,
+    /// Show the About window (version, licences).
+    About,
 }
 
 /// A picked file's name and contents, or why it couldn't be read.
@@ -284,6 +286,10 @@ pub fn menu(ui: &mut Ui) -> Option<Request> {
         ui.separator();
         if item(ui, "Export view as PNG…", &EXPORT) {
             request = Some(Request::ExportPng);
+        }
+        ui.separator();
+        if ui.button("About Nablab…").clicked() {
+            request = Some(Request::About);
         }
     });
     request

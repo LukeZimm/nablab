@@ -931,3 +931,16 @@ fn row_menu_copies_the_expression_as_latex_or_text() {
     assert_eq!(copied(&mut h, "Copy as LaTeX"), "z = \\frac{\\sqrt{x}}{2}");
     assert_eq!(copied(&mut h, "Copy as text"), "z = sqrt(x) / 2");
 }
+
+#[test]
+fn about_window_shows_version_licence_and_notices() {
+    // REQ: §10.4 (third-party notices reachable in every build)
+    let mut h = harness();
+    h.get_by_label("File").click();
+    h.run();
+    h.get_by_label("About Nablab…").click();
+    h.run();
+    h.get_by_label(&format!("Nablab {}", env!("CARGO_PKG_VERSION")));
+    h.get_by_label_contains("PolyForm Strict");
+    h.get_by_label("Third-party notices and licences");
+}

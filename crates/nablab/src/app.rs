@@ -50,6 +50,8 @@ pub struct NablabApp {
     pub files: FileIo,
     /// PNG export of a view (D-39).
     pub exporter: Exporter,
+    /// Whether the About window is open.
+    pub about: bool,
     /// Where each view was drawn last frame (for exporting it).
     pub view_rects: HashMap<Tab, Rect>,
     fonts_installed: bool,
@@ -75,6 +77,7 @@ impl Default for NablabApp {
             last_interaction: viewport3d::Interaction::default(),
             files: FileIo::default(),
             exporter: Exporter::default(),
+            about: false,
             view_rects: HashMap::new(),
             fonts_installed: false,
         }
@@ -230,6 +233,7 @@ impl NablabApp {
             None => &mut self.view,
         };
         settings::window(ui.ctx(), &mut self.settings, &mut self.doc, view);
+        crate::ui::about::window(ui.ctx(), &mut self.about);
 
         // After all edits of this frame (typing, zooming): start/refresh meshing jobs.
         let wanted = scene::wanted(&mut self.doc);
@@ -302,6 +306,7 @@ impl NablabApp {
             Some(Request::Save) => self.files.save(&self.to_json(), false),
             Some(Request::SaveAs) => self.files.save(&self.to_json(), true),
             Some(Request::ExportPng) => self.export(ctx, Tab::View3d(self.layout.active3d)),
+            Some(Request::About) => self.about = true,
             None => {}
         }
         self.files.take_dropped(ctx);

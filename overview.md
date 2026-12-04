@@ -199,7 +199,7 @@ nablab/
 │      ├─ ui/                 # expr_list.rs (rows, keyboard, bounds), settings.rs (graph settings window),
 │      │                      #   inspector.rs (pinned-point card, hover readout), file_menu.rs (open/save:
 │      │                      #   rfd dialogs natively, download/file picker on the web, drag-and-drop),
-│      │                      #   toolbar.rs (math templates, IN-2)
+│      │                      #   toolbar.rs (math templates, IN-2), about.rs (About window + notices link)
 │      ├─ assets/fonts/       # NablabMath-Regular.ttf (STIX Two Math subset, OFL-1.1) + OFL.txt
 │      ├─ scene.rs            # document → mesh inputs (wanted) and finished meshes → draw objects (style, frame→box)
 │      ├─ inspect.rs          # picking (probes), point membership, line intersections (cached), marker objects
@@ -476,8 +476,8 @@ wasm 2.4 MB gzipped.
 - Notices are generated in CI with `cargo-about` (`about.toml` = accepted licences and targets, `about.hbs` = HTML
   template): shipped in every release archive as `THIRD_PARTY_NOTICES.html`, and on the website as `notices.html`
   (+ `OFL.txt`) since the next Pages deploy. Installing `cargo-about` locally was blocked by this environment's
-  permission rules on 2026-12-04, so the template is only checked by CI; the in-app "About → Licences" dialog (which
-  would embed the file at build time) still needs it installed locally or a build step that tolerates its absence.
+  permission rules on 2026-12-04, so the template is only checked by CI; the in-app About window links to the generated
+  file instead of embedding it, so local builds don't need `cargo-about`.
 - `cargo-deny` (in CI since M0) rejects licences outside the allowlist in `deny.toml`. M10 adds `cargo-about`
   (generates a third-party notices file shown in an in-app "About → Licences" dialog and shipped with releases).
 
@@ -497,7 +497,7 @@ wasm 2.4 MB gzipped.
 | M7 ✅ | Slice + projection modes (shadow / contour stack), 2D view, free docking layout | Sphere ∩ `z=0` → circle, shadows, contour stacks, 2D view; docked views, presets, layout saved/restored with the graph |
 | M8 ✅ | Calculus operators (symbolic d/dx, ∂, ∇; numeric ∫, Σ, Π) + toolbar; learning tools: Derivatives + Optimisation (§8) | Derivatives agree with dual numbers for every function; templates parse and match typed forms; `z = x² + 2y²` at (1, 2, 9): tangent plane `z = 9 + 2(x − 1) + 8(y − 2)`, D_u f along +x = 2; critical points classified max/min/saddle (many-point and critical-curve cases); Lagrange: `x² + y²` on `x + y = 1` and `xy` on `x² + y² = 2` |
 | M9 ◐ | Save/load JSON, PNG export, theme, polish | ✅ save→open round trip, bad files refused with reasons, theme, PNG (screenshot); polish ongoing |
-| M10 ◐ | Release packaging, performance tuning, docs | Binaries + website published · ✅ release workflow + notices in CI; ⏳ offscreen PNG at a chosen size (D-39), About/licences dialog, docs |
+| M10 ◐ | Release packaging, performance tuning, docs | Binaries + website published · ✅ release workflow + notices in CI, About window linking them; ⏳ offscreen PNG at a chosen size (D-39, scope question in §13), docs |
 | Later | Sliders & user functions (D-12); inequality regions (D-11); integration & vector-calculus tools; WYSIWYG editor (D-01); share links, STL/OBJ (D-15); Web Workers (D-07); full mobile layout (D-18); optional GPU ray-marched "exact" render mode (Appendix B) | |
 
 ---
@@ -620,8 +620,10 @@ Never silently change a decided item; if it must change, ask the owner and recor
 
 **D-47 — Release packaging defaults chosen by the agent (implemented; owner to review, change on request)**
 - Archive names/contents as in §10.1; release title "Nablab vX.Y.Z" with GitHub's generated notes; no code signing or
-  installers (macOS Gatekeeper / Windows SmartScreen will warn on first launch). Website notices at `notices.html`
-  (not linked from the page yet; the About dialog will link it).
+  installers (macOS Gatekeeper / Windows SmartScreen will warn on first launch). Website notices at `notices.html`.
+- File menu → *About Nablab…* opens a small window: version, one-line description, Website / Source links, copyright
+  + licence line, the font credit and a "Third-party notices and licences" link (the `THIRD_PARTY_NOTICES.html` next
+  to the executable if present, else the website's `notices.html`; on the web the site's own).
 
 **D-46 — Learning-tool defaults chosen by the agent (implemented; owner to review, change on request)**
 - Point card (under the numbers): checkboxes *Tangent plane* (every surface; implicit/parametric use the normal), and
@@ -668,6 +670,12 @@ Never silently change a decided item; if it must change, ask the owner and recor
   Options: (a) keep as is; (b) on web treat Ctrl+wheel as range zoom and use another modifier (e.g. Alt+scroll) for
   the camera everywhere ★; (c) same as (b) but only on web.
 - Keyboard-only workflow / accessibility expectations?
+- **PNG export at a chosen size (D-39 part 2, M10):** the 3D scene is drawn by wgpu but its text (tick labels, axis
+  names, gizmo, critical-point labels, pinned card) by egui, so an offscreen render must redo both. Options:
+  (a) *resolution multiplier* 1× / 2× / 4× of the view exactly as it looks (same aspect ratio) — simplest of the
+  full-fidelity ones; (b) *any width × height* (e.g. 1920 × 1080, default = view size × 2), the view re-laid out for
+  that shape, with labels — matches UI-9's "PNG of given size" ★; (c) any size but GPU scene only (no text) —
+  quickest, but unlabeled axes. Also: include the pinned-point card and axis gizmo, or only the graph?
 
 ---
 
