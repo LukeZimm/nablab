@@ -147,7 +147,8 @@ pub fn examples_window(
                     for category in examples::categories(&list) {
                         ui.add_space(6.0);
                         ui.label(RichText::new(category).size(17.0).strong());
-                        ui.horizontal_wrapped(|ui| {
+                        let rows = egui::Layout::left_to_right(egui::Align::TOP).with_main_wrap(true);
+                        ui.with_layout(rows, |ui| {
                             ui.spacing_mut().item_spacing = Vec2::splat(10.0);
                             for e in list.iter().filter(|e| e.category == category) {
                                 if card(ui, st, e) {
@@ -183,13 +184,15 @@ fn card(ui: &mut egui::Ui, st: &mut HelpState, e: &Example) -> bool {
             ))
         })
         .clone();
-    let inner = ui.allocate_ui(Vec2::new(THUMB.x + 12.0, THUMB.y + 96.0), |ui| {
+    let size = Vec2::new(THUMB.x + 14.0, THUMB.y + 86.0);
+    let inner = ui.allocate_ui_with_layout(size, egui::Layout::top_down(egui::Align::Min), |ui| {
         egui::Frame::new()
             .inner_margin(6.0)
             .corner_radius(6.0)
             .stroke(ui.visuals().widgets.noninteractive.bg_stroke)
             .show(ui, |ui| {
                 ui.set_width(THUMB.x);
+                ui.set_min_height(size.y - 14.0);
                 match &thumb {
                     Some(t) => {
                         ui.add(
@@ -205,7 +208,7 @@ fn card(ui: &mut egui::Ui, st: &mut HelpState, e: &Example) -> bool {
                     }
                 }
                 ui.label(RichText::new(&e.title).strong());
-                ui.add(egui::Label::new(RichText::new(&e.about).small().color(weak(ui))).wrap());
+                ui.add(egui::Label::new(RichText::new(&e.about).size(12.5).color(weak(ui))).wrap());
             })
             .response
     });
