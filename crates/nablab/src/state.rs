@@ -464,7 +464,7 @@ impl ExprRow {
     }
 }
 
-/// Global display toggles (D-30).
+/// Global display toggles (D-30), plus the viewer's accessibility preferences (D-56; not saved in graph files).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Display {
     pub show_box: bool,
@@ -473,6 +473,10 @@ pub struct Display {
     pub show_grid: bool,
     /// Lit shading for surfaces whose row says "Auto" (D-34: off by default).
     pub lit: bool,
+    /// Row and axis colours (a preference of the viewer, set by the app each frame).
+    pub scheme: ColorScheme,
+    /// Stronger box, grid and label lines (a preference of the viewer, set by the app each frame).
+    pub high_contrast: bool,
 }
 
 impl Default for Display {
@@ -483,7 +487,66 @@ impl Default for Display {
             show_axes: true,
             show_grid: true,
             lit: false,
+            scheme: ColorScheme::Standard,
+            high_contrast: false,
         }
+    }
+}
+
+/// Colours for rows and axes (D-56).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum ColorScheme {
+    #[default]
+    Standard,
+    /// Okabe–Ito colours, told apart with any common colour-vision deficiency.
+    ColorBlindSafe,
+}
+
+/// Okabe–Ito versions of [`PALETTE`], in the same order (red → vermillion, blue, green → bluish green, …).
+pub const PALETTE_COLOR_BLIND: [Color32; 6] = [
+    Color32::from_rgb(0xd5, 0x5e, 0x00), // vermillion
+    Color32::from_rgb(0x00, 0x72, 0xb2), // blue
+    Color32::from_rgb(0x00, 0x9e, 0x73), // bluish green
+    Color32::from_rgb(0xcc, 0x79, 0xa7), // reddish purple
+    Color32::from_rgb(0xe6, 0x9f, 0x00), // orange
+    Color32::from_rgb(0x56, 0xb4, 0xe9), // sky blue
+];
+
+impl ColorScheme {
+    pub fn palette(self) -> &'static [Color32; 6] {
+        match self {
+            ColorScheme::Standard => &PALETTE,
+            ColorScheme::ColorBlindSafe => &PALETTE_COLOR_BLIND,
+        }
+    }
+
+    /// Colours of the x, y and z axes (gizmo, traces).
+    pub fn axis_colors(self) -> [Color32; 3] {
+        match self {
+            ColorScheme::Standard => [
+                Color32::from_rgb(0xd9, 0x48, 0x48),
+                Color32::from_rgb(0x3c, 0xa0, 0x4c),
+                Color32::from_rgb(0x3a, 0x76, 0xd6),
+            ],
+            ColorScheme::ColorBlindSafe => [
+                Color32::from_rgb(0xd5, 0x5e, 0x00),
+                Color32::from_rgb(0x00, 0x9e, 0x73),
+                Color32::from_rgb(0x00, 0x72, 0xb2),
+            ],
+        }
+    }
+
+    /// The colour in this scheme for a colour from the other scheme's palette (same position); other colours
+    /// (picked by hand) stay.
+    pub fn convert(self, c: Color32) -> Color32 {
+        let other = match self {
+            ColorScheme::Standard => &PALETTE_COLOR_BLIND,
+            ColorScheme::ColorBlindSafe => &PALETTE,
+        };
+        other
+            .iter()
+            .position(|p| *p == c)
+            .map_or(c, |i| self.palette()[i])
     }
 }
 
@@ -531,6 +594,16 @@ impl Document {
         self.rows.retain(|r| r.id != id);
         if self.rows.is_empty() {
             self.push_row("");
+        }
+    }
+
+    /// Uses `scheme` for row and axis colours: rows with a palette colour of the other scheme switch to this one
+    /// (D-56). Cheap; the app calls it every frame with the viewer's preference.
+    pub fn apply_scheme(&mut self, scheme: ColorScheme, high_contrast: bool) {
+        self.display.high_contrast = high_contrast;
+        self.display.scheme = scheme;
+        for r in &mut self.rows {
+            r.color = scheme.convert(r.color);
         }
     }
 
@@ -742,6 +815,25 @@ mod tests {
             seen.insert(v as i64);
         }
         assert!(seen.len() > 5, "{seen:?}");
+    }
+
+    #[test]
+    fn colour_schemes_swap_palette_colours_only() {
+        // REQ: D-56
+        let cb = ColorScheme::ColorBlindSafe;
+        for (i, c) in PALETTE.iter().enumerate() {
+            assert_eq!(cb.convert(*c), PALETTE_COLOR_BLIND[i]);
+            assert_eq!(ColorScheme::Standard.convert(PALETTE_COLOR_BLIND[i]), *c);
+        }
+        let mine = Color32::from_rgb(1, 2, 3);
+        assert_eq!(cb.convert(mine), mine);
+        let mut d = doc(&["z = x", "z = y"]);
+        d.rows[1].color = mine;
+        d.apply_scheme(cb, true);
+        assert_eq!(d.rows[0].color, PALETTE_COLOR_BLIND[0]);
+        assert_eq!(d.rows[1].color, mine);
+        assert!(d.display.high_contrast);
+        assert_ne!(cb.axis_colors(), ColorScheme::Standard.axis_colors());
     }
 
     #[test]

@@ -62,6 +62,10 @@ pub struct NablabApp {
     pub help: HelpState,
     /// Where each view was drawn last frame (for exporting it).
     pub view_rects: HashMap<Tab, Rect>,
+    /// The viewer's appearance preferences (D-56), remembered between sessions.
+    pub prefs: settings::Prefs,
+    /// The high-contrast setting the egui styles were last set for.
+    applied_contrast: Option<bool>,
     fonts_installed: bool,
 }
 
@@ -90,6 +94,8 @@ impl Default for NablabApp {
             about: false,
             help: HelpState::default(),
             view_rects: HashMap::new(),
+            prefs: settings::Prefs::default(),
+            applied_contrast: None,
             fonts_installed: false,
         }
     }
@@ -104,10 +110,18 @@ impl NablabApp {
         } else {
             log::warn!("no wgpu render state: 3D views will be blank");
         }
+        let prefs: settings::Prefs = cc
+            .storage
+            .and_then(|s| eframe::get_value(s, settings::PREFS_KEY))
+            .unwrap_or_default();
+        if (0.5..=3.0).contains(&prefs.text_scale) {
+            cc.egui_ctx.set_zoom_factor(prefs.text_scale);
+        }
         #[allow(unused_mut)]
         let mut app = Self {
             fonts_installed: true,
             render_state: cc.wgpu_render_state.clone(),
+            prefs,
             ..Self::default()
         };
         // Website links to examples: `?example=<id>` (D-53).
@@ -147,6 +161,9 @@ impl NablabApp {
             install_fonts(ui.ctx());
             self.fonts_installed = true;
         }
+        self.prefs.apply(ui.ctx(), &mut self.applied_contrast);
+        self.doc
+            .apply_scheme(self.prefs.scheme, self.prefs.high_contrast);
         let animating = self.animate_sliders(ui.ctx());
         self.doc.sync_env();
 
@@ -300,7 +317,13 @@ impl NablabApp {
             Some(v) => v,
             None => &mut self.view,
         };
-        settings::window(ui.ctx(), &mut self.settings, &mut self.doc, view);
+        settings::window(
+            ui.ctx(),
+            &mut self.settings,
+            &mut self.doc,
+            view,
+            &mut self.prefs,
+        );
         crate::ui::about::window(ui.ctx(), &mut self.about);
         let empty = self.doc.rows.iter().all(|r| r.text.trim().is_empty());
         let actions = [
@@ -780,5 +803,10 @@ impl TabViewer for Viewer<'_> {
 impl eframe::App for NablabApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         self.show(ui);
+    }
+
+    /// Remembers the appearance preferences (D-56).
+    fn save(&mut self, storage: &mut dyn eframe::Storage) {
+        eframe::set_value(storage, settings::PREFS_KEY, &self.prefs);
     }
 }

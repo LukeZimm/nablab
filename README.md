@@ -11,7 +11,7 @@ It runs in the browser and as a desktop app for Windows, macOS and Linux. Built 
 > surfaces; curves and points; picking and intersections; slices with shadow/contour projections and a 2D view;
 > docked views; symbolic derivatives and numeric integrals; learning tools (tangent plane, traces, gradient,
 > directional derivative, level curves, critical points, Lagrange multipliers); sliders (with animation) and your
-> own functions; open/save; PNG export at any size;
+> own functions; keyboard access, high contrast and colour-blind-safe colours; open/save; PNG export at any size;
 > light/dark theme; a built-in guide and examples gallery. See [`overview.md`](overview.md) for the full plan,
 > requirements, design decisions and roadmap.
 
@@ -71,7 +71,12 @@ Tabs can be dragged into splits or out as windows; the layout is saved with the 
 **Mouse:** drag = rotate, right-drag or Shift+drag = pan, scroll or pinch = zoom the axis ranges, Alt+scroll =
 camera distance, double-click = reset, click a surface = inspect the point. **Keys:** Enter = new row, ↑/↓ = move between
 rows, Esc = stop editing / unpin, Ctrl+S / Ctrl+O = save / open, Ctrl+Shift+E = export the view as a PNG of any size
-(a view's tab menu exports that view), F1 = guide.
+(a view's tab menu exports that view), F1 = guide. A selected view also turns, slides and zooms with the arrow
+keys, Shift+arrows and + / −.
+
+**Accessibility:** keyboard access throughout, screen-reader names, adjustable text size, a high-contrast mode and
+colour-blind-safe colours (⚙ > Appearance); see the guide's
+[Accessibility](https://lukezimm.github.io/nablab/guide.html#accessibility) section.
 
 ## Documentation
 

@@ -600,7 +600,7 @@ pub fn point_tools(probe: &Probe, tools: &PointTools, doc: &mut Document) -> Poi
     }
 
     if tools.traces {
-        let axis_colors = crate::views::viewport3d::axis_colors();
+        let axis_colors = doc.display.scheme.axis_colors();
         for k in 0..2 {
             let (range, h) = if k == 0 {
                 (graph.ranges(&vb).0, ha)

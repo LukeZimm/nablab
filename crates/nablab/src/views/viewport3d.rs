@@ -4,7 +4,7 @@
 //! Controls (§7, D-28, D-50): left-drag rotates; right/middle-drag or Shift+left-drag pans (shifts the axis ranges);
 //! scroll or pinch zooms the axis ranges about the point under the cursor; Ctrl/Cmd+scroll too (a trackpad pinch on the web);
 //! Alt/Option+scroll moves the camera;
-//! double-click resets the camera; clicking a gizmo axis looks along it.
+//! double-click resets the camera; clicking a gizmo axis looks along it. Keyboard (D-56): see [`keyboard`].
 
 use eframe::egui::{self, Align2, Color32, FontId, Pos2, Rect, Sense, Stroke, Ui, Vec2};
 use eframe::egui_wgpu;
@@ -17,19 +17,14 @@ use crate::state::Display;
 
 /// Scroll distance (points) that zooms by a factor of e.
 const ZOOM_SCROLL_SCALE: f64 = 1.0 / 600.0;
+/// Keyboard steps (D-56): an arrow press rotates like a drag of this many points, Shift+arrow pans this far, and
+/// + / − zoom by this factor.
+const KEY_ORBIT_POINTS: f32 = 20.0;
+const KEY_PAN_POINTS: f32 = 40.0;
+const KEY_ZOOM: f64 = 0.8;
 /// Approximate points of edge length per tick label.
 const POINTS_PER_TICK: f64 = 75.0;
 const AXIS_NAMES: [&str; 3] = ["x", "y", "z"];
-const GIZMO_COLORS: [Color32; 3] = [
-    Color32::from_rgb(0xd9, 0x48, 0x48),
-    Color32::from_rgb(0x3c, 0xa0, 0x4c),
-    Color32::from_rgb(0x3a, 0x76, 0xd6),
-];
-
-/// Colours of the x, y and z axes (gizmo; also the learning tools' traces).
-pub fn axis_colors() -> [Color32; 3] {
-    GIZMO_COLORS
-}
 
 /// Per-view state (several views share the document's axis ranges, each has its own camera).
 #[derive(Clone, Debug)]
@@ -151,6 +146,8 @@ pub fn show(
         }
     }
 
+    keyboard(ui, &response, rect, view, view_box, &mut act);
+
     let frame = view.camera.frame(view_box.box_radius(), size);
     let gizmo_center = rect.left_bottom() + Vec2::new(46.0, -46.0);
     if response.clicked()
@@ -175,7 +172,7 @@ pub fn show(
 
     // ---- drawing
     let frame = view.camera.frame(view_box.box_radius(), size);
-    let style = DecorationStyle::from_visuals(ui.visuals());
+    let style = DecorationStyle::new(ui.visuals(), display.high_contrast);
     let ppp = ui.ctx().pixels_per_point();
     let ticks = axis_ticks(view_box, &frame);
     let deco = decorations(view_box, display, &ticks, &style);
@@ -211,10 +208,123 @@ pub fn show(
             painter.text(pos, Align2::CENTER_CENTER, &l.text, font, color);
         }
     }
-    draw_gizmo(&painter, &frame, gizmo_center, ui.visuals().dark_mode);
+    draw_gizmo(
+        &painter,
+        &frame,
+        gizmo_center,
+        ui.visuals().dark_mode,
+        display.scheme.axis_colors(),
+    );
+
+    if response.has_focus() {
+        let stroke = Stroke::new(2.0, ui.visuals().selection.stroke.color);
+        painter.rect_stroke(rect.shrink(1.0), 0.0, stroke, egui::StrokeKind::Inside);
+    }
 
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Canvas, true, "3D view"));
     act
+}
+
+/// Keyboard control of a focused view (D-56): arrows rotate, Shift+arrows pan, + / − zoom the ranges, Alt+ + / −
+/// move the camera, Home resets the camera, X / Y / Z look along an axis (Shift: from the other side).
+/// The view takes focus when clicked or reached with Tab.
+fn keyboard(
+    ui: &Ui,
+    response: &egui::Response,
+    rect: Rect,
+    view: &mut View3d,
+    view_box: &mut ViewBox,
+    act: &mut Interaction,
+) {
+    use egui::Key;
+    if response.clicked() || response.drag_started() {
+        response.request_focus();
+    }
+    if !response.has_focus() {
+        return;
+    }
+    ui.memory_mut(|m| {
+        m.set_focus_lock_filter(
+            response.id,
+            egui::EventFilter {
+                horizontal_arrows: true,
+                vertical_arrows: true,
+                ..Default::default()
+            },
+        );
+    });
+    let keys: Vec<(Key, egui::Modifiers)> = ui.input(|i| {
+        i.events
+            .iter()
+            .filter_map(|e| match e {
+                egui::Event::Key {
+                    key,
+                    pressed: true,
+                    modifiers,
+                    ..
+                } => Some((*key, *modifiers)),
+                _ => None,
+            })
+            .collect()
+    });
+    let size = [rect.width(), rect.height()];
+    for (key, mods) in keys {
+        let arrow = match key {
+            Key::ArrowLeft => Some(Vec2::new(-1.0, 0.0)),
+            Key::ArrowRight => Some(Vec2::new(1.0, 0.0)),
+            Key::ArrowUp => Some(Vec2::new(0.0, -1.0)),
+            Key::ArrowDown => Some(Vec2::new(0.0, 1.0)),
+            _ => None,
+        };
+        if let Some(dir) = arrow {
+            if mods.shift {
+                let frame = view.camera.frame(view_box.box_radius(), size);
+                pan(view_box, &frame, dir * KEY_PAN_POINTS);
+                act.panned = true;
+            } else {
+                // Like dragging the scene that way.
+                let d = dir * KEY_ORBIT_POINTS;
+                view.camera.orbit(f64::from(d.x), f64::from(d.y));
+                act.orbited = true;
+            }
+            continue;
+        }
+        let zoom = match key {
+            Key::Plus | Key::Equals => Some(KEY_ZOOM),
+            Key::Minus => Some(1.0 / KEY_ZOOM),
+            _ => None,
+        };
+        if let Some(f) = zoom {
+            if mods.alt {
+                view.camera.dolly(f);
+                act.dollied = true;
+            } else {
+                let frame = view.camera.frame(view_box.box_radius(), size);
+                let centre = DVec2::new(f64::from(rect.width()), f64::from(rect.height())) * 0.5;
+                zoom_at(view_box, &frame, centre, f);
+                act.zoomed_ranges = true;
+            }
+            continue;
+        }
+        let snap = match (key, mods.shift) {
+            (Key::X, false) => Some(ViewDir::PosX),
+            (Key::X, true) => Some(ViewDir::NegX),
+            (Key::Y, false) => Some(ViewDir::PosY),
+            (Key::Y, true) => Some(ViewDir::NegY),
+            (Key::Z, false) => Some(ViewDir::PosZ),
+            (Key::Z, true) => Some(ViewDir::NegZ),
+            _ => None,
+        };
+        if let Some(dir) = snap
+            && !mods.command
+        {
+            view.camera.snap(dir);
+            act.snapped = Some(dir);
+        } else if key == Key::Home {
+            view.camera.reset();
+            act.reset = true;
+        }
+    }
 }
 
 /// Pans by a screen drag: the graph follows the mouse, so the ranges move the opposite way.
@@ -249,13 +359,23 @@ pub struct DecorationStyle {
 }
 
 impl DecorationStyle {
-    pub fn from_visuals(v: &egui::Visuals) -> Self {
+    /// Colours for the current theme; `high_contrast` draws the box, grid, axes and labels stronger (D-56).
+    pub fn new(v: &egui::Visuals, high_contrast: bool) -> Self {
         let fg = if v.dark_mode {
             Color32::WHITE
         } else {
             Color32::BLACK
         };
         let a = |alpha: f32| fg.gamma_multiply(alpha);
+        if high_contrast {
+            return Self {
+                box_edge: a(0.75),
+                grid: a(0.3),
+                axis: fg,
+                label: fg,
+                axis_name: fg,
+            };
+        }
         Self {
             box_edge: a(0.32),
             grid: a(0.09),
@@ -524,7 +644,13 @@ pub fn gizmo_hit(frame: &CameraFrame, centre: Pos2, p: Pos2) -> Option<ViewDir> 
         })
 }
 
-fn draw_gizmo(painter: &egui::Painter, frame: &CameraFrame, centre: Pos2, dark: bool) {
+fn draw_gizmo(
+    painter: &egui::Painter,
+    frame: &CameraFrame,
+    centre: Pos2,
+    dark: bool,
+    colors: [Color32; 3],
+) {
     let bg = if dark {
         Color32::from_black_alpha(90)
     } else {
@@ -533,7 +659,7 @@ fn draw_gizmo(painter: &egui::Painter, frame: &CameraFrame, centre: Pos2, dark: 
     painter.circle_filled(centre, (GIZMO_LEN + 12.0) as f32, bg);
     for (a, positive, v, _) in gizmo_ends(frame) {
         let end = centre + Vec2::new(v.x as f32, v.y as f32);
-        let color = GIZMO_COLORS[a];
+        let color = colors[a];
         if positive {
             painter.line_segment([centre, end], Stroke::new(2.0, color));
             painter.circle_filled(end, 8.0, color);
@@ -628,13 +754,14 @@ mod tests {
         let vb = ViewBox::default();
         let f = frame(&Camera::default(), &vb);
         let t = axis_ticks(&vb, &f);
-        let st = DecorationStyle::from_visuals(&egui::Visuals::light());
+        let st = DecorationStyle::new(&egui::Visuals::light(), false);
         let none = Display {
             show_box: false,
             show_labels: false,
             show_axes: false,
             show_grid: false,
             lit: false,
+            ..Display::default()
         };
         assert!(decorations(&vb, none, &t, &st).is_empty());
         let only_box = Display {

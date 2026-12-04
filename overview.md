@@ -7,7 +7,7 @@
 > decisions, structure, or status. The owner (Luke) has final say on all design decisions — agents
 > **propose** (options + pros/cons + ★ recommendation) and record the owner's choice in §12 before implementing.
 
-Last updated: 2026-12-04 · Phase: **M10 done and deployed (m10); sliders & user functions done (D-55…D-60); next: accessibility (D-56); v0.1.0 after owner review (D-54)**
+Last updated: 2026-12-04 · Phase: **M10 done and deployed (m10); sliders & user functions done (D-55…D-60); accessibility pass done (D-56, D-62); v0.1.0 after owner review (D-54)**
 
 ---
 
@@ -72,11 +72,12 @@ Non-goals (for now, unless owner changes them)
 | Inspection (M6) | ✅ hover readout (x, y, z) next to the cursor; click pins a marker + card (point, F/∇F or ∂z/∂x, ∂z/∂y or u, v, normal) — picks refined onto the exact surface; points say on/off each surface (F when off); lines `x = a, y = b` are drawn and list/mark their intersections with each surface. BVH ray casting, interval root isolation along lines, Newton in (u, v, t) for parametric surfaces. 157 tests |
 | Slices & docking (M7) | ✅ `slice <plane>` rows: translucent plane + darker slice curves in 3D, offset slider (↺ reset), 2D slice view (pan/zoom/double-click fit, grid, real axis names when axis-aligned) with projection modes *slice only* / *shadow* (projected triangles + silhouette; curves projected) / *contours* (~10 parallel slices, fainter with distance). Marching squares on an interval-pruned 2D lattice; parametric surfaces contoured in (u, v); curve–plane crossings as points. Docking (egui_dock, D-37): views are tabs that can be split, re-arranged or dragged out into floating windows; View menu: *New 3D view* (own camera) and presets *Side by side / Stacked / Grid (2×2) / All in tabs*; the layout and extra cameras are saved in the graph file. 208 tests |
 | Files & theme (M9, partial) | ✅ File menu (Open… Ctrl+O, Save Ctrl+S, Save as… Ctrl+Shift+S) + drag-and-drop: versioned JSON graph files (rows with colours/options/bounds/slice settings, ranges, camera, display toggles); native system dialogs (rfd), web download / browser file picker (verified in Chromium); clear messages for bad/newer files. Theme System/Light/Dark in Graph settings (D-16). Row menu *Copy as LaTeX* / *Copy as text* (IN-7). PNG export at a chosen size (D-48): File → *Export view as PNG…* (Ctrl+Shift+E, the 3D view last used) or a tab's right-click menu → size dialog (width × height, presets) → the view is drawn again offscreen at that size and shape with its labels (verified natively and as a download in Chromium/WebGL). 211 tests |
+| Accessibility (D-56, D-62) | ✅ Keyboard: Tab reaches every control including the views (focus outline); 3D view: arrows rotate, Shift+arrows pan, + / − zoom the ranges, Alt + / − camera, X/Y/Z look along an axis (Shift: opposite side), Home resets; 2D view: arrows pan, + / − zoom, Home fits; Shift+F10 / Menu key opens a row's menu. ⚙ > Appearance: theme, text size (75–200 %, also Ctrl + / −), high contrast (black/white text, stronger outlines and box/grid/labels, row notes in text colour), colour-blind-safe colours (Okabe–Ito rows and axes; palette colours swap, hand-picked ones stay). Preferences remembered (eframe persistence). Screen-reader names checked by kittest's accessibility check. 257 tests |
 | Sliders & functions (IN-9, D-55…D-60) | ✅ `a = 2` defines a parameter: a slider under the row (editable ends, step, ▶ animation back and forth with a speed, all saved except playing); `b = 2a` shows its value; `f(x, y) = …` defines a function used as `f(…)` in any row and drawn as z = f(x, y) (functions of other inputs only define). Definitions work in any order (`nablab-math/src/defs.rs`: duplicates, cycles, undefined names and parameters that use x/y/z reported on their rows); rows using undefined letters show "add slider" buttons and Enter adds them all (D-57). Rows re-classify only when the definitions change (`Document::sync_env`); while a slider moves, slow meshes finish before the next starts (D-60). Guide section + 3 gallery examples. 249 tests |
 | Docs (M10, D-52) | ✅ Beginner's guide `docs/guide.md` (built into the app: Help > Guide / F1, contents sidebar, ` ```nablab ` examples typeset with *Add to graph*; generated into the website's `guide.html`); examples gallery (Help > Examples: 18 example graphs in `docs/examples/` with a manifest and thumbnails drawn by the PNG export; website `examples.html`; `?example=<id>` opens one on the web); README expanded (links, what to know before launching, docs layout). Tests: every guide example parses and plots without errors, every internal link has a heading, every example opens cleanly. 234 tests |
 | Calculus operators + learning tools (M8) | ✅ symbolic `d/dx`, `∂`, `∇` (diff.rs: all built-in functions, piecewise/restrictions, Leibniz rule for ∫, Σ/Π; polar bodies differentiated in Cartesian form) + simplifier (like terms/factors, small fractions); rows show the worked-out result (`z = d/dx(x²y)/5` → `z = 2xy/5`); ∇ rows show the vector and say vector fields aren't plotted yet; numeric definite ∫ (composite Gauss–Legendre unrolled into the tape — works on f64/interval/dual, nested, variable limits); math toolbar (√ ∛ \|x\| d/dx ∂/∂y ∇ ∫ Σ Π piecewise) inserting templates at the cursor with the sample selected or wrapping the selection. Learning tools (D-41; calculus.rs engine + learn.rs): the pinned point's card toggles tangent plane (any surface), traces with tangent lines, gradient arrow and directional derivative (slider or drag the arrow's tip), each with its formula and numbers (`tangent plane: z = 9 + 2(x − 1) + 8(y − 2)`); an explicit surface's row menu adds level curves on the box floor, a gradient field, critical points (max/min/saddle/inconclusive via the Hessian, critical curves detected) and extrema on another row's curve (Lagrange, bordered Hessian); row tools are saved in the graph file (verified in Chromium). 219 tests |
 
-Next action: the accessibility pass (D-56). v0.1.0 waits for the owner's review of the live site and the agent defaults (D-54); sliders aren't on the live site until the next deploy. The site was deployed at m10 on 2026-12-04 (app, `guide.html`, `examples.html`, `notices.html`, `?example=` links checked live). Owner review pending for the agent defaults D-40, D-42, D-44, D-46, D-47, D-51, D-53, D-61 (§12).
+Next action: owner review (D-54) of the live site and the agent defaults, then deploy (tag) and v0.1.0. Sliders and the accessibility pass aren't on the live site until the next deploy. After that: pick the next item from the Later list. The site was deployed at m10 on 2026-12-04 (app, `guide.html`, `examples.html`, `notices.html`, `?example=` links checked live). Owner review pending for the agent defaults D-40, D-42, D-44, D-46, D-47, D-51, D-53, D-61, D-62 (§12).
 
 ---
 
@@ -391,7 +392,7 @@ polar angle from +z (Desmos 3D / math-textbook convention).
 
 | Tool | Behaviour | Implementation |
 |---|---|---|
-| Camera | Turntable (z stays up): left-drag rotate, right/middle-drag or Shift+drag pan, scroll = zoom the axis ranges about the cursor (D-28; Ctrl+scroll and pinch too, D-50), Alt+scroll = camera distance, double-click reset; perspective (default) ↔ orthographic; cube box with aspect lock (D-29); axis gizmo click-to-snap views. Touch later. | `camera.rs` |
+| Camera | Turntable (z stays up): left-drag rotate, right/middle-drag or Shift+drag pan, scroll = zoom the axis ranges about the cursor (D-28; Ctrl+scroll and pinch too, D-50), Alt+scroll = camera distance, double-click reset; keyboard when the view has focus (arrows, Shift+arrows, + / −, X/Y/Z, Home; D-62); perspective (default) ↔ orthographic; cube box with aspect lock (D-29); axis gizmo click-to-snap views. Touch later. | `camera.rs` |
 | Hover/click inspect ✅ M6 | Hover: (x, y, z) next to the cursor. Click a surface → pinned dark marker + card in the view's top-left: point, then ∂z/∂x, ∂z/∂y (explicit) / F, ∇F (implicit) / u, v (parametric), and the unit normal; × or Esc unpins; clicking empty space unpins; the pin is dropped when its row changes. | Ray → each visible mesh's BVH (built once per mesh, in the mesh frame; only hits inside the box count) → nearest → refined: roots of F (explicit: dep − f) along the ray within ±3 % of the view, or Newton in (u, v, t) from the barycentric (u, v) for parametric surfaces. |
 | Typed point ✅ M6 | `(1,2,3)` plotted (9 pt dot); the row says "on N" / "off N (F = …)" for each visible explicit/implicit surface (N = row number). | Exact test: \|F\| ≤ 1e-9·(1 + \|∇F\|·size). Parametric surfaces are not tested yet. |
 | Typed line ✅ M6 | `x = a, y = b` (two planes) drawn 2 pt wide across the box; the row lists "meets N at (…), (…)" (count only beyond 3) and the points are marked with dots in the line's colour. | `query::line_roots`: interval isolation of F(p + s·d) over the part of the line inside the box, bisection + Newton, poles/jumps rejected, tangential zeros accepted; parametric surfaces via BVH line hits + Newton in (u, v, s). Cached per line row until the line, view or surfaces change. Lines `p + t·d` (vector arithmetic) and curve intersections: later. |
@@ -483,6 +484,7 @@ guide and pulldown-cmark), within the 6 MB budget.
   (SIL OFL-1.1). A subset is a "Modified Version", so it is renamed "Nablab Math" and ships with `OFL.txt`; the
   M10 notices dialog must list it. Regenerate with `tools/subset-math-font.sh` (add code points there when new
   symbols/icons are needed — egui 0.38's default fonts have no emoji/icon glyphs, so UI icons ⌂ ⚙ ⚠ ↺ live in it).
+- M11 turned on eframe's `persistence` feature (adds `ron`, MIT/Apache) to remember preferences (D-62).
 - M10 added `pulldown-cmark` (MIT; Markdown for the guide, `html` feature only for the website page) and, for tests
   only, egui_kittest's `wgpu`/`eframe` features and `pollster` (MIT/Apache).
 - M9 added `serde`/`serde_json` (MIT/Apache), `rfd` (MIT; Linux uses the XDG desktop portal, no GTK) and `png`
@@ -512,7 +514,7 @@ guide and pulldown-cmark), within the 6 MB budget.
 | M8 ✅ | Calculus operators (symbolic d/dx, ∂, ∇; numeric ∫, Σ, Π) + toolbar; learning tools: Derivatives + Optimisation (§8) | Derivatives agree with dual numbers for every function; templates parse and match typed forms; `z = x² + 2y²` at (1, 2, 9): tangent plane `z = 9 + 2(x − 1) + 8(y − 2)`, D_u f along +x = 2; critical points classified max/min/saddle (many-point and critical-curve cases); Lagrange: `x² + y²` on `x + y = 1` and `xy` on `x² + y² = 2` |
 | M9 ◐ | Save/load JSON, PNG export, theme, polish | ✅ save→open round trip, bad files refused with reasons, theme, PNG; polish ongoing |
 | M10 ◐ | Release packaging, performance tuning, docs | Binaries + website published · ✅ release workflow (dry run 2026-12-04: Linux/Windows/macOS-universal archives built, 5.8–10 MB) + notices in CI and at `notices.html` on the site (m8), About window linking them; first `v*` tag (v0.1.0) when M10 is done (D-49); ✅ PNG at a chosen size (D-48); ✅ docs: guide + examples (D-52); ✅ deployed at m10 (2026-12-04) |
-| M11 ✅ | Sliders & user functions (D-55…D-60) | Parameters with animated sliders, user functions, add-slider buttons; guide + examples updated |
+| M11 ✅ | Sliders & user functions (D-55…D-60); accessibility pass (D-56) | Parameters with animated sliders, user functions, add-slider buttons; keyboard control of views and menus, text size, high contrast, colour-blind-safe colours; guide + examples updated |
 | Later | Inequality regions (D-11); integration & vector-calculus tools; WYSIWYG editor (D-01); share links, STL/OBJ (D-15); Web Workers (D-07); full mobile layout (D-18); optional GPU ray-marched "exact" render mode (Appendix B) | |
 
 ---
@@ -682,6 +684,28 @@ Never silently change a decided item; if it must change, ask the owner and recor
 - Contents: as on screen with the current theme: scene, box/ticks/axis names, gizmo, labels (critical points etc.)
   and the pinned point's card; no ⌂/⚙ buttons, hover readout or direction handle. The views themselves don't change.
 - Failures (no GPU, too large, GPU didn't answer in 15 s) are reported under the header.
+
+**D-62 — Accessibility details chosen by the agent (implemented; owner to review, change on request)**
+- Keys for a focused view: one arrow press turns like a 20-point drag (≈9°); Shift+arrow pans 40 points; + / −
+  zoom the ranges by 0.8× / 1.25× about the centre; Alt + / − move the camera; X / Y / Z look from the + side of
+  that axis (Shift: the − side; Ctrl/Cmd combinations are left alone); Home resets the camera. 2D view: arrows move
+  a tenth of the view, + / − zoom, Home fits. A view takes focus when clicked or tabbed to and shows a 2-point
+  outline in the selection colour.
+- The row menu opens with Shift+F10 or the Menu key on a focused colour dot, anchored to the dot (right-click menus
+  are now anchored to the dot too).
+- Settings live in the existing ⚙ window under "Appearance" (theme moved there): text size as A− / A+ steps (75, 90,
+  100, 110, 125, 150, 175, 200 %; egui's zoom, so Ctrl + / − work too); "High contrast" checkbox; "Colours:
+  Standard / Colour-blind safe".
+- High contrast: text pure white/black, weak text 215/45 grey, window/panel backgrounds pure black/white, widget
+  outlines in the text colour, 2-point selection strokes; in the views the box, grid, axes and labels are drawn
+  stronger. Works with either theme.
+- Colour-blind safe: Okabe–Ito (vermillion, blue, bluish green, reddish purple, orange, sky blue) for rows, axes
+  x vermillion / y bluish green / z blue. A row whose colour is a palette colour switches with the setting (also
+  rows of opened files); colours picked by hand stay.
+- Preferences (text size, high contrast, colours) are saved with eframe's storage (`persistence` feature: a file in
+  the system config folder natively, localStorage on the web); egui saves the theme choice the same way. Window
+  size/position on the desktop is remembered as a side effect.
+- Icons ▶ ⏸ ⋯ are drawn rather than font glyphs (they could later go into the bundled icon font subset instead).
 
 **D-61 — Sliders & functions details chosen by the agent (implemented; owner to review, change on request)**
 - Names: a parameter or function name is any letter (or Greek letter, with an optional subscript `a_1`) except

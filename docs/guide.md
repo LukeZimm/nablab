@@ -239,7 +239,7 @@ You can type expressions there too, such as `2pi`.
 
 ## Changing how things look
 
-Right-click a row's coloured dot to change that row:
+Right-click a row's coloured dot to change that row (with the keyboard: Tab to the dot, then Shift+F10):
 
 - **Colour** and **Opacity** (how see-through the surface is).
 - **Mesh lines**: the grid of lines drawn on a surface.
@@ -252,7 +252,9 @@ Click a row's dot to hide or show it without deleting it.
 
 The graph settings (**⚙**) control the whole graph: axis ranges, **Lock aspect ratio** (draw the axes to
 the same scale instead of always as a cube), **Perspective** or **Orthographic** projection, the bounding
-box, tick labels, axes, the grid, lit shading and the colour **Theme** (system, light or dark).
+box, tick labels, axes, the grid and lit shading. Under **Appearance** are your own preferences, which Nablab
+remembers next time: the **Theme** (system, light or dark), **Text size**, **High contrast** and
+**Colours** (see [Accessibility](#accessibility)).
 
 ## Inspecting a point
 
@@ -379,9 +381,37 @@ Try it: add the two rows above, right-click the first row's dot and choose *on e
 | Ctrl+O | Open |
 | Ctrl+Shift+E | Export the 3D view as a picture |
 | F1 | This guide |
+| Tab, Shift+Tab | Move between buttons, rows and views |
+| Shift+F10 on a row's dot | The row's menu (colour, learning tools, …) |
+| Ctrl + / Ctrl − | Larger or smaller text |
 
-On a Mac, use Cmd instead of Ctrl. The mouse controls for the 3D view are in
+With a view selected (click it, or Tab to it; it gets a coloured outline):
+
+| Key | 3D view | 2D slice view |
+|---|---|---|
+| Arrow keys | Turn the graph | Move around |
+| Shift + arrow keys | Slide the graph | |
+| + / − | Zoom in / out | Zoom in / out |
+| Alt + / Alt − | Move the camera closer / further | |
+| X, Y, Z | Look along that axis (Shift: from the other side) | |
+| Home | Back to the starting view | Fit the slice again |
+
+On a Mac, use Cmd instead of Ctrl and Option instead of Alt. The mouse controls for the 3D view are in
 [Moving around the 3D view](#moving-around-the-3d-view).
+
+## Accessibility
+
+- **Keyboard:** everything can be reached with Tab, and the views can be turned, moved and zoomed with keys
+  (see [Keyboard and mouse](#keyboard-and-mouse)).
+- **Screen readers:** buttons, rows, sliders and fields have names a screen reader can read out.
+- **Text size:** **⚙ > Appearance > Text size** (or Ctrl + and Ctrl −) makes all text and controls bigger.
+- **High contrast:** **⚙ > Appearance > High contrast** uses black and white text, stronger outlines, and a
+  darker box and grid in the 3D view. It works with the light and the dark theme.
+- **Colour-blind-safe colours:** **⚙ > Appearance > Colours > Colour-blind safe** switches rows and the x, y, z
+  axes to colours that stay distinct with the common kinds of colour blindness. Colours you picked yourself
+  stay as they are.
+
+Nablab remembers these settings on your computer (in the browser, for that website).
 
 ## When something goes wrong
 

@@ -1316,3 +1316,154 @@ fn slider_ends_and_step_are_editable() {
     h.run();
     assert_eq!(h.state().doc.rows[0].slider.speed, 2.0);
 }
+
+fn key_with(h: &mut Harness<'_, NablabApp>, key: Key, modifiers: Modifiers) {
+    h.event(Event::Key {
+        key,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers,
+    });
+    h.event(Event::Key {
+        key,
+        physical_key: None,
+        pressed: false,
+        repeat: false,
+        modifiers,
+    });
+    h.run();
+}
+
+#[test]
+fn the_3d_view_works_from_the_keyboard() {
+    // REQ: D-56 (keyboard: arrows rotate, Shift+arrows pan, + / − zoom, X/Y/Z look along an axis, Home resets)
+    let mut h = harness();
+    h.key_press(Key::Escape);
+    h.run();
+    h.get_by_label("3D view").focus();
+    h.run();
+    assert!(h.get_by_label("3D view").is_focused());
+    let yaw = h.state().view.camera.yaw;
+    h.key_press(Key::ArrowRight);
+    h.run();
+    assert_ne!(h.state().view.camera.yaw, yaw, "rotated");
+    assert!(
+        h.get_by_label("3D view").is_focused(),
+        "arrows keep the focus"
+    );
+    let x = h.state().doc.view_box.ranges[0];
+    key_with(&mut h, Key::ArrowUp, Modifiers::SHIFT);
+    assert_ne!(
+        h.state().doc.view_box.ranges,
+        [
+            x,
+            h.state().doc.view_box.ranges[1],
+            h.state().doc.view_box.ranges[2]
+        ]
+    );
+    let width = |h: &Harness<'_, NablabApp>| {
+        let r = h.state().doc.view_box.ranges[0];
+        r.max() - r.min()
+    };
+    let before = width(&h);
+    h.key_press(Key::Plus);
+    h.run();
+    assert!(width(&h) < before, "zoomed in");
+    h.key_press(Key::Minus);
+    h.run();
+    assert!((width(&h) - before).abs() < 1e-9, "and out again");
+    h.key_press(Key::Z);
+    h.run();
+    assert!(
+        (h.state().view.camera.pitch - std::f64::consts::FRAC_PI_2).abs() < 1e-9,
+        "looking down z"
+    );
+    h.key_press(Key::Home);
+    h.run();
+    assert_eq!(
+        h.state().view.camera.yaw,
+        nablab::camera::Camera::default().yaw
+    );
+}
+
+#[test]
+fn the_2d_view_pans_and_zooms_from_the_keyboard() {
+    // REQ: D-56
+    let mut h = docked_harness();
+    type_expr(&mut h, "slice z = 0");
+    h.key_press(Key::Escape);
+    h.run();
+    h.get_by_label("2D slice view").focus();
+    h.run();
+    let view =
+        |h: &Harness<'_, NablabApp>| h.state().layout.views2d.values().next().cloned().unwrap();
+    let before = view(&h);
+    h.key_press(Key::ArrowRight);
+    h.run();
+    assert!(view(&h).center[0] > before.center[0]);
+    h.key_press(Key::Plus);
+    h.run();
+    assert!(view(&h).half_height < before.half_height);
+}
+
+#[test]
+fn the_row_menu_opens_from_the_keyboard() {
+    // REQ: D-56 (Shift+F10 on a focused colour dot)
+    let mut h = harness();
+    type_expr(&mut h, "z = x y");
+    h.key_press(Key::Escape);
+    h.run();
+    assert!(h.query_by_label("Copy as LaTeX").is_none());
+    h.get_by_label("Show expression 1").focus();
+    h.run();
+    key_with(&mut h, Key::F10, Modifiers::SHIFT);
+    h.get_by_label("Copy as LaTeX");
+}
+
+#[test]
+fn appearance_settings_change_contrast_colours_and_text_size() {
+    // REQ: D-56
+    let mut h = harness();
+    type_expr(&mut h, "z = x y");
+    h.key_press(Key::Escape);
+    h.run();
+    let colour = h.state().doc.rows[0].color;
+    assert_eq!(colour, nablab::state::PALETTE[0]);
+    h.get_by_label("⚙").click();
+    h.run();
+    h.get_by_label("High contrast").click();
+    h.run();
+    assert!(h.state().prefs.high_contrast);
+    assert!(h.ctx.global_style().visuals.override_text_color.is_some());
+    assert!(h.state().doc.display.high_contrast);
+    h.get_by_label("Colour-blind safe").click();
+    h.run();
+    assert_eq!(
+        h.state().doc.rows[0].color,
+        nablab::state::PALETTE_COLOR_BLIND[0]
+    );
+    h.get_by_label("Standard").click();
+    h.run();
+    assert_eq!(h.state().doc.rows[0].color, colour);
+    h.get_by_label("Larger text").click();
+    h.run();
+    assert!((h.ctx.zoom_factor() - 1.1).abs() < 1e-6);
+    assert!((h.state().prefs.text_scale - 1.1).abs() < 1e-6);
+}
+
+#[test]
+fn tab_reaches_the_3d_view() {
+    // REQ: D-56 (every control reachable by keyboard)
+    let mut h = harness();
+    h.key_press(Key::Escape);
+    h.run();
+    for _ in 0..80 {
+        if h.get_by_label("3D view").is_focused() {
+            return;
+        }
+        h.key_press(Key::Tab);
+        h.run();
+    }
+    panic!("Tab never reached the 3D view");
+}

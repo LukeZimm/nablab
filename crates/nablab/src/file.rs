@@ -400,6 +400,7 @@ pub fn from_file(file: &GraphFile) -> Result<Loaded, LoadError> {
         show_axes: d.axes,
         show_grid: d.grid,
         lit: d.lit,
+        ..Display::default()
     };
     let c = &file.camera;
     let defaults = Camera::default();

@@ -2,6 +2,7 @@
 //! axis names when the plane is axis-aligned), plus shadows or a contour stack. Drawn with egui's painter.
 //!
 //! Controls: drag pans, scroll zooms about the cursor, double-click fits the plane's footprint in the box.
+//! Keyboard (D-56): arrows pan, + / − zoom, Home fits again.
 
 use eframe::egui::{
     self, Align2, FontId, Pos2, Rect, Sense, Shape, Stroke, Ui, Vec2, epaint::Mesh,
@@ -63,6 +64,7 @@ pub fn show(ui: &mut Ui, view: &mut View2d, slice: &SliceView) -> egui::Response
             }
         }
     }
+    keyboard(ui, &resp, view);
     let upp = 2.0 * view.half_height / f64::from(rect.height().max(1.0));
     let s = |p: [f64; 2]| to_screen(view, rect, upp, p);
 
@@ -211,8 +213,58 @@ pub fn show(ui: &mut Ui, view: &mut View2d, slice: &SliceView) -> egui::Response
             vis.weak_text_color(),
         );
     }
+    if resp.has_focus() {
+        let stroke = Stroke::new(2.0, vis.selection.stroke.color);
+        painter.rect_stroke(rect.shrink(1.0), 0.0, stroke, egui::StrokeKind::Inside);
+    }
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Canvas, true, "2D slice view"));
     resp
+}
+
+/// Keyboard control of a focused 2D view (D-56): arrows pan, + / − zoom, Home fits the plane again.
+fn keyboard(ui: &Ui, resp: &egui::Response, view: &mut View2d) {
+    use egui::Key;
+    if resp.clicked() || resp.drag_started() {
+        resp.request_focus();
+    }
+    if !resp.has_focus() {
+        return;
+    }
+    ui.memory_mut(|m| {
+        m.set_focus_lock_filter(
+            resp.id,
+            egui::EventFilter {
+                horizontal_arrows: true,
+                vertical_arrows: true,
+                ..Default::default()
+            },
+        );
+    });
+    let keys: Vec<Key> = ui.input(|i| {
+        i.events
+            .iter()
+            .filter_map(|e| match e {
+                egui::Event::Key {
+                    key, pressed: true, ..
+                } => Some(*key),
+                _ => None,
+            })
+            .collect()
+    });
+    // A press moves a tenth of the view.
+    let step = 0.2 * view.half_height;
+    for key in keys {
+        match key {
+            Key::ArrowLeft => view.center[0] -= step,
+            Key::ArrowRight => view.center[0] += step,
+            Key::ArrowUp => view.center[1] += step,
+            Key::ArrowDown => view.center[1] -= step,
+            Key::Plus | Key::Equals => view.half_height = (view.half_height * 0.8).max(1e-9),
+            Key::Minus => view.half_height = (view.half_height / 0.8).min(1e12),
+            Key::Home => view.fitted = false,
+            _ => {}
+        }
+    }
 }
 
 fn to_screen(view: &View2d, rect: Rect, upp: f64, p: [f64; 2]) -> Pos2 {

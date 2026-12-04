@@ -149,7 +149,7 @@ fn swatch(ui: &mut Ui, color: Color32, visible: bool, index: usize) -> egui::Res
             format!("Show expression {}", index + 1),
         )
     });
-    resp.on_hover_text("Click to show/hide · right-click to change colour")
+    resp.on_hover_text("Click to show/hide · right-click (or Shift+F10) for colour and tools")
 }
 
 /// The row's learning tools (REQ: D-41, row menu).
@@ -207,7 +207,23 @@ fn row_ui(
         if sw.clicked() {
             row.visible = !row.visible;
         }
-        egui::Popup::context_menu(&sw)
+        // Right-click, or Shift+F10 / the Menu key on the focused dot (D-56).
+        let keyboard = sw.has_focus()
+            && ui.input(|i| {
+                i.events.iter().any(|e| {
+                    matches!(e, egui::Event::Key { key: Key::Menu, pressed: true, .. })
+                        || matches!(e, egui::Event::Key { key: Key::F10, pressed: true, modifiers, .. } if modifiers.shift)
+                })
+            });
+        let open = if sw.secondary_clicked() || keyboard {
+            Some(egui::SetOpenCommand::Bool(true))
+        } else if sw.clicked() {
+            Some(egui::SetOpenCommand::Bool(false))
+        } else {
+            None
+        };
+        egui::Popup::menu(&sw)
+            .open_memory(open)
             .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
             .show(|ui| {
                 ui.label("Colour");
@@ -363,8 +379,14 @@ fn row_ui(
 
     // Status lines: error, or what the row draws; parameter bounds; live preview while editing.
     let view_box = doc.view_box;
+    let high_contrast = doc.display.high_contrast;
     let row = &mut doc.rows[i];
-    let color = row.color;
+    // Status text in the row's colour, or plain text colour in high contrast (D-56).
+    let color = if high_contrast {
+        ui.visuals().text_color()
+    } else {
+        row.color.gamma_multiply(0.9)
+    };
     let error = row.analysis().error();
     let plot = row.analysis().plot().cloned();
     let display = match row.analysis() {
@@ -407,7 +429,7 @@ fn row_ui(
                     _ => None,
                 };
                 if let Some(note) = note {
-                    ui.label(RichText::new(note).small().color(color.gamma_multiply(0.9)));
+                    ui.label(RichText::new(note).small().color(color));
                 }
             } else if let Some(p) = &plot {
                 let (text, warn) = match scene::resolve_ranges(p, &row.bounds, &view_box) {
@@ -423,7 +445,7 @@ fn row_ui(
                 let c = if warn {
                     ui.visuals().error_fg_color
                 } else {
-                    color.gamma_multiply(0.9)
+                    color
                 };
                 ui.label(RichText::new(text).small().color(c));
                 if scene::has_editable_bounds(p) {
