@@ -1,0 +1,689 @@
+//! Inspection (REQ: UI-2, UI-3, UI-4; overview §7): picking a surface point under the cursor (refined onto the
+//! exact surface), typed points' membership of each surface, and typed lines' intersections with each surface.
+//!
+//! Picking casts the camera ray against each visible surface's mesh (BVH, built once per mesh) and refines the
+//! nearest hit: along the ray with interval root isolation for explicit/implicit surfaces, or by Newton's method
+//! in (u, v, t) for parametric ones. Point and line results are cached per row and recomputed only when their inputs
+//! change.
+
+use std::collections::HashMap;
+use std::sync::Arc;
+
+use eframe::egui::Color32;
+use nablab_math::{Axis, Dual, Expr, Plot, Tape};
+use nablab_mesh::{Bvh, SurfaceMesh, line_roots};
+
+use crate::jobs::MeshJobs;
+use crate::ranges::ViewBox;
+use crate::render::SceneObject;
+use crate::state::Document;
+
+/// Diameter of intersection markers and the pinned-probe marker, in points.
+pub const MARKER_PT: f32 = 8.0;
+/// Bit set in the scene-object id of a row's markers (the row's own object uses the plain id).
+pub const MARKER_ID_BIT: u64 = 1 << 62;
+const PINNED_ID: u64 = u64::MAX;
+
+/// What is known about a picked surface point.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Detail {
+    /// `dep = f(a, b)`: the partial derivatives ∂dep/∂a, ∂dep/∂b.
+    Explicit { dep: Axis, partials: [f64; 2] },
+    /// `F = 0`: the value of F (≈ 0) and ∇F.
+    Implicit { f: f64, grad: [f64; 3] },
+    /// `(x, y, z)(u, v)`: the parameters.
+    Parametric { params: [String; 2], uv: [f64; 2] },
+}
+
+/// A point on a surface, found by picking.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Probe {
+    pub row: u64,
+    /// Row text when picked (the probe is dropped if the row changes).
+    pub text: String,
+    pub world: [f64; 3],
+    /// Unit normal, if defined.
+    pub normal: Option<[f64; 3]>,
+    pub detail: Detail,
+}
+
+/// Intersections of one typed line with one surface row.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Meeting {
+    pub surface: u64,
+    pub points: Vec<[f64; 3]>,
+}
+
+#[derive(Default)]
+pub struct Inspector {
+    /// Per row: the mesh a BVH was built for (compared by identity) and the BVH.
+    bvhs: HashMap<u64, (Arc<SurfaceMesh>, Arc<Bvh>)>,
+    pub pinned: Option<Probe>,
+    pub hover: Option<Probe>,
+    /// Per line row: cache key and the intersections with each surface row.
+    lines: HashMap<u64, (String, Vec<Meeting>)>,
+    /// Notes shown under point and line rows (row id → text).
+    pub notes: HashMap<u64, String>,
+}
+
+/// Formats a coordinate compactly (4 decimals, trimmed; scientific for very large/small values).
+pub fn short(v: f64) -> String {
+    if !v.is_finite() {
+        return crate::state::format_value(v);
+    }
+    let s = if v != 0.0 && (v.abs() >= 1e6 || v.abs() < 1e-4) {
+        format!("{v:.3e}")
+    } else {
+        let s = format!("{v:.4}");
+        let s = s.trim_end_matches('0').trim_end_matches('.').to_string();
+        if s == "-0" { "0".into() } else { s }
+    };
+    s.replace('-', "−")
+}
+
+pub fn short3(p: [f64; 3]) -> String {
+    format!("({}, {}, {})", short(p[0]), short(p[1]), short(p[2]))
+}
+
+/// The world-space ray `(origin, direction)` for a box-space ray.
+pub fn world_ray(view_box: &ViewBox, o: [f64; 3], d: [f64; 3]) -> ([f64; 3], [f64; 3]) {
+    let (scale, _) = view_box.world_to_box_affine();
+    (view_box.from_box(o), [0, 1, 2].map(|k| d[k] / scale[k]))
+}
+
+/// `F(x, y, z)` whose zero set is the row's surface, for explicit and implicit rows.
+fn zero_set(plot: &Plot) -> Option<Expr> {
+    match plot {
+        Plot::Explicit { dep, expr } => Some(Expr::bin(
+            nablab_math::BinOp::Sub,
+            Expr::var(dep.name()),
+            expr.clone(),
+        )),
+        Plot::Implicit { f } => Some(f.clone()),
+        _ => None,
+    }
+}
+
+fn eval_grad(tape: &Tape, p: [f64; 3]) -> (f64, [f64; 3]) {
+    let d: Dual<3> = tape.eval(&[Dual::var(p[0], 0), Dual::var(p[1], 1), Dual::var(p[2], 2)]);
+    (d.v, d.d)
+}
+
+fn unit(v: [f64; 3]) -> Option<[f64; 3]> {
+    let l = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
+    (l.is_finite() && l > 0.0).then(|| v.map(|x| x / l))
+}
+
+/// Parametric map `(x, y, z)(u, v)` with ∂/∂u and ∂/∂v.
+struct ParamMap {
+    tapes: [Tape; 3],
+}
+
+impl ParamMap {
+    fn new(comps: &[Expr; 3], params: &[String; 2]) -> Option<Self> {
+        let names = [params[0].as_str(), params[1].as_str()];
+        Some(Self {
+            tapes: [
+                Tape::compile(&comps[0], &names).ok()?,
+                Tape::compile(&comps[1], &names).ok()?,
+                Tape::compile(&comps[2], &names).ok()?,
+            ],
+        })
+    }
+
+    fn eval(&self, uv: [f64; 2]) -> ([f64; 3], [f64; 3], [f64; 3]) {
+        let mut p = [0.0; 3];
+        let mut du = [0.0; 3];
+        let mut dv = [0.0; 3];
+        for k in 0..3 {
+            let d: Dual<2> = self.tapes[k].eval(&[Dual::var(uv[0], 0), Dual::var(uv[1], 1)]);
+            p[k] = d.v;
+            du[k] = d.d[0];
+            dv[k] = d.d[1];
+        }
+        (p, du, dv)
+    }
+
+    /// Newton's method on `p(u, v) − (o + t d) = 0` from a starting guess; `None` if it does not converge.
+    fn meet_line(
+        &self,
+        mut uv: [f64; 2],
+        mut t: f64,
+        o: [f64; 3],
+        d: [f64; 3],
+    ) -> Option<([f64; 2], f64)> {
+        for _ in 0..12 {
+            let (p, du, dv) = self.eval(uv);
+            let r = [0, 1, 2].map(|k| p[k] - (o[k] + t * d[k]));
+            let scale = 1.0 + p.iter().fold(0.0f64, |m, v| m.max(v.abs()));
+            if r.iter().all(|v| v.abs() <= 1e-12 * scale) {
+                return Some((uv, t));
+            }
+            // Solve [du dv −d] · (Δu, Δv, Δt) = −r (Cramer's rule).
+            let cols = [du, dv, d.map(|v| -v)];
+            let det3 = |a: [f64; 3], b: [f64; 3], c: [f64; 3]| {
+                a[0] * (b[1] * c[2] - b[2] * c[1]) - b[0] * (a[1] * c[2] - a[2] * c[1])
+                    + c[0] * (a[1] * b[2] - a[2] * b[1])
+            };
+            let det = det3(cols[0], cols[1], cols[2]);
+            if !(det.is_finite() && det.abs() > 1e-300) {
+                return None;
+            }
+            let rhs = r.map(|v| -v);
+            let x = [
+                det3(rhs, cols[1], cols[2]) / det,
+                det3(cols[0], rhs, cols[2]) / det,
+                det3(cols[0], cols[1], rhs) / det,
+            ];
+            if !x.iter().all(|v| v.is_finite()) {
+                return None;
+            }
+            uv = [uv[0] + x[0], uv[1] + x[1]];
+            t += x[2];
+        }
+        None
+    }
+}
+
+impl Inspector {
+    fn bvh(&mut self, id: u64, mesh: &Arc<SurfaceMesh>) -> Arc<Bvh> {
+        match self.bvhs.get(&id) {
+            Some((m, b)) if Arc::ptr_eq(m, mesh) => b.clone(),
+            _ => {
+                let b = Arc::new(Bvh::build(mesh));
+                self.bvhs.insert(id, (mesh.clone(), b.clone()));
+                b
+            }
+        }
+    }
+
+    /// The surface point under a world-space ray (`d` need not be unit length), on the nearest visible surface.
+    pub fn pick(
+        &mut self,
+        doc: &mut Document,
+        jobs: &MeshJobs,
+        o: [f64; 3],
+        d: [f64; 3],
+    ) -> Option<Probe> {
+        let mut best: Option<(f64, u64, nablab_mesh::Hit, Arc<SurfaceMesh>, Plot, String)> = None;
+        for r in doc.rows.iter_mut().filter(|r| r.visible) {
+            let Some(ready) = jobs.ready(r.id) else {
+                continue;
+            };
+            if ready.mesh.is_empty() {
+                continue;
+            }
+            let Some(dom) = ready.mesh.domain else {
+                continue;
+            };
+            let bvh = self.bvh(r.id, &ready.mesh);
+            let of = [0, 1, 2].map(|k| dom.normalize(k, o[k]));
+            let df = [0, 1, 2].map(|k| d[k] / dom.half(k));
+            // Only hits inside the view box count (the fill is clipped there).
+            let hits = bvh.line(&ready.mesh, of, df);
+            let inside = |h: &nablab_mesh::Hit| {
+                let w = [0, 1, 2].map(|k| o[k] + d[k] * h.t);
+                h.t >= 0.0 && (0..3).all(|k| doc.view_box.ranges[k].contains(w[k]))
+            };
+            if let Some(h) = hits.into_iter().find(inside)
+                && best.as_ref().is_none_or(|b| h.t < b.0)
+            {
+                best = Some((
+                    h.t,
+                    r.id,
+                    h,
+                    ready.mesh.clone(),
+                    ready.key.plot.clone(),
+                    r.text.clone(),
+                ));
+            }
+        }
+        let (t, row, hit, mesh, plot, text) = best?;
+        let at = |t: f64| [0, 1, 2].map(|k| o[k] + d[k] * t);
+        let (world, normal, detail) = match &plot {
+            Plot::Explicit { .. } | Plot::Implicit { .. } => {
+                let tape = Tape::compile(&zero_set(&plot)?, &["x", "y", "z"]).ok()?;
+                // Refine along the ray within a few percent of the view around the mesh hit.
+                let len = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt();
+                let w = 0.03
+                    * doc
+                        .view_box
+                        .ranges
+                        .iter()
+                        .map(|r| r.width())
+                        .fold(0.0, f64::max)
+                    / len;
+                let t = line_roots(&tape, o, d, [t - w, t + w])
+                    .into_iter()
+                    .min_by(|a, b| (a - t).abs().total_cmp(&(b - t).abs()))
+                    .unwrap_or(t);
+                let p = at(t);
+                let (f, grad) = eval_grad(&tape, p);
+                let detail = match &plot {
+                    Plot::Explicit { dep, .. } => {
+                        let [a, b] = dep.others();
+                        // F = dep − f, so ∂f/∂a = −∂F/∂a.
+                        Detail::Explicit {
+                            dep: *dep,
+                            partials: [-grad[a as usize], -grad[b as usize]],
+                        }
+                    }
+                    _ => Detail::Implicit { f, grad },
+                };
+                (p, unit(grad), detail)
+            }
+            Plot::ParametricSurface { params, comps, .. } => {
+                let map = ParamMap::new(comps, params)?;
+                let tri = hit.tri as usize;
+                let uv0 = (0..3).fold([0.0; 2], |acc, k| {
+                    let v = mesh.uv[mesh.indices[3 * tri + k] as usize];
+                    [acc[0] + hit.bary[k] * v[0], acc[1] + hit.bary[k] * v[1]]
+                });
+                let uv = map.meet_line(uv0, t, o, d).map_or(uv0, |(uv, _)| uv);
+                let (p, du, dv) = map.eval(uv);
+                let n = [
+                    du[1] * dv[2] - du[2] * dv[1],
+                    du[2] * dv[0] - du[0] * dv[2],
+                    du[0] * dv[1] - du[1] * dv[0],
+                ];
+                (
+                    p,
+                    unit(n),
+                    Detail::Parametric {
+                        params: params.clone(),
+                        uv,
+                    },
+                )
+            }
+            _ => return None,
+        };
+        Some(Probe {
+            row,
+            text,
+            world,
+            normal,
+            detail,
+        })
+    }
+
+    /// Drops a pinned probe whose row was deleted, hidden or edited.
+    pub fn validate(&mut self, doc: &Document) {
+        if let Some(p) = &self.pinned
+            && !doc
+                .rows
+                .iter()
+                .any(|r| r.id == p.row && r.visible && r.text == p.text)
+        {
+            self.pinned = None;
+        }
+    }
+
+    /// Recomputes the notes and intersections of point and line rows whose inputs changed.
+    pub fn update(&mut self, doc: &mut Document, jobs: &MeshJobs) {
+        self.validate(doc);
+        // Surfaces that points and lines are tested against: visible explicit, implicit and parametric rows.
+        let mut surfaces: Vec<(u64, usize, Plot, u64)> = Vec::new();
+        for (i, r) in doc.rows.iter_mut().enumerate() {
+            if !r.visible {
+                continue;
+            }
+            let id = r.id;
+            if let Some(p) = r.analysis().plot()
+                && matches!(
+                    p,
+                    Plot::Explicit { .. } | Plot::Implicit { .. } | Plot::ParametricSurface { .. }
+                )
+            {
+                // Parametric surfaces are intersected through their mesh: include its generation in the key.
+                let generation = jobs.ready(id).map_or(0, |r| r.generation);
+                let plot = jobs
+                    .ready(id)
+                    .map_or_else(|| p.clone(), |r| r.key.plot.clone());
+                surfaces.push((id, i + 1, plot, generation));
+            }
+        }
+        let number = |id: u64| surfaces.iter().find(|s| s.0 == id).map_or(0, |s| s.1);
+        let view_box = doc.view_box;
+        let mut notes = HashMap::new();
+        let mut live_lines = Vec::new();
+        for r in doc.rows.iter_mut() {
+            let id = r.id;
+            match r.analysis().plot() {
+                Some(Plot::Point(p)) => {
+                    let p = *p;
+                    let parts: Vec<String> = surfaces
+                        .iter()
+                        .filter(|s| s.0 != id)
+                        .filter_map(|(_, n, plot, _)| {
+                            let tape = Tape::compile(&zero_set(plot)?, &["x", "y", "z"]).ok()?;
+                            let (f, g) = eval_grad(&tape, p);
+                            let gn = (g[0] * g[0] + g[1] * g[1] + g[2] * g[2]).sqrt();
+                            let size = 1.0 + p.iter().fold(0.0f64, |m, v| m.max(v.abs()));
+                            let on = f.is_finite() && f.abs() <= 1e-9 * (1.0 + gn.min(1e12) * size);
+                            Some(if on {
+                                format!("on {n}")
+                            } else if matches!(plot, Plot::Implicit { .. }) && f.is_finite() {
+                                format!("off {n} (F = {})", short(f))
+                            } else {
+                                format!("off {n}")
+                            })
+                        })
+                        .collect();
+                    if !parts.is_empty() {
+                        notes.insert(id, parts.join(", "));
+                    }
+                }
+                Some(Plot::Line { point, dir }) => {
+                    let (point, dir) = (*point, *dir);
+                    live_lines.push(id);
+                    let key = format!(
+                        "{point:?}{dir:?}{:?}{:?}",
+                        view_box.as_array(),
+                        surfaces
+                            .iter()
+                            .map(|s| (s.0, format!("{:?}", s.2), s.3))
+                            .collect::<Vec<_>>()
+                    );
+                    if self.lines.get(&id).is_none_or(|(k, _)| *k != key) {
+                        let meetings = self.intersect_line(&surfaces, point, dir, &view_box, jobs);
+                        self.lines.insert(id, (key, meetings));
+                    }
+                    let meetings = &self.lines[&id].1;
+                    let parts: Vec<String> = meetings
+                        .iter()
+                        .filter(|m| !m.points.is_empty())
+                        .map(|m| {
+                            let n = number(m.surface);
+                            if m.points.len() <= 3 {
+                                let pts: Vec<String> =
+                                    m.points.iter().map(|p| short3(*p)).collect();
+                                format!("meets {n} at {}", pts.join(", "))
+                            } else {
+                                format!("meets {n} at {} points", m.points.len())
+                            }
+                        })
+                        .collect();
+                    notes.insert(
+                        id,
+                        if parts.is_empty() {
+                            "no intersections in view".to_owned()
+                        } else {
+                            parts.join("; ")
+                        },
+                    );
+                }
+                _ => {}
+            }
+        }
+        self.lines.retain(|id, _| live_lines.contains(id));
+        self.bvhs
+            .retain(|id, (m, _)| jobs.ready(*id).is_some_and(|r| Arc::ptr_eq(&r.mesh, m)));
+        self.notes = notes;
+    }
+
+    fn intersect_line(
+        &mut self,
+        surfaces: &[(u64, usize, Plot, u64)],
+        point: [f64; 3],
+        dir: [f64; 3],
+        view_box: &ViewBox,
+        jobs: &MeshJobs,
+    ) -> Vec<Meeting> {
+        let Some(s_range) = clip_line(point, dir, view_box) else {
+            return surfaces
+                .iter()
+                .map(|s| Meeting {
+                    surface: s.0,
+                    points: Vec::new(),
+                })
+                .collect();
+        };
+        let at = |s: f64| [0, 1, 2].map(|k| point[k] + dir[k] * s);
+        surfaces
+            .iter()
+            .map(|(id, _, plot, _)| {
+                let points = match plot {
+                    Plot::ParametricSurface { params, comps, .. } => {
+                        let mut out: Vec<[f64; 3]> = Vec::new();
+                        if let (Some(ready), Some(map)) =
+                            (jobs.ready(*id), ParamMap::new(comps, params))
+                            && let Some(dom) = ready.mesh.domain
+                        {
+                            let bvh = self.bvh(*id, &ready.mesh);
+                            let of = [0, 1, 2].map(|k| dom.normalize(k, point[k]));
+                            let df = [0, 1, 2].map(|k| dir[k] / dom.half(k));
+                            for h in bvh.line(&ready.mesh, of, df) {
+                                let tri = h.tri as usize;
+                                let uv0 = (0..3).fold([0.0; 2], |acc, k| {
+                                    let v = ready.mesh.uv[ready.mesh.indices[3 * tri + k] as usize];
+                                    [acc[0] + h.bary[k] * v[0], acc[1] + h.bary[k] * v[1]]
+                                });
+                                let s = map.meet_line(uv0, h.t, point, dir).map_or(h.t, |(_, s)| s);
+                                if s >= s_range[0] - 1e-9
+                                    && s <= s_range[1] + 1e-9
+                                    && !out
+                                        .iter()
+                                        .any(|q| dist(*q, at(s)) < 1e-7 * (1.0 + norm(at(s))))
+                                {
+                                    out.push(at(s));
+                                }
+                            }
+                        }
+                        out
+                    }
+                    _ => zero_set(plot)
+                        .and_then(|f| Tape::compile(&f, &["x", "y", "z"]).ok())
+                        .map(|tape| {
+                            line_roots(&tape, point, dir, s_range)
+                                .into_iter()
+                                .map(at)
+                                .collect()
+                        })
+                        .unwrap_or_default(),
+                };
+                Meeting {
+                    surface: *id,
+                    points,
+                }
+            })
+            .collect()
+    }
+
+    /// Intersections of a line row (empty if none or not a line).
+    pub fn meetings(&self, line_row: u64) -> &[Meeting] {
+        self.lines.get(&line_row).map_or(&[], |(_, m)| m.as_slice())
+    }
+
+    /// Marker dots: line intersections (in the line's colour) and the pinned probe.
+    pub fn markers(&self, doc: &Document) -> Vec<SceneObject> {
+        let mut out = Vec::new();
+        for r in doc.rows.iter().filter(|r| r.visible) {
+            let pts: Vec<[f64; 3]> = self
+                .meetings(r.id)
+                .iter()
+                .flat_map(|m| m.points.clone())
+                .collect();
+            if !pts.is_empty() {
+                out.push(dots(r.id | MARKER_ID_BIT, &pts, r.color, &doc.view_box));
+            }
+        }
+        if let Some(p) = &self.pinned {
+            out.push(dots(
+                PINNED_ID,
+                &[p.world],
+                Color32::from_gray(30),
+                &doc.view_box,
+            ));
+        }
+        out
+    }
+}
+
+fn dist(a: [f64; 3], b: [f64; 3]) -> f64 {
+    ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2) + (a[2] - b[2]).powi(2)).sqrt()
+}
+
+fn norm(a: [f64; 3]) -> f64 {
+    dist(a, [0.0; 3])
+}
+
+/// Parameter range of the line `p + s d` inside the view box, if it passes through it.
+pub fn clip_line(p: [f64; 3], d: [f64; 3], view_box: &ViewBox) -> Option<[f64; 2]> {
+    let (mut s0, mut s1) = (f64::NEG_INFINITY, f64::INFINITY);
+    for k in 0..3 {
+        let (lo, hi) = (view_box.ranges[k].min(), view_box.ranges[k].max());
+        if d[k] == 0.0 {
+            if p[k] < lo || p[k] > hi {
+                return None;
+            }
+            continue;
+        }
+        let (a, b) = ((lo - p[k]) / d[k], (hi - p[k]) / d[k]);
+        s0 = s0.max(a.min(b));
+        s1 = s1.min(a.max(b));
+    }
+    (s0 < s1).then_some([s0, s1])
+}
+
+/// Round dots at world points, as a scene object in the frame of the current view.
+pub fn dots(id: u64, pts: &[[f64; 3]], color: Color32, view_box: &ViewBox) -> SceneObject {
+    let segs: Vec<[[f64; 3]; 2]> = pts.iter().map(|p| [*p, *p]).collect();
+    crate::scene::overlay(id, &segs, color, -MARKER_PT, view_box)
+}
+
+#[cfg(test)]
+mod tests {
+    // REQ: UI-2, UI-3, UI-4
+    use super::*;
+
+    fn meshed(rows: &[&str]) -> (Document, MeshJobs) {
+        let mut doc = Document::default();
+        doc.rows[0].text = rows[0].into();
+        for r in &rows[1..] {
+            doc.push_row(r);
+        }
+        let mut jobs = MeshJobs::default();
+        let w = crate::scene::wanted(&mut doc);
+        jobs.update(&w, &|| {});
+        jobs.wait_all(&|| {});
+        (doc, jobs)
+    }
+
+    #[test]
+    fn picking_lands_exactly_on_each_kind_of_surface() {
+        // REQ: UI-2 — ray pick hits the expected point; refined on the true surface.
+        let (mut doc, jobs) = meshed(&["x^2 + y^2 + z^2 = 25"]);
+        let mut ins = Inspector::default();
+        let p = ins
+            .pick(&mut doc, &jobs, [0.3, 0.4, 20.0], [0.0, 0.0, -1.0])
+            .expect("hit");
+        let exact = (25.0f64 - 0.09 - 0.16).sqrt();
+        assert!((p.world[2] - exact).abs() < 1e-9, "{:?}", p.world);
+        let Detail::Implicit { f, grad } = p.detail else {
+            panic!()
+        };
+        assert!(f.abs() < 1e-9);
+        assert!((grad[2] - 2.0 * exact).abs() < 1e-6);
+        let n = p.normal.unwrap();
+        assert!((n[2] - exact / 5.0).abs() < 1e-9);
+        // Missing the sphere hits nothing.
+        assert!(
+            ins.pick(&mut doc, &jobs, [9.0, 9.0, 20.0], [0.0, 0.0, -1.0])
+                .is_none()
+        );
+
+        // Explicit: z = x y / 10 seen from above at (2, 3): z = 0.6, ∂z/∂x = y/10, ∂z/∂y = x/10.
+        let (mut doc, jobs) = meshed(&["z = x y / 10"]);
+        let p = ins
+            .pick(&mut doc, &jobs, [2.0, 3.0, 20.0], [0.0, 0.0, -1.0])
+            .unwrap();
+        assert!((p.world[2] - 0.6).abs() < 1e-9);
+        assert_eq!(
+            p.detail,
+            Detail::Explicit {
+                dep: Axis::Z,
+                partials: [0.30000000000000004, 0.2]
+            }
+        );
+
+        // Parametric: ρ = 4 refined by Newton in (θ, φ, t), slanted ray.
+        let (mut doc, jobs) = meshed(&["rho = 4"]);
+        let p = ins
+            .pick(&mut doc, &jobs, [1.0, 20.0, 1.5], [0.0, -1.0, 0.1])
+            .unwrap();
+        let r = (p.world[0].powi(2) + p.world[1].powi(2) + p.world[2].powi(2)).sqrt();
+        assert!((r - 4.0).abs() < 1e-9, "{r}");
+        let Detail::Parametric { uv, .. } = p.detail else {
+            panic!()
+        };
+        assert!(
+            (uv[1] - (p.world[2] / 4.0).acos()).abs() < 1e-9,
+            "φ matches the point"
+        );
+    }
+
+    #[test]
+    fn nearest_surface_wins_and_hidden_rows_are_ignored() {
+        let (mut doc, jobs) = meshed(&["z = 2", "z = -3"]);
+        let mut ins = Inspector::default();
+        let p = ins
+            .pick(&mut doc, &jobs, [0.0, 0.0, 20.0], [0.0, 0.0, -1.0])
+            .unwrap();
+        assert_eq!(p.row, doc.rows[0].id);
+        doc.rows[0].visible = false;
+        let p = ins
+            .pick(&mut doc, &jobs, [0.0, 0.0, 20.0], [0.0, 0.0, -1.0])
+            .unwrap();
+        assert_eq!(p.row, doc.rows[1].id);
+    }
+
+    #[test]
+    fn points_report_membership_and_lines_their_intersections() {
+        // REQ: UI-3, UI-4 — sphere ∩ (x = 0, y = 0) ⇒ z = ±1.
+        let (mut doc, jobs) = meshed(&[
+            "x^2 + y^2 + z^2 = 1",
+            "z = x + y",
+            "(0, 0, 1)",
+            "x = 0, y = 0",
+            "(5, 5, 5)",
+        ]);
+        let mut ins = Inspector::default();
+        ins.update(&mut doc, &jobs);
+        let note = |i: usize| ins.notes.get(&doc.rows[i].id).cloned().unwrap_or_default();
+        assert_eq!(note(2), "on 1, off 2");
+        assert_eq!(
+            note(3),
+            "meets 1 at (0, 0, −1), (0, 0, 1); meets 2 at (0, 0, 0)"
+        );
+        assert_eq!(note(4), "off 1 (F = 74), off 2");
+        let markers = ins.markers(&doc);
+        assert_eq!(markers.len(), 1);
+        assert_eq!(markers[0].mesh.lines.len(), 3);
+        // Cached until something changes; a line outside the view meets nothing.
+        doc.rows[3].text = "x = 50, y = 0".into();
+        ins.update(&mut doc, &jobs);
+        assert_eq!(ins.notes[&doc.rows[3].id], "no intersections in view");
+    }
+
+    #[test]
+    fn pinned_probe_is_dropped_when_its_row_changes() {
+        let (mut doc, jobs) = meshed(&["z = 1"]);
+        let mut ins = Inspector::default();
+        ins.pinned = ins.pick(&mut doc, &jobs, [0.0, 0.0, 9.0], [0.0, 0.0, -1.0]);
+        assert!(ins.pinned.is_some());
+        ins.validate(&doc);
+        assert!(ins.pinned.is_some());
+        doc.rows[0].text = "z = 2".into();
+        ins.validate(&doc);
+        assert!(ins.pinned.is_none());
+    }
+
+    #[test]
+    fn short_numbers() {
+        assert_eq!(short(0.0), "0");
+        assert_eq!(short(-1.5), "−1.5");
+        assert_eq!(short(1.0 / 3.0), "0.3333");
+        assert_eq!(short(1e-9), "1.000e−9");
+        assert_eq!(short3([1.0, -2.0, 0.25]), "(1, −2, 0.25)");
+    }
+}

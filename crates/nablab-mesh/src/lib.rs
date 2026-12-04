@@ -8,8 +8,10 @@ mod fxhash;
 pub mod implicit;
 pub mod mesh;
 pub mod quadtree;
+pub mod query;
 
 pub use curve::{CurveJob, CurveSettings, mesh_curve};
 pub use implicit::{ImplicitJob, ImplicitSettings, mesh_implicit};
 pub use mesh::{Domain, EmptyReason, MeshStats, Step, SurfaceMesh};
 pub use quadtree::{SurfaceJob, SurfaceSettings, mesh_explicit, mesh_parametric};
+pub use query::{Bvh, Hit, line_roots};

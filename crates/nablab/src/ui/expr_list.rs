@@ -3,6 +3,8 @@
 //!
 //! Keyboard: Enter adds a row below; ↑/↓ move between rows; Backspace in an empty row deletes it; Esc stops editing.
 
+use std::collections::HashMap;
+
 use eframe::egui::{self, Color32, Id, Key, RichText, Sense, Stroke, Ui, Vec2};
 use nablab_math::statement_to_text;
 
@@ -37,7 +39,14 @@ enum Action {
     Move(usize, isize),
 }
 
-pub fn show(ui: &mut Ui, doc: &mut Document, st: &mut ListState, jobs: &MeshJobs) {
+/// `notes`: extra text per row from the inspector (point membership, line intersections).
+pub fn show(
+    ui: &mut Ui,
+    doc: &mut Document,
+    st: &mut ListState,
+    jobs: &MeshJobs,
+    notes: &HashMap<u64, String>,
+) {
     ui.horizontal(|ui| {
         ui.strong("Expressions");
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -59,7 +68,7 @@ pub fn show(ui: &mut Ui, doc: &mut Document, st: &mut ListState, jobs: &MeshJobs
         .auto_shrink([false, true])
         .show(ui, |ui| {
             for i in 0..n {
-                if let Some(a) = row_ui(ui, doc, st, jobs, i) {
+                if let Some(a) = row_ui(ui, doc, st, jobs, notes, i) {
                     action = Some(a);
                 }
                 ui.separator();
@@ -126,6 +135,7 @@ fn row_ui(
     doc: &mut Document,
     st: &mut ListState,
     jobs: &MeshJobs,
+    notes: &HashMap<u64, String>,
     i: usize,
 ) -> Option<Action> {
     let mut action = None;
@@ -270,7 +280,13 @@ fn row_ui(
             } else if let Some(p) = &plot {
                 let (text, warn) = match scene::resolve_ranges(p, &row.bounds, &view_box) {
                     Err(e) => (format!("⚠ {e}"), true),
-                    Ok(_) => status_text(p, jobs, id),
+                    Ok(_) => {
+                        let (text, warn) = status_text(p, jobs, id);
+                        match notes.get(&id) {
+                            Some(n) => (format!("{text} · {n}"), warn),
+                            None => (text, warn),
+                        }
+                    }
                 };
                 let c = if warn {
                     ui.visuals().error_fg_color
@@ -373,7 +389,7 @@ pub fn status_text(p: &nablab_math::Plot, jobs: &MeshJobs, id: u64) -> (String, 
             _ => None,
         },
         Plot::Point(_) => None,
-        Plot::Line { .. } => Some("drawing arrives in M6"),
+        Plot::Line { .. } => None,
         Plot::Slice { .. } => Some("drawing arrives in M7"),
         Plot::Value(_) => None,
     };

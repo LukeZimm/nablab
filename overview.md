@@ -7,7 +7,7 @@
 > decisions, structure, or status. The owner (Luke) has final say on all design decisions — agents
 > **propose** (options + pros/cons + ★ recommendation) and record the owner's choice in §12 before implementing.
 
-Last updated: 2026-12-04 · Phase: **M5 done (parametric curves & surfaces, points, restrictions) — next M6 (inspection)**
+Last updated: 2026-12-04 · Phase: **M6 done (inspection) — next M7 (slices, projections, 2D view, docking)**
 
 ---
 
@@ -69,9 +69,10 @@ Non-goals (for now, unless owner changes them)
 | Explicit surfaces (M3) | ✅ `z=f(x,y)` / `x=…` / `y=…`: incremental anisotropic adaptive quadtree (interval pruning, crack-free fans, NaN-rim bisection, jump/asymptote detection → no walls), mesh lines clipped to the box, background jobs (native thread per row, web time-slicing) that keep the old mesh until the new one is ready, surface pipeline (translucent flat fill, optional lit shading), row context menu (colour, opacity, mesh lines, shading). 123 tests. wasm 5.8 MB / 2.38 MB gzipped |
 | Implicit surfaces (M4) | ✅ `F(x,y,z)=0` incl. extrusions (`x²+y²=1`) and cylindrical/spherical equations rewritten to Cartesian (`r = 2`, `ρ² = 2r²`, `θ = 1`): interval octree (breadth-first, budgeted) + surface nets on minimal edges + Newton snap; poles/jumps rejected; padded grid so surfaces reach the box faces; x/y/z contour mesh lines; "never true" proof via whole-space intervals; status notes (no solutions in view / no surface / shown simplified). 135 tests |
 | Parametric (M5) | ✅ one (u,v) quadtree mesher for explicit **and** parametric surfaces (incl. polar forms `ρ = f(θ,φ)`, `r = f(θ,z)`, `z = f(r,θ)`); adaptive curve mesher (thick lines); points as round dots; editable `0 ≤ t ≤ 1` bounds under tuple rows (any constant expression, e.g. `2pi`); restrictions on tuples `(…){t < 3}`; translucent surfaces drawn back faces first, then front faces. 147 tests |
+| Inspection (M6) | ✅ hover readout (x, y, z) next to the cursor; click pins a marker + card (point, F/∇F or ∂z/∂x, ∂z/∂y or u, v, normal) — picks refined onto the exact surface; points say on/off each surface (F when off); lines `x = a, y = b` are drawn and list/mark their intersections with each surface. BVH ray casting, interval root isolation along lines, Newton in (u, v, t) for parametric surfaces. 157 tests |
 
-Next action: **M6** (§11): inspection — picking (click a surface → coordinates, F, gradient, normal), typed points
-on/off each surface, line intersections, inspector panel.
+Next action: **M7** (§11): `slice <plane>` rows, projection modes (shadow / contour stack, D-10), 2D view, free docking
+layout (D-04).
 
 ---
 
@@ -161,13 +162,13 @@ nablab/
 │  │   ├─ quadtree.rs         # (u,v) ↦ (x,y,z) surfaces: explicit z=f(x,y) (and x=…, y=…) as (a, b, f(a,b)),
 │  │   │                      #   parametric and polar surfaces; incremental anisotropic adaptive quadtree
 │  │   ├─ curve.rs            # parametric curves r(t): adaptive subdivision, breaks, clipping (line segments)
+│  │   ├─ query.rs            # BVH ray/line casts on meshes; roots of F along a line (interval isolation + Newton)
 │  │   ├─ tests/              # explicit.rs / implicit.rs / parametric.rs: accuracy, cracks/watertightness, area, walls, rims,
 │  │   │                      #   empty-with-reason, budgets, incremental = one-shot, mesh lines
 │  │   ├─ implicit.rs         # F(x,y,z)=0 (D-06 stage 1): interval octree + surface nets + Newton snap, incremental
 │  │   ├─ fxhash.rs           # fast hasher for the meshers' lattice-keyed caches
 │  │   ├─ implicit2d.rs       # F(s,t)=0 curves (slices, 2D views)
 │  │   ├─ slice.rs            # plane slicing, shadow projection, contour stacks
-│  │   ├─ query.rs            # ray picking, line ∩ surface, point-on-surface
 │  │   ├─ calculus.rs         # tangent planes, critical points, Hessian classification, Lagrange
 │  └─ nablab/                 # eframe binary (native + wasm)
 │      ├─ index.html          # trunk entry for the web build (wasm-opt feature flags live here)
@@ -182,9 +183,11 @@ nablab/
 │      │                      #   surface.wgsl (fill, lit shading, box clip), blit.wgsl (copy into egui's pass); (M9) PNG export
 │      ├─ camera.rs           # turntable camera, projection math, project/unproject/rays
 │      ├─ ranges.rs           # axis ranges (ViewBox), world⇄box mapping, zoom/pan of ranges, nice ticks
-│      ├─ ui/                 # expr_list.rs (rows, keyboard), settings.rs (graph settings window)
+│      ├─ ui/                 # expr_list.rs (rows, keyboard, bounds), settings.rs (graph settings window),
+│      │                      #   inspector.rs (pinned-point card, hover readout)
 │      ├─ assets/fonts/       # NablabMath-Regular.ttf (STIX Two Math subset, OFL-1.1) + OFL.txt
 │      ├─ scene.rs            # document → mesh inputs (wanted) and finished meshes → draw objects (style, frame→box)
+│      ├─ inspect.rs          # picking (probes), point membership, line intersections (cached), marker objects
 │      └─ jobs.rs             # meshing jobs per row (D-07): native threads + cancel flag, web time-slicing
 ├─ tools/subset-math-font.sh  # regenerates the bundled math font subset (pyftsubset)
 └─ .github/workflows/         # ci.yml (fmt, clippy, deny, tests on Linux/Windows/macOS, web build), pages.yml (deploy)
@@ -357,9 +360,9 @@ polar angle from +z (Desmos 3D / math-textbook convention).
 | Tool | Behaviour | Implementation |
 |---|---|---|
 | Camera | Turntable (z stays up): left-drag rotate, right/middle-drag or Shift+drag pan, scroll = zoom the axis ranges about the cursor (D-28), Ctrl+scroll = camera distance, double-click reset; perspective (default) ↔ orthographic; cube box with aspect lock (D-29); axis gizmo click-to-snap views. Touch later. | `camera.rs` |
-| Hover/click inspect | Click surface → pinned marker with (x,y,z), F, ∇F, normal; hover shows live readout. | Ray → mesh (BVH) → Newton refine on true F along ray. |
-| Typed point | `(1,2,3)` plotted; on/off each surface, F value there. | `query.rs` |
-| Typed line | All intersections with each surface, listed + marked. | Substitute line into F → 1D interval root isolation + Brent/Newton. |
+| Hover/click inspect ✅ M6 | Hover: (x, y, z) next to the cursor. Click a surface → pinned dark marker + card in the view's top-left: point, then ∂z/∂x, ∂z/∂y (explicit) / F, ∇F (implicit) / u, v (parametric), and the unit normal; × or Esc unpins; clicking empty space unpins; the pin is dropped when its row changes. | Ray → each visible mesh's BVH (built once per mesh, in the mesh frame; only hits inside the box count) → nearest → refined: roots of F (explicit: dep − f) along the ray within ±3 % of the view, or Newton in (u, v, t) from the barycentric (u, v) for parametric surfaces. |
+| Typed point ✅ M6 | `(1,2,3)` plotted (9 pt dot); the row says "on N" / "off N (F = …)" for each visible explicit/implicit surface (N = row number). | Exact test: \|F\| ≤ 1e-9·(1 + \|∇F\|·size). Parametric surfaces are not tested yet. |
+| Typed line ✅ M6 | `x = a, y = b` (two planes) drawn 2 pt wide across the box; the row lists "meets N at (…), (…)" (count only beyond 3) and the points are marked with dots in the line's colour. | `query::line_roots`: interval isolation of F(p + s·d) over the part of the line inside the box, bisection + Newton, poles/jumps rejected, tangential zeros accepted; parametric surfaces via BVH line hits + Newton in (u, v, s). Cached per line row until the line, view or surfaces change. Lines `p + t·d` (vector arithmetic) and curve intersections: later. |
 | Slice plane | Plane `ax+by+cz=d` → curves in a 2D view (plane-local axes; real axis names when axis-aligned) + highlighted in 3D; plane semi-transparent; offset slider. | Basis (u,v), G(s,t)=F(p₀+s·u+t·v); 2D quadtree marching squares + interval pruning. |
 | Projection (setting) | **Shadow**: curves projected orthogonally; surfaces show shadow region bounded by silhouette (where ∇F ⟂ plane normal). **Contour stack**: N parallel slices at spacing Δ projected onto the plane (contour map along any direction). | `slice.rs` |
 | Axis limits | Per-axis `min < x < max`; zoom-to-fit; lock aspect ratio. | |
@@ -452,7 +455,7 @@ Commands (created in M0): `cargo test --workspace`, `cargo clippy --workspace --
 | M3 ✅ | Explicit surfaces: adaptive quadtree, discontinuity handling, colours, lighting, job system (threads + time-slicing) | `z=x²−y²`, `z=tan x`, hemisphere render correctly |
 | M4 ✅ | Implicit surfaces (per D-06), impossible-plot diagnostics, extrusion, cylindrical/spherical | Sphere/torus/cylinder/`sin(x)y=cos(zy)`; §9 meshing tests |
 | M5 ✅ | Parametric curves & surfaces, points, restrictions `{}` | Helix, torus, ρ-sphere, `r = f(θ)` surfaces, points; bounds editing |
-| M6 | Inspection: picking, typed points, line intersections, inspector panel | |
+| M6 ✅ | Inspection: picking, typed points, line intersections, inspector panel | Sphere pick exact; sphere ∩ `x=0, y=0` → z = ±1; points on/off |
 | M7 | Slice + projection modes (shadow / contour stack), 2D view, free docking layout | |
 | M8 | Calculus operators (symbolic d/dx, ∂, ∇; numeric ∫, Σ, Π) + toolbar; learning tools: Derivatives + Optimisation (§8) | |
 | M9 | Save/load JSON, PNG export, theme, polish | |
@@ -527,6 +530,14 @@ Never silently change a decided item; if it must change, ask the owner and recor
   curves)", "very detailed: shown simplified" (also explicit, when the cell budget is reached); "⚠ never true for
   real x, y, z: nothing to plot" in the error colour.
 
+**D-36 — M6 inspection UI defaults chosen by the agent (implemented; owner to review, change on request)**
+- Hover readout: a small "(x, y, z)" box next to the cursor whenever a surface is under it.
+- Click = pin one point (a new click replaces it; clicking empty space or Esc or × unpins). The "inspector panel" is a
+  card in the 3D view's top-left corner (not a docked panel) titled "Expression N" with the row colour.
+- Point and line results are shown in the row's status line, not in a separate panel; surfaces are referred to by
+  their row number.
+- Intersection markers: 8 pt dots in the line's colour; pinned marker: dark grey dot.
+
 **D-27 — Remaining M1 syntax defaults (implemented; not yet reviewed by owner, change on request)**
 - `root(n, x)` argument order (index first) · no scientific notation, `e` always Euler's number · Σ/Π limit 10 000 terms.
 
@@ -577,6 +588,8 @@ Never silently change a decided item; if it must change, ask the owner and recor
 - **Mesh/render gotchas (M3):** draw surfaces first (depth write), then lines without depth write but with a small
   depth bias — otherwise grid lines punch holes into translucent surfaces. Mesh lines must be clipped to the box
   separately (the fragment discard only clips at box faces, so near-vertical lines become bars).
+- **Testing gotcha (M6):** kittest's missing-glyph panic also catches UI glyphs such as "●" — paint shapes instead of
+  using symbol characters that aren't in the bundled fonts.
 - **Rendering gotcha (M5):** depth-writing translucent triangles in mesh order made closed surfaces speckled (some
   back triangles blended, others hidden). Fixed by drawing back faces first, then front faces (two pipelines with
   opposite culling); meshes must keep a consistent winding.

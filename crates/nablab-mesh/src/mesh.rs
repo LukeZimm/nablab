@@ -76,6 +76,9 @@ pub struct SurfaceMesh {
     /// Unit normals in the normalised frame (the renderer rescales them).
     pub normals: Vec<[f32; 3]>,
     pub indices: Vec<u32>,
+    /// Parameters `(u, v)` of each vertex for (u,v)-surfaces (explicit: the two independent coordinates); empty for
+    /// implicit surfaces. Used to refine picks onto the exact surface.
+    pub uv: Vec<[f64; 2]>,
     /// Mesh-line segments (pairs of points) in the normalised frame.
     pub lines: Vec<[[f32; 3]; 2]>,
     pub stats: MeshStats,

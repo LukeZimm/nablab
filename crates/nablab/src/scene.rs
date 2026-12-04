@@ -193,21 +193,38 @@ pub fn line_color(c: Color32) -> [f32; 4] {
     [r * 0.55, g * 0.55, b * 0.55, 0.75]
 }
 
-/// A point as a one-dot "mesh" in the frame of the current view.
-fn point_object(id: u64, p: [f64; 3], color: Color32, view_box: &ViewBox) -> SceneObject {
+/// Width of typed lines, in points.
+pub const LINE_WIDTH_PT: f32 = 2.0;
+
+/// Segments (or dots: zero-length segments) given in world coordinates, as a scene object in the frame of the
+/// current view. `width_pt < 0` draws round dots of that diameter.
+pub fn overlay(
+    id: u64,
+    segments: &[[[f64; 3]; 2]],
+    color: Color32,
+    width_pt: f32,
+    view_box: &ViewBox,
+) -> SceneObject {
     let domain = Domain::new(view_box.as_array());
-    let q = [0, 1, 2].map(|k| domain.normalize(k, p[k]) as f32);
-    let mesh = SurfaceMesh {
-        domain: Some(domain),
-        lines: vec![[q, q]],
-        ..SurfaceMesh::default()
-    };
+    let lines: Vec<[[f32; 3]; 2]> = segments
+        .iter()
+        .map(|s| s.map(|p| [0, 1, 2].map(|k| domain.normalize(k, p[k]) as f32)))
+        .collect();
     // The upload is redone when the generation changes: derive it from what is drawn (top bit set so it can never
     // equal a meshing job's generation).
-    let generation = q.iter().fold(0xcbf2_9ce4_8422_2325u64, |h, v| {
-        (h ^ u64::from(v.to_bits())).wrapping_mul(0x100_0000_01b3)
-    }) | (1 << 63);
+    let generation = lines
+        .iter()
+        .flat_map(|l| l.iter().flatten())
+        .fold(0xcbf2_9ce4_8422_2325u64, |h, v| {
+            (h ^ u64::from(v.to_bits())).wrapping_mul(0x100_0000_01b3)
+        })
+        | (1 << 63);
     let (scale, offset) = view_box.frame_to_box(&domain.ranges);
+    let mesh = SurfaceMesh {
+        domain: Some(domain),
+        lines,
+        ..SurfaceMesh::default()
+    };
     SceneObject {
         id,
         generation,
@@ -216,7 +233,7 @@ fn point_object(id: u64, p: [f64; 3], color: Color32, view_box: &ViewBox) -> Sce
         offset: offset.map(|v| v as f32),
         fill: straight(color, 1.0),
         line: straight(color, 1.0),
-        line_width: -POINT_DIAMETER_PT,
+        line_width: width_pt,
         lit: false,
         show_lines: true,
     }
@@ -232,8 +249,28 @@ pub fn objects(doc: &mut Document, jobs: &MeshJobs) -> Vec<SceneObject> {
         .filter(|r| r.visible)
         .filter_map(|r| {
             let (id, color) = (r.id, r.color);
-            if let Some(Plot::Point(p)) = r.analysis().plot() {
-                return Some(point_object(id, *p, color, &view_box));
+            match r.analysis().plot() {
+                Some(Plot::Point(p)) => {
+                    return Some(overlay(
+                        id,
+                        &[[*p, *p]],
+                        color,
+                        -POINT_DIAMETER_PT,
+                        &view_box,
+                    ));
+                }
+                Some(Plot::Line { point, dir }) => {
+                    let [s0, s1] = crate::inspect::clip_line(*point, *dir, &view_box)?;
+                    let at = |s: f64| [0, 1, 2].map(|k| point[k] + dir[k] * s);
+                    return Some(overlay(
+                        id,
+                        &[[at(s0), at(s1)]],
+                        color,
+                        LINE_WIDTH_PT,
+                        &view_box,
+                    ));
+                }
+                _ => {}
             }
             let ready = jobs.ready(id)?;
             let curve = matches!(ready.key.plot, Plot::ParametricCurve { .. });

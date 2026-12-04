@@ -2,6 +2,7 @@
 
 mod app;
 pub mod camera;
+pub mod inspect;
 pub mod jobs;
 pub mod mathview;
 pub mod ranges;

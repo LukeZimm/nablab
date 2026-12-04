@@ -1,0 +1,94 @@
+//! Inspector UI (REQ: UI-2): a card in the 3D view's top-left corner for the pinned surface point, and a small
+//! readout next to the cursor while hovering a surface.
+
+use eframe::egui::{self, Color32, Pos2, Rect, Ui, Vec2};
+
+use crate::inspect::{Detail, Probe, short, short3};
+use crate::scene::display_param;
+use crate::state::Document;
+
+/// Draws the pinned-probe card. Returns true if its close button was clicked.
+pub fn card(ui: &mut Ui, view: Rect, probe: &Probe, doc: &Document) -> bool {
+    let (number, color) = doc
+        .rows
+        .iter()
+        .position(|r| r.id == probe.row)
+        .map_or((0, Color32::GRAY), |i| (i + 1, doc.rows[i].color));
+    let mut closed = false;
+    egui::Area::new(ui.scope_id().with("inspector_card"))
+        .fixed_pos(view.left_top() + Vec2::new(12.0, 12.0))
+        .order(egui::Order::Foreground)
+        .show(ui.ctx(), |ui| {
+            egui::Frame::popup(ui.style()).show(ui, |ui| {
+                ui.set_max_width(300.0);
+                ui.horizontal(|ui| {
+                    let (dot, _) = ui.allocate_exact_size(Vec2::splat(12.0), egui::Sense::hover());
+                    ui.painter().circle_filled(dot.center(), 5.0, color);
+                    ui.strong(format!("Expression {number}"));
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if ui.small_button("×").on_hover_text("Unpin (Esc)").clicked() {
+                            closed = true;
+                        }
+                    });
+                });
+                let [x, y, z] = probe.world;
+                ui.label(format!(
+                    "x = {}   y = {}   z = {}",
+                    short(x),
+                    short(y),
+                    short(z)
+                ));
+                match &probe.detail {
+                    Detail::Explicit { dep, partials } => {
+                        let [a, b] = dep.others();
+                        let d = dep.name();
+                        ui.label(format!(
+                            "∂{d}/∂{} = {}   ∂{d}/∂{} = {}",
+                            a.name(),
+                            short(partials[0]),
+                            b.name(),
+                            short(partials[1])
+                        ));
+                    }
+                    Detail::Implicit { f, grad } => {
+                        // Rounding noise of an exact pick shows as 0.
+                        let g = grad.iter().map(|v| v * v).sum::<f64>().sqrt();
+                        let f = if f.abs() <= 1e-9 * (1.0 + g) { 0.0 } else { *f };
+                        ui.label(format!("F = {}", short(f)));
+                        ui.label(format!("∇F = {}", short3(*grad)));
+                    }
+                    Detail::Parametric { params, uv } => {
+                        ui.label(format!(
+                            "{} = {}   {} = {}",
+                            display_param(&params[0]),
+                            short(uv[0]),
+                            display_param(&params[1]),
+                            short(uv[1])
+                        ));
+                    }
+                }
+                if let Some(n) = probe.normal {
+                    ui.label(format!("normal {}", short3(n)));
+                }
+            });
+        });
+    closed
+}
+
+/// The readout next to the cursor while hovering a surface.
+pub fn hover_tip(ui: &Ui, view: Rect, at: Pos2, probe: &Probe) {
+    let text = short3(probe.world);
+    let painter = ui.painter_at(view);
+    let font = egui::FontId::proportional(12.0);
+    let galley = painter.layout_no_wrap(text, font, ui.visuals().text_color());
+    let pos = view.min + (at - Pos2::ZERO) + Vec2::new(14.0, 14.0);
+    let r = Rect::from_min_size(pos, galley.size()).expand(4.0);
+    painter.rect_filled(r, 4.0, ui.visuals().window_fill().gamma_multiply(0.95));
+    painter.rect_stroke(
+        r,
+        4.0,
+        ui.visuals().window_stroke(),
+        egui::StrokeKind::Inside,
+    );
+    painter.galley(pos, galley, ui.visuals().text_color());
+}

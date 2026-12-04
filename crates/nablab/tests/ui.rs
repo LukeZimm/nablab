@@ -453,3 +453,43 @@ fn curve_bounds_are_editable_under_the_row() {
     h.run();
     h.get_by_label_contains("lower bound must be below");
 }
+
+#[test]
+fn clicking_a_surface_pins_an_inspector_card() {
+    // REQ: UI-2 — click a surface → coordinates (and more) in a card; Esc unpins; hovering shows a readout.
+    let mut h = harness();
+    type_expr(&mut h, "x^2 + y^2 + z^2 = 25");
+    h.key_press(Key::Escape);
+    h.run();
+    h.state_mut().jobs.wait_all(&|| {});
+    h.run();
+    let c = view_centre(&h);
+    h.hover_at(c);
+    h.run();
+    assert!(
+        h.state().inspector.hover.is_some(),
+        "hovering the sphere gives a readout"
+    );
+    h.event(Event::PointerButton {
+        pos: c,
+        button: PointerButton::Primary,
+        pressed: true,
+        modifiers: Modifiers::NONE,
+    });
+    h.event(Event::PointerButton {
+        pos: c,
+        button: PointerButton::Primary,
+        pressed: false,
+        modifiers: Modifiers::NONE,
+    });
+    h.run();
+    let probe = h.state().inspector.pinned.clone().expect("pinned");
+    let r = probe.world.iter().map(|v| v * v).sum::<f64>().sqrt();
+    assert!((r - 5.0).abs() < 1e-9, "on the sphere: {r}");
+    h.get_by_label("Expression 1");
+    h.get_by_label_contains("∇F = ");
+    h.key_press(Key::Escape);
+    h.run();
+    assert!(h.state().inspector.pinned.is_none());
+    assert!(h.query_by_label("Expression 1").is_none());
+}

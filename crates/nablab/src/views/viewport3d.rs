@@ -50,6 +50,10 @@ pub struct Interaction {
     pub dollied: bool,
     pub reset: bool,
     pub snapped: Option<ViewDir>,
+    /// Pointer position (view-local points) while hovering without any button down.
+    pub hover: Option<Pos2>,
+    /// A plain click that did nothing else (not the gizmo, not a drag): view-local position.
+    pub click: Option<Pos2>,
 }
 
 /// Draws the view into `rect` and handles its input.
@@ -150,6 +154,15 @@ pub fn show(
     } else if response.double_clicked() {
         view.camera.reset();
         act.reset = true;
+    } else if response.clicked()
+        && let Some(p) = response.interact_pointer_pos()
+    {
+        act.click = Some(Pos2::ZERO + (p - rect.min));
+    }
+    if !ui.input(|i| i.pointer.any_down())
+        && let Some(p) = response.hover_pos()
+    {
+        act.hover = Some(Pos2::ZERO + (p - rect.min));
     }
 
     // ---- drawing

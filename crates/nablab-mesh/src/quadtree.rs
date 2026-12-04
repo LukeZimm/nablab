@@ -534,7 +534,8 @@ impl SurfaceJob {
 
     // ------------------------------------------------------------------ triangulation
 
-    fn push_vertex(&mut self, s: &Sample) -> u32 {
+    fn push_vertex(&mut self, s: &Sample, uv: (f64, f64)) -> u32 {
+        self.out.uv.push([uv.0, uv.1]);
         self.out
             .positions
             .push(s.p.map(|v| v.clamp(-1e6, 1e6) as f32));
@@ -553,7 +554,7 @@ impl SurfaceJob {
         if !s.ok() {
             return None;
         }
-        let v = self.push_vertex(&s);
+        let v = self.push_vertex(&s, self.uv_of(key));
         self.vertex_of.insert(key, v);
         Some(v)
     }
@@ -581,7 +582,7 @@ impl SurfaceJob {
             }
         }
         let s = self.eval_at(gu, gv);
-        let v = s.ok().then(|| self.push_vertex(&s));
+        let v = s.ok().then(|| self.push_vertex(&s, (gu, gv)));
         self.rim_of.insert(key, v);
         v
     }
