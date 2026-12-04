@@ -173,11 +173,10 @@ fn row_ui(
 ) -> Option<Action> {
     let mut action = None;
     // Learning tools apply to explicit surfaces (D-41); the constraint list needs the whole document.
-    let explicit = doc.rows[i]
-        .analysis()
-        .plot()
-        .and_then(crate::learn::Graph::of)
-        .is_some();
+    let explicit = matches!(
+        doc.rows[i].analysis().plot(),
+        Some(nablab_math::Plot::Explicit { .. })
+    );
     let candidates = if explicit {
         crate::learn::constraint_candidates(doc, doc.rows[i].id)
     } else {

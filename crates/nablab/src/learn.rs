@@ -127,26 +127,24 @@ impl Graph {
 }
 
 /// The curve `g = 0` a row describes in the independent coordinates of `graph`, as an expression in them.
-fn constraint_expr(plot: &Plot, graph: &Graph) -> Option<Expr> {
-    let dep = graph.dep.name();
+fn constraint_expr(plot: &Plot, dep: Axis) -> Option<Expr> {
     let g = match plot {
         Plot::Implicit { f } => f.clone(),
-        Plot::Explicit { dep: d, expr } if *d != graph.dep => {
+        Plot::Explicit { dep: d, expr } if *d != dep => {
             Expr::sub(Expr::var(d.name()), expr.clone())
         }
         _ => return None,
     };
-    (!g.free_vars().contains(dep)).then_some(g)
+    (!g.free_vars().contains(dep.name())).then_some(g)
 }
 
 /// Rows that can constrain `row`'s surface: curves in its independent coordinates (`x² + y² = 4`, `y = x²`).
 pub fn constraint_candidates(doc: &mut Document, row: u64) -> Vec<(u64, usize)> {
-    let Some(graph) = doc
-        .row_mut(row)
-        .and_then(|r| r.analysis().plot().and_then(Graph::of))
+    let Some(Plot::Explicit { dep, .. }) = doc.row_mut(row).and_then(|r| r.analysis().plot())
     else {
         return Vec::new();
     };
+    let dep = *dep;
     let mut out = Vec::new();
     for (i, r) in doc.rows.iter_mut().enumerate() {
         if r.id == row {
@@ -154,7 +152,7 @@ pub fn constraint_candidates(doc: &mut Document, row: u64) -> Vec<(u64, usize)> 
         }
         if r.analysis()
             .plot()
-            .is_some_and(|p| constraint_expr(p, &graph).is_some())
+            .is_some_and(|p| constraint_expr(p, dep).is_some())
         {
             out.push((r.id, i));
         }
@@ -426,7 +424,7 @@ fn compute_row(
     }
 
     if let Some((cplot, color)) = constraint {
-        match constraint_expr(cplot, &graph) {
+        match constraint_expr(cplot, graph.dep) {
             None => notes
                 .push("the constraint must be a curve in the surface's other two variables".into()),
             Some(g) => {
@@ -548,6 +546,11 @@ pub fn point_tools(probe: &Probe, tools: &PointTools, doc: &mut Document) -> Poi
         return out;
     };
     let color = row.color;
+    if !(tools.tangent_plane || tools.traces || tools.gradient || tools.directional) {
+        // Nothing to draw: only say which checkboxes apply (no per-frame work while a point is pinned).
+        out.explicit = matches!(row.analysis().plot(), Some(Plot::Explicit { .. }));
+        return out;
+    }
     let graph = row.analysis().plot().and_then(Graph::of);
     let p = probe.world;
     let id = |k: u64| POINT_ID | k;
