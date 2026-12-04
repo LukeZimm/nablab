@@ -66,7 +66,7 @@ Non-goals (for now, unless owner changes them)
 | App | ✅ M0 shell runs natively and in the browser (verified headless Chromium) |
 | Math engine (M1) | ✅ lexer (natural + LaTeX), Pratt parser, text/LaTeX printers, tape compiler (fold + CSE), f64/Interval/Dual evaluation, classification. ~5.3k lines incl. tests; 50+ tests incl. property tests |
 
-Next action: owner confirms the syntax details in **D-26** (implemented as proposed defaults) → start **M2** (§11).
+Next action: start **M2** (§11): wgpu 3D viewport, camera, axes/grid, axis limits, expression list with rendered preview.
 
 ---
 
@@ -429,17 +429,12 @@ Never silently change a decided item; if it must change, ask the owner and recor
 | D-24 | Name | **Nablab** (∇ nabla + lab). Repo `nablab`; crates `nablab-math`, `nablab-mesh`, `nablab` (app). | Quick web search found no conflict; do a USPTO/app-store trademark check before publishing. Alternatives researched: Gradiform, Quadriform, Gradica. |
 | D-23 | Web hosting | **GitHub Pages** (free, repo is public). | |
 | D-25 | Dev workflow | **Iterate by compiling/testing locally on the owner's machine; deploy Pages only at larger milestones** (tag push `mN`/`vX.Y.Z` or manual `workflow_dispatch`). CI still runs on push to main. | Owner request 2026-12-03: Pages/CI round-trips are slow. |
+| D-26 | Syntax details (M1) | **Confirmed by owner 2026-12-03:** `1/2x` = 1/(2x); `x^2y` = x²·y; parameters default to t, u, v ∈ [0, 1]; a function without parentheses takes the following implicit product (`sin 2x` = sin(2x), `sin x cos y` = sin x · cos y). | See §5 lexical rules. |
 | D-22 | Project folder | Stay in `~/Sync/…` for now (owner accepted). | Revisit if sync of `target/` becomes a problem. |
 
 ### Pending
-**D-26 — Syntax details chosen while implementing M1 (proposed defaults, implemented; owner to confirm or change)**
-1. `1/2x` = 1/(2x) (implicit multiplication binds tighter than `/`, Desmos-like). Alternative: (1/2)·x (Wolfram-like).
-2. `x^2y` = x²·y (exponent is a single term). Alternative: x^(2y) like Desmos's editor (which keeps the cursor in the exponent).
-3. Function without parentheses takes the following implicit product (`sin 2x` = sin(2x), `sin x cos y` = sin x · cos y).
-4. Default parameter ranges: t ∈ [0, 1], u, v ∈ [0, 1] (Desmos 3D default). Alternative: [0, 2π].
-5. `root(n, x)` argument order (index first).
-6. No scientific notation; `e` always Euler's number.
-7. Σ/Π limit 10 000 terms.
+**D-27 — Remaining M1 syntax defaults (implemented; not yet reviewed by owner, change on request)**
+- `root(n, x)` argument order (index first) · no scientific notation, `e` always Euler's number · Σ/Π limit 10 000 terms.
 
 ---
 
