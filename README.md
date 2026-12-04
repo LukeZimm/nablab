@@ -4,8 +4,10 @@ A 3D graphing calculator for exploring surfaces and learning multivariable calcu
 It runs as a native desktop app and in the browser (WebAssembly). Built in Rust with egui and wgpu.
 
 > **Status:** in development. Working: explicit, implicit, parametric and polar surfaces; curves and points;
-> picking and intersections; slices with shadow/contour projections and a 2D view; symbolic derivatives and numeric
-> integrals; open/save; light/dark theme. Next: docking views, learning tools, PNG export. Try it at
+> picking and intersections; slices with shadow/contour projections and a 2D view; docked views; symbolic
+> derivatives and numeric integrals; learning tools (tangent plane, traces, gradient, directional derivative,
+> level curves, critical points, Lagrange multipliers); open/save; PNG export; light/dark theme. Next: release
+> builds, PNG export at a chosen size. Try it at
 > https://lukezimm.github.io/nablab/ (updated at milestones). See [`overview.md`](overview.md) for the full plan,
 > requirements, design decisions and roadmap.
 
@@ -23,10 +25,19 @@ It runs as a native desktop app and in the browser (WebAssembly). Built in Rust 
 | Calculus | `z = d/dx (x^2 y)`, `∇(x^2 + y^2)`, `int_0^x sin(t) dt`, `sum_{n=1}^{10} 1/n^2` |
 
 LaTeX input works too (`\frac{1}{2}`, `\sqrt{x}`, `\int_0^1 x\,dx`). The toolbar above the list inserts √, ∫, Σ, d/dx, ∇ …
+Right-click a row's colour dot for colour, opacity, shading, *Copy as LaTeX* and — for surfaces `z = f(x, y)` — the
+learning tools: level curves, gradient field, critical points and extrema on a constraint curve.
+
+**Learning at a point:** click a surface to pin a point; its card shows the coordinates and partial derivatives and
+can turn on the tangent plane, traces, gradient arrow and directional derivative (drag the orange arrow's tip to turn
+it), each with its formula.
+
+**Views:** *View → New 3D view* and *Arrange views* (side by side, stacked, grid, tabs); slice rows open 2D views.
+Tabs can be dragged into splits or out as windows; the layout is saved with the graph.
 
 **Mouse:** drag = rotate, right-drag or Shift+drag = pan, scroll = zoom the axis ranges, Ctrl+scroll = camera
 distance, double-click = reset, click a surface = inspect the point. **Keys:** Enter = new row, ↑/↓ = move between
-rows, Esc = stop editing / unpin, Ctrl+S / Ctrl+O = save / open.
+rows, Esc = stop editing / unpin, Ctrl+S / Ctrl+O = save / open, Ctrl+Shift+E = export the view as PNG.
 
 ## Build & run
 
