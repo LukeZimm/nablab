@@ -576,6 +576,7 @@ Never silently change a decided item; if it must change, ask the owner and recor
 | D-60 | Live re-meshing (2026-12-04) | **Full detail while a slider moves** (rows may update less often than every frame); the owner will judge the performance. | Alternative: coarse while moving, refine when it stops. Revisit after trying it. |
 | D-63 | Deploy M11 (2026-12-04) | **Tag `m11` now** (once CI is green) so sliders, functions and the accessibility pass are on the live site for the owner's review. | Alternative: wait for the owner's local review. |
 | D-64 | Before the next feature (2026-12-04) | **Owner review first**: the agent lists every current feature for the owner to test and bug-hunt, and walks the owner through each agent default (§12 Pending) one by one. The next Later item is picked after that. | Owner's own answer to "which Later item next"; also answers "v0.1.0: walk me through the defaults". |
+| D-65 | Hidden arrows (2026-12-12) | **Point-tool arrows (gradient, directional derivative) and the traces' tangent lines are drawn solid where visible and faded (≈35 %) where the surface hides them.** | Owner report: the gradient arrow was hidden under the surface. Alternatives: always on top; move the arrows to the box floor. |
 
 ### Pending
 **D-35 — M2 defaults chosen by the agent (implemented; owner to review, change on request)**
@@ -782,6 +783,10 @@ Never silently change a decided item; if it must change, ask the owner and recor
   derivatives, then substitutes parameter values as numbers, so a `MeshKey` changes exactly when a row's meaning does
   (moving `a` re-meshes only rows that use it). `ExprRow` caches the parse by text and the classification by the
   `Arc<Env>` pointer; `Document::sync_env` (every frame, cheap) swaps the Arc only when the env actually changed.
+- Debug builds: `[profile.dev.package.nablab-math]` / `nablab-mesh` use `opt-level = 2` (like third-party crates):
+  unoptimised, meshing was ~10× slower and the debug app lagged while sliders animated.
+- Row tools (`learn::Learn`) are cached by the resolved plot, not the row text (a slider changes `z = a x^2`'s meaning
+  without changing its text).
 - kittest: the bundled fonts lack ▶ ⏸ ⋯ (it panics on missing glyphs), so the slider's icons are painted.
 - egui_dock's splitter widgets have no accessible name, which kittest's accessibility check rejects: UI tests with
   several docked views use `docked_harness()` (check off); single-view tests keep the check.

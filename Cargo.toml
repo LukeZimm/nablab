@@ -34,3 +34,10 @@ opt-level = "s"
 # Keep math fast in debug builds/tests (meshing tests are numeric-heavy).
 [profile.dev.package."*"]
 opt-level = 2
+
+# Our own meshing and maths too: unoptimised, they made the debug app lag while sliders animate.
+[profile.dev.package.nablab-math]
+opt-level = 2
+
+[profile.dev.package.nablab-mesh]
+opt-level = 2

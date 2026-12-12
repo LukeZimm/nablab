@@ -198,14 +198,14 @@ impl Learn {
             let constraint = tools.constraint.and_then(|c| {
                 let r = doc.row_mut(c)?;
                 let color = r.color;
-                let text = r.text.clone();
-                Some((r.analysis().plot()?.clone(), color, text))
+                Some((r.analysis().plot()?.clone(), color))
             });
+            // Keyed by the resolved plots, not the rows' text: a slider changes what `z = a x^2` means without
+            // changing its text.
             let key = format!(
-                "{:?}|{tools:?}|{:?}|{:?}",
+                "{:?}|{tools:?}|{plot:?}|{:?}",
                 vb.as_array(),
-                doc.rows[i].text,
-                constraint.as_ref().map(|c| (&c.2, c.1))
+                constraint.as_ref()
             );
             live.push(id);
             if self.cache.get(&id).is_some_and(|(k, _)| *k == key) {
@@ -214,7 +214,7 @@ impl Learn {
             let result = compute_row(
                 &plot,
                 &tools,
-                constraint.as_ref().map(|(p, c, _)| (p, *c)),
+                constraint.as_ref().map(|(p, c)| (p, *c)),
                 &vb,
             );
             self.cache.insert(id, (key, Arc::new(result)));
@@ -923,6 +923,23 @@ mod tests {
         let again = l.result(d.rows[0].id).unwrap();
         l.update(&mut d);
         assert!(Arc::ptr_eq(&again, &l.result(d.rows[0].id).unwrap()));
+    }
+
+    #[test]
+    fn row_tools_follow_a_slider() {
+        // REQ: IN-9, D-41 — a parameter change moves the critical point without changing the row's text.
+        let mut d = doc_with(&["a = 1", "z = (x - a)^2 + y^2"]);
+        d.rows[1].tools.critical_points = true;
+        d.sync_env();
+        let mut l = Learn::default();
+        l.update(&mut d);
+        let at = |l: &Learn, d: &Document| l.result(d.rows[1].id).unwrap().critical_points[0].0;
+        let before = at(&l, &d);
+        d.rows[0].text = "a = 3".into();
+        d.sync_env();
+        l.update(&mut d);
+        let after = at(&l, &d);
+        assert_ne!(before, after, "critical point didn't follow a");
     }
 
     #[test]
