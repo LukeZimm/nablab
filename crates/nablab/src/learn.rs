@@ -978,6 +978,7 @@ mod tests {
         let probe = Probe {
             row: d.rows[0].id,
             text: d.rows[0].text.clone(),
+            plot: d.rows[0].analysis().plot().unwrap().clone(),
             world: [1.0, 2.0, 9.0],
             normal: None,
             detail: Detail::Explicit {
@@ -1024,6 +1025,7 @@ mod tests {
         let probe = Probe {
             row: d.rows[0].id,
             text: d.rows[0].text.clone(),
+            plot: d.rows[0].analysis().plot().unwrap().clone(),
             world: [1.0, 2.0, 3.0],
             normal: Some(normalize([2.0, 4.0, 6.0])),
             detail: Detail::Implicit {

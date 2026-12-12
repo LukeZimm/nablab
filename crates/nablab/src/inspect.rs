@@ -39,13 +39,19 @@ pub enum Detail {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Probe {
     pub row: u64,
-    /// Row text when picked (the probe is dropped if the row changes).
+    /// Row text when picked (the probe is dropped if the row is edited).
     pub text: String,
+    /// What the row drew when the point was last placed: when a slider changes it, the point follows the
+    /// surface ([`Inspector::follow`]).
+    pub plot: Plot,
     pub world: [f64; 3],
     /// Unit normal, if defined.
     pub normal: Option<[f64; 3]>,
     pub detail: Detail,
 }
+
+/// A mesh hit: ray parameter, row, hit, the row's mesh and plot, and the row's text.
+type Candidate = (f64, u64, nablab_mesh::Hit, Arc<SurfaceMesh>, Plot, String);
 
 /// Intersections of one typed line with one surface row.
 #[derive(Clone, Debug, PartialEq)]
@@ -107,6 +113,79 @@ fn zero_set(plot: &Plot) -> Option<Expr> {
 fn eval_grad(tape: &Tape, p: [f64; 3]) -> (f64, [f64; 3]) {
     let d: Dual<3> = tape.eval(&[Dual::var(p[0], 0), Dual::var(p[1], 1), Dual::var(p[2], 2)]);
     (d.v, d.d)
+}
+
+/// Normal and details of a point on an explicit or implicit surface (`tape` = its zero set in x, y, z).
+fn level_detail(plot: &Plot, tape: &Tape, p: [f64; 3]) -> (Option<[f64; 3]>, Detail) {
+    let (f, grad) = eval_grad(tape, p);
+    let detail = match plot {
+        Plot::Explicit { dep, .. } => {
+            let [a, b] = dep.others();
+            // F = dep − f, so ∂f/∂a = −∂F/∂a.
+            Detail::Explicit {
+                dep: *dep,
+                partials: [-grad[a as usize], -grad[b as usize]],
+            }
+        }
+        _ => Detail::Implicit { f, grad },
+    };
+    (unit(grad), detail)
+}
+
+/// The pinned point `p` moved onto the changed surface `plot` (see [`Inspector::follow`]).
+fn refollow(p: &Probe, plot: Plot, view_box: &ViewBox) -> Option<Probe> {
+    let (world, normal, detail) = match &plot {
+        Plot::Explicit { .. } | Plot::Implicit { .. } => {
+            let axis = match &plot {
+                Plot::Explicit { dep, .. } => *dep as usize,
+                _ => 2,
+            };
+            let tape = Tape::compile(&zero_set(&plot)?, &["x", "y", "z"]).ok()?;
+            let mut d = [0.0; 3];
+            d[axis] = 1.0;
+            let o = p.world;
+            let [lo, hi] = view_box.as_array()[axis];
+            let span = [lo - o[axis], hi - o[axis]];
+            let t = line_roots(&tape, o, d, span)
+                .into_iter()
+                .min_by(|a, b| a.abs().total_cmp(&b.abs()))?;
+            let mut w = o;
+            w[axis] += t;
+            let (normal, detail) = level_detail(&plot, &tape, w);
+            (w, normal, detail)
+        }
+        Plot::ParametricSurface { params, comps, .. } => {
+            let Detail::Parametric { uv, .. } = &p.detail else {
+                return None;
+            };
+            let (w, du, dv) = ParamMap::new(comps, params)?.eval(*uv);
+            if !w.iter().all(|v| v.is_finite()) {
+                return None;
+            }
+            let n = [
+                du[1] * dv[2] - du[2] * dv[1],
+                du[2] * dv[0] - du[0] * dv[2],
+                du[0] * dv[1] - du[1] * dv[0],
+            ];
+            (
+                w,
+                unit(n),
+                Detail::Parametric {
+                    params: params.clone(),
+                    uv: *uv,
+                },
+            )
+        }
+        _ => return None,
+    };
+    Some(Probe {
+        row: p.row,
+        text: p.text.clone(),
+        plot,
+        world,
+        normal,
+        detail,
+    })
 }
 
 fn unit(v: [f64; 3]) -> Option<[f64; 3]> {
@@ -205,40 +284,85 @@ impl Inspector {
         o: [f64; 3],
         d: [f64; 3],
     ) -> Option<Probe> {
-        let mut best: Option<(f64, u64, nablab_mesh::Hit, Arc<SurfaceMesh>, Plot, String)> = None;
-        for r in doc.rows.iter_mut().filter(|r| r.visible) {
-            let Some(ready) = jobs.ready(r.id) else {
-                continue;
-            };
-            if ready.mesh.is_empty() {
-                continue;
-            }
-            let Some(dom) = ready.mesh.domain else {
-                continue;
-            };
-            let bvh = self.bvh(r.id, &ready.mesh);
-            let of = [0, 1, 2].map(|k| dom.normalize(k, o[k]));
-            let df = [0, 1, 2].map(|k| d[k] / dom.half(k));
-            // Only hits inside the view box count (the fill is clipped there).
-            let hits = bvh.line(&ready.mesh, of, df);
-            let inside = |h: &nablab_mesh::Hit| {
-                let w = [0, 1, 2].map(|k| o[k] + d[k] * h.t);
-                h.t >= 0.0 && (0..3).all(|k| doc.view_box.ranges[k].contains(w[k]))
-            };
-            if let Some(h) = hits.into_iter().find(inside)
-                && best.as_ref().is_none_or(|b| h.t < b.0)
+        let mut best: Option<Candidate> = None;
+        let ids: Vec<u64> = doc
+            .rows
+            .iter()
+            .filter(|r| r.visible)
+            .map(|r| r.id)
+            .collect();
+        for id in ids {
+            if let Some(c) = self.row_hit(doc, jobs, id, o, d, |t| t)
+                && best.as_ref().is_none_or(|b| c.0 < b.0)
             {
-                best = Some((
-                    h.t,
-                    r.id,
-                    h,
-                    ready.mesh.clone(),
-                    ready.key.plot.clone(),
-                    r.text.clone(),
-                ));
+                best = Some(c);
             }
         }
-        let (t, row, hit, mesh, plot, text) = best?;
+        self.refine(doc, o, d, best?)
+    }
+
+    /// The point of row `row`'s surface on the line `at + t·dir` nearest to `at`, within `reach` of it (in units of
+    /// `dir`): picking on a slice curve in a 2D view, with `dir` across the curve in the plane.
+    pub fn pick_near(
+        &mut self,
+        doc: &mut Document,
+        jobs: &MeshJobs,
+        row: u64,
+        at: [f64; 3],
+        dir: [f64; 3],
+        reach: f64,
+    ) -> Option<Probe> {
+        let o = [0, 1, 2].map(|k| at[k] - reach * dir[k]);
+        let c = self.row_hit(doc, jobs, row, o, dir, |t| (t - reach).abs())?;
+        if (c.0 - reach).abs() > reach {
+            return None;
+        }
+        self.refine(doc, o, dir, c)
+    }
+
+    /// The hit of a row's mesh by the ray `o + t·d` (t ≥ 0, inside the view box) that minimises `score(t)`.
+    fn row_hit(
+        &mut self,
+        doc: &mut Document,
+        jobs: &MeshJobs,
+        row: u64,
+        o: [f64; 3],
+        d: [f64; 3],
+        score: impl Fn(f64) -> f64,
+    ) -> Option<Candidate> {
+        let view_box = doc.view_box;
+        let r = doc.row_mut(row)?;
+        let ready = jobs.ready(row)?;
+        if ready.mesh.is_empty() {
+            return None;
+        }
+        let dom = ready.mesh.domain?;
+        let bvh = self.bvh(row, &ready.mesh);
+        let of = [0, 1, 2].map(|k| dom.normalize(k, o[k]));
+        let df = [0, 1, 2].map(|k| d[k] / dom.half(k));
+        // Only hits inside the view box count (the fill is clipped there).
+        let inside = |h: &nablab_mesh::Hit| {
+            let w = [0, 1, 2].map(|k| o[k] + d[k] * h.t);
+            h.t >= 0.0 && (0..3).all(|k| view_box.ranges[k].contains(w[k]))
+        };
+        let h = bvh
+            .line(&ready.mesh, of, df)
+            .into_iter()
+            .filter(inside)
+            .min_by(|a, b| score(a.t).total_cmp(&score(b.t)))?;
+        Some((
+            h.t,
+            row,
+            h,
+            ready.mesh.clone(),
+            ready.key.plot.clone(),
+            r.text.clone(),
+        ))
+    }
+
+    /// The exact surface point near a mesh hit.
+    fn refine(&self, doc: &Document, o: [f64; 3], d: [f64; 3], c: Candidate) -> Option<Probe> {
+        let (t, row, hit, mesh, plot, text) = c;
         let at = |t: f64| [0, 1, 2].map(|k| o[k] + d[k] * t);
         let (world, normal, detail) = match &plot {
             Plot::Explicit { .. } | Plot::Implicit { .. } => {
@@ -258,19 +382,8 @@ impl Inspector {
                     .min_by(|a, b| (a - t).abs().total_cmp(&(b - t).abs()))
                     .unwrap_or(t);
                 let p = at(t);
-                let (f, grad) = eval_grad(&tape, p);
-                let detail = match &plot {
-                    Plot::Explicit { dep, .. } => {
-                        let [a, b] = dep.others();
-                        // F = dep − f, so ∂f/∂a = −∂F/∂a.
-                        Detail::Explicit {
-                            dep: *dep,
-                            partials: [-grad[a as usize], -grad[b as usize]],
-                        }
-                    }
-                    _ => Detail::Implicit { f, grad },
-                };
-                (p, unit(grad), detail)
+                let (normal, detail) = level_detail(&plot, &tape, p);
+                (p, normal, detail)
             }
             Plot::ParametricSurface { params, comps, .. } => {
                 let map = ParamMap::new(comps, params)?;
@@ -300,10 +413,30 @@ impl Inspector {
         Some(Probe {
             row,
             text,
+            plot,
             world,
             normal,
             detail,
         })
+    }
+
+    /// Keeps the pinned point on its surface when the surface changes without its row being edited (a slider
+    /// moved): `dep = f(a, b)` keeps a and b, `F(x, y, z) = 0` keeps x and y and moves to the nearest solution in z,
+    /// a parametric surface keeps (u, v). The pin is dropped when there is no surface there any more.
+    pub fn follow(&mut self, doc: &mut Document) {
+        let Some(p) = &self.pinned else {
+            return;
+        };
+        let Some(plot) = doc
+            .row_mut(p.row)
+            .and_then(|r| r.analysis().plot().cloned())
+        else {
+            return;
+        };
+        if plot == p.plot {
+            return;
+        }
+        self.pinned = refollow(p, plot, &doc.view_box);
     }
 
     /// Drops a pinned probe whose row was deleted, hidden or edited.
@@ -321,6 +454,7 @@ impl Inspector {
     /// Recomputes the notes and intersections of point and line rows whose inputs changed.
     pub fn update(&mut self, doc: &mut Document, jobs: &MeshJobs) {
         self.validate(doc);
+        self.follow(doc);
         // Surfaces that points and lines are tested against: visible explicit, implicit and parametric rows.
         let mut surfaces: Vec<(u64, usize, Plot, u64)> = Vec::new();
         for (i, r) in doc.rows.iter_mut().enumerate() {
@@ -562,6 +696,7 @@ mod tests {
         for r in &rows[1..] {
             doc.push_row(r);
         }
+        doc.sync_env();
         let mut jobs = MeshJobs::default();
         let w = crate::scene::wanted(&mut doc);
         jobs.update(&w, &|| {});
@@ -620,6 +755,76 @@ mod tests {
             (uv[1] - (p.world[2] / 4.0).acos()).abs() < 1e-9,
             "φ matches the point"
         );
+    }
+
+    #[test]
+    fn a_pinned_point_follows_its_surface_when_a_slider_moves() {
+        // REQ: UI-2, IN-9 — owner review: keep x and y, follow the surface in z.
+        let (mut doc, jobs) = meshed(&[
+            "a = 1",
+            "z = a x y / 10",
+            "x^2 + y^2 + z^2 = a + 24",
+            "(a u, v, 1)",
+        ]);
+        doc.sync_env();
+        let mut ins = Inspector::default();
+        let only = |doc: &mut Document, row: usize| {
+            for (i, r) in doc.rows.iter_mut().enumerate() {
+                r.visible = i == 0 || i == row;
+            }
+        };
+        only(&mut doc, 1);
+        ins.pinned = ins.pick(&mut doc, &jobs, [2.0, 3.0, 20.0], [0.0, 0.0, -1.0]);
+        let set_a = |doc: &mut Document, v: &str| {
+            doc.rows[0].text = format!("a = {v}");
+            doc.sync_env();
+        };
+        set_a(&mut doc, "2");
+        ins.update(&mut doc, &jobs);
+        let p = ins.pinned.clone().expect("still pinned");
+        assert_eq!(p.world[..2], [2.0, 3.0]);
+        assert!((p.world[2] - 1.2).abs() < 1e-9, "{:?}", p.world);
+        assert_eq!(
+            p.detail,
+            Detail::Explicit {
+                dep: Axis::Z,
+                partials: [0.6000000000000001, 0.4]
+            }
+        );
+        // Editing the row's text still unpins.
+        doc.rows[1].text = "z = x y".into();
+        ins.update(&mut doc, &jobs);
+        assert!(ins.pinned.is_none());
+
+        // Implicit: the nearest solution in z with the same x and y (here the top of the sphere).
+        only(&mut doc, 2);
+        ins.pinned = ins.pick(&mut doc, &jobs, [0.3, 0.4, 20.0], [0.0, 0.0, -1.0]);
+        assert_eq!(ins.pinned.as_ref().unwrap().row, doc.rows[2].id);
+        set_a(&mut doc, "11");
+        ins.update(&mut doc, &jobs);
+        let p = ins.pinned.clone().expect("still pinned");
+        assert!(
+            (p.world[2] - (35.0f64 - 0.25).sqrt()).abs() < 1e-9,
+            "{:?}",
+            p.world
+        );
+        // No surface left above (0.3, 0.4): unpinned.
+        set_a(&mut doc, "-24.9");
+        ins.update(&mut doc, &jobs);
+        assert!(ins.pinned.is_none());
+
+        // Parametric: the same (u, v).
+        set_a(&mut doc, "1");
+        only(&mut doc, 3);
+        ins.pinned = ins.pick(&mut doc, &jobs, [0.5, 0.5, 20.0], [0.0, 0.0, -1.0]);
+        let Some(Detail::Parametric { uv, .. }) = ins.pinned.as_ref().map(|p| p.detail.clone())
+        else {
+            panic!("{:?}", ins.pinned)
+        };
+        set_a(&mut doc, "0.5");
+        ins.update(&mut doc, &jobs);
+        let p = ins.pinned.clone().expect("still pinned");
+        assert!((p.world[0] - 0.5 * uv[0]).abs() < 1e-9 && p.world[2] == 1.0);
     }
 
     #[test]

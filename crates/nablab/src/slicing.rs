@@ -63,6 +63,36 @@ impl SliceView {
     pub fn axis_names(&self) -> [&'static str; 2] {
         self.basis.names.unwrap_or(["s", "t"])
     }
+
+    /// The slice-curve point nearest to `q` (plane coordinates) within `reach`: its row, the point, and the unit
+    /// direction of the curve there (for picking in the 2D view).
+    pub fn nearest(&self, q: [f64; 2], reach: f64) -> Option<(u64, [f64; 2], [f64; 2])> {
+        let mut best: Option<(f64, u64, [f64; 2], [f64; 2])> = None;
+        for layer in &self.layers {
+            for [a, b] in &layer.segments {
+                let d = [b[0] - a[0], b[1] - a[1]];
+                let len2 = d[0] * d[0] + d[1] * d[1];
+                if len2 <= 0.0 || !len2.is_finite() {
+                    continue;
+                }
+                let t = (((q[0] - a[0]) * d[0] + (q[1] - a[1]) * d[1]) / len2).clamp(0.0, 1.0);
+                let p = [a[0] + t * d[0], a[1] + t * d[1]];
+                let dist = (p[0] - q[0]).hypot(p[1] - q[1]);
+                if dist <= reach && best.is_none_or(|b| dist < b.0) {
+                    let len = len2.sqrt();
+                    best = Some((dist, layer.row, p, [d[0] / len, d[1] / len]));
+                }
+            }
+        }
+        best.map(|(_, row, p, dir)| (row, p, dir))
+    }
+
+    /// The world direction across the curve at a [`SliceView::nearest`] point, in the plane.
+    pub fn across(&self, dir: [f64; 2]) -> [f64; 3] {
+        let (s, t) = (self.basis.s, self.basis.t);
+        // Turn the curve's direction a quarter turn within the plane.
+        [0, 1, 2].map(|k| -dir[1] * s[k] + dir[0] * t[k])
+    }
 }
 
 #[derive(Default)]

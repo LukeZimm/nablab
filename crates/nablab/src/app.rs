@@ -36,8 +36,8 @@ pub struct NablabApp {
     pub jobs: MeshJobs,
     /// Picking, point/line results and markers (M6).
     pub inspector: Inspector,
-    /// The 3D view the pinned point was picked in (its card is shown there).
-    pub pinned_view: u64,
+    /// The view the pinned point was picked in (its card is shown there).
+    pub pinned_view: Tab,
     /// Slice rows' results and 3D overlays (M7).
     pub slicer: Slicer,
     /// Row learning tools' results (M8, D-41).
@@ -81,7 +81,7 @@ impl Default for NablabApp {
             settings: SettingsState::default(),
             jobs: MeshJobs::default(),
             inspector: Inspector::default(),
-            pinned_view: 0,
+            pinned_view: Tab::View3d(0),
             slicer: Slicer::default(),
             learn: Learn::default(),
             point_tools: PointTools::default(),
@@ -536,7 +536,7 @@ struct Viewer<'a> {
     views2d: &'a mut HashMap<u64, View2d>,
     objects: &'a [SceneObject],
     inspector: &'a mut Inspector,
-    pinned_view: &'a mut u64,
+    pinned_view: &'a mut Tab,
     jobs: &'a MeshJobs,
     slicer: &'a Slicer,
     settings: &'a mut SettingsState,
@@ -552,6 +552,62 @@ struct Viewer<'a> {
 }
 
 impl Viewer<'_> {
+    /// Points in a 2D slice view (owner review, D-67): hovering near a slice curve shows the point's coordinates,
+    /// a click pins it (like a click on a surface in 3D) and the card shows in this view; the pinned point is
+    /// marked here when it lies in the plane.
+    fn slice_points(
+        &mut self,
+        ui: &mut egui::Ui,
+        id: u64,
+        resp: &egui::Response,
+        view: &View2d,
+        slice: &crate::slicing::SliceView,
+    ) {
+        /// How close to a curve the pointer must be, in points.
+        const REACH_PT: f64 = 10.0;
+        let rect = resp.rect;
+        let upp = view2d::units_per_point(view, rect);
+        let reach = REACH_PT * upp;
+        let probe_near = |s: &mut Self, pos: egui::Pos2| {
+            let (row, q, dir) = slice.nearest(view2d::plane_at(view, rect, pos), reach)?;
+            let at = slice.basis.from_plane(q);
+            s.inspector
+                .pick_near(s.doc, s.jobs, row, at, slice.across(dir), 2.0 * reach)
+        };
+        let painter = ui.painter_at(rect);
+        if !self.capture {
+            if resp.clicked()
+                && let Some(pos) = resp.interact_pointer_pos()
+            {
+                self.inspector.pinned = probe_near(self, pos);
+                *self.pinned_view = Tab::Slice(id);
+            }
+            if resp.hovered()
+                && !resp.dragged()
+                && let Some(pos) = resp.hover_pos()
+                && let Some(p) = probe_near(self, pos)
+            {
+                let at = view2d::screen_at(view, rect, slice.basis.to_plane(p.world));
+                painter.circle_stroke(at, 5.0, egui::Stroke::new(1.5, ui.visuals().text_color()));
+                inspector::hover_tip(ui, rect, (pos - rect.min).to_pos2(), &p);
+            }
+        }
+        if let Some(p) = &self.inspector.pinned {
+            let scale = self.doc.view_box.box_radius().max(1e-300);
+            if slice.plane.distance(p.world).abs() <= 1e-6 * scale {
+                let at = view2d::screen_at(view, rect, slice.basis.to_plane(p.world));
+                painter.circle_filled(at, 4.5, egui::Color32::from_gray(30));
+                painter.circle_stroke(at, 4.5, egui::Stroke::new(1.0, egui::Color32::WHITE));
+            }
+        }
+        if *self.pinned_view == Tab::Slice(id)
+            && let Some(probe) = &self.inspector.pinned
+            && inspector::card(ui, rect, probe, self.doc, self.point_tools, self.point_view)
+        {
+            self.inspector.pinned = None;
+        }
+    }
+
     fn view3d(&mut self, ui: &mut egui::Ui, id: u64) {
         let rect = ui.max_rect();
         let capture = self.capture;
@@ -610,7 +666,7 @@ impl Viewer<'_> {
         if let Some(p) = act.click {
             let (o, d) = ray(p);
             self.inspector.pinned = self.inspector.pick(self.doc, self.jobs, o, d);
-            *self.pinned_view = id;
+            *self.pinned_view = Tab::View3d(id);
         }
         if let Some(at) = act.hover.filter(|_| !capture) {
             let (o, d) = ray(at);
@@ -640,7 +696,7 @@ impl Viewer<'_> {
         }
 
         // Directional derivative: drag the arrow's tip to turn it (D-41).
-        if *self.pinned_view == id
+        if *self.pinned_view == Tab::View3d(id)
             && !capture
             && self.point_tools.directional
             && let Some(handle) = self.point_view.and_then(|v| v.handle)
@@ -689,7 +745,7 @@ impl Viewer<'_> {
             }
         }
 
-        if *self.pinned_view == id
+        if *self.pinned_view == Tab::View3d(id)
             && let Some(probe) = &self.inspector.pinned
             && inspector::card(ui, rect, probe, self.doc, self.point_tools, self.point_view)
         {
@@ -762,14 +818,15 @@ impl TabViewer for Viewer<'_> {
                 let Some(slice) = self.slicer.view(id) else {
                     return;
                 };
-                if self.capture {
+                let (resp, view) = if self.capture {
                     let mut view = self.views2d.get(&id).cloned().unwrap_or_default();
-                    view2d::show(ui, &mut view, &slice);
+                    (view2d::show(ui, &mut view, &slice), view)
                 } else {
                     self.rects.insert(*tab, ui.max_rect());
                     let view = self.views2d.entry(id).or_default();
-                    view2d::show(ui, view, &slice);
-                }
+                    (view2d::show(ui, view, &slice), view.clone())
+                };
+                self.slice_points(ui, id, &resp, &view, &slice);
             }
         }
     }

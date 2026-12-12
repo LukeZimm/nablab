@@ -126,20 +126,7 @@ pub fn examples_window(
         .default_pos(ctx.content_rect().center())
         .vscroll(false)
         .show(ctx, |ui| {
-            if let Some(e) = st.confirm.clone() {
-                ui.horizontal_wrapped(|ui| {
-                    ui.label(format!("Replace the current graph with “{}”?", e.title));
-                    if ui.button("Replace").clicked() {
-                        action = Some(HelpAction::Open(e));
-                        st.confirm = None;
-                    }
-                    if ui.button("Cancel").clicked() {
-                        st.confirm = None;
-                    }
-                });
-            } else {
-                ui.weak("Click an example to open it. It replaces the current graph (save first to keep it).");
-            }
+            ui.weak("Click an example to open it. It replaces the current graph (save first to keep it).");
             ui.separator();
             egui::ScrollArea::vertical()
                 .auto_shrink(false)
@@ -163,11 +150,55 @@ pub fn examples_window(
                     }
                 });
         });
+    if let Some(e) = st.confirm.clone() {
+        match confirm_replace(ctx, &e) {
+            Some(true) => {
+                action = Some(HelpAction::Open(e));
+                st.confirm = None;
+            }
+            Some(false) => st.confirm = None,
+            None => {}
+        }
+    }
     st.examples_open = open;
     if matches!(action, Some(HelpAction::Open(_))) {
         st.examples_open = false;
     }
     action
+}
+
+/// Asks before an example replaces a graph that isn't empty (owner review, D-67): a dialog over the app.
+/// `Some(true)` = replace, `Some(false)` = cancel (button or Esc), `None` = still asking. A click beside the dialog
+/// doesn't cancel it, so a double-click on a card still leaves the question open.
+fn confirm_replace(ctx: &Context, e: &Example) -> Option<bool> {
+    let mut answer = None;
+    egui::Modal::new(egui::Id::unique("nablab_replace_with_example")).show(ctx, |ui| {
+        ui.set_max_width(340.0);
+        ui.heading("Replace the current graph?");
+        ui.add_space(4.0);
+        ui.label(format!(
+            "Opening “{}” replaces the graph you have now. Save it first if you want to keep it.",
+            e.title
+        ));
+        ui.add_space(8.0);
+        ui.horizontal(|ui| {
+            let replace = ui.button("Replace");
+            if ui.button("Cancel").clicked() {
+                answer = Some(false);
+            }
+            if replace.clicked() {
+                answer = Some(true);
+            }
+            // Focus the default button so Enter replaces.
+            if !ui.memory(|m| m.focused().is_some()) {
+                replace.request_focus();
+            }
+        });
+    });
+    if answer.is_none() && ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+        answer = Some(false);
+    }
+    answer
 }
 
 /// One example: thumbnail, title, description. Returns whether it was clicked.

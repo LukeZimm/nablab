@@ -263,6 +263,8 @@ remembers next time: the **Theme** (system, light or dark), **Text size**, **Hig
   value of the equation and its gradient for equations in x, y and z) and the direction straight out of the
   surface (the *normal*).
 - Press **Esc** or the **×** on the card to unpin the point.
+- If a [slider](#sliders-and-your-own-functions) changes the surface, the pinned point moves with it: it keeps its
+  x and y and goes up or down to stay on the surface.
 
 The card can also show the [learning tools at a point](#at-a-point).
 
@@ -280,6 +282,8 @@ slice z = 2
 - Choose what the 2D view shows: **slice** (only the cut), **shadow** (the whole surface squashed flat onto
   the plane, like a shadow) or **contours** (cuts at several heights, like the contour lines on a map).
 - In the 2D view, drag to slide, scroll to zoom and double-click to fit the drawing again.
+- Hover near a curve in the 2D view to see the coordinates of that point; click to pin it, just like clicking a
+  surface in 3D. Its card then shows in the 2D view.
 - The plane can be tilted: `slice x + y = 0` or `slice x + 2y - z = 3`.
 
 ## Calculus

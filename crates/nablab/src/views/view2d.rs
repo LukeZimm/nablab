@@ -267,6 +267,21 @@ fn keyboard(ui: &Ui, resp: &egui::Response, view: &mut View2d) {
     }
 }
 
+/// Plane units per screen point of a view drawn in `rect`.
+pub fn units_per_point(view: &View2d, rect: Rect) -> f64 {
+    2.0 * view.half_height / f64::from(rect.height().max(1.0))
+}
+
+/// The plane point under a screen position.
+pub fn plane_at(view: &View2d, rect: Rect, p: Pos2) -> [f64; 2] {
+    to_plane(view, rect, units_per_point(view, rect), p)
+}
+
+/// The screen position of a plane point.
+pub fn screen_at(view: &View2d, rect: Rect, p: [f64; 2]) -> Pos2 {
+    to_screen(view, rect, units_per_point(view, rect), p)
+}
+
 fn to_screen(view: &View2d, rect: Rect, upp: f64, p: [f64; 2]) -> Pos2 {
     let c = rect.center();
     Pos2::new(

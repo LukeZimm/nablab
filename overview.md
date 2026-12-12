@@ -77,7 +77,7 @@ Non-goals (for now, unless owner changes them)
 | Docs (M10, D-52) | ✅ Beginner's guide `docs/guide.md` (built into the app: Help > Guide / F1, contents sidebar, ` ```nablab ` examples typeset with *Add to graph*; generated into the website's `guide.html`); examples gallery (Help > Examples: 18 example graphs in `docs/examples/` with a manifest and thumbnails drawn by the PNG export; website `examples.html`; `?example=<id>` opens one on the web); README expanded (links, what to know before launching, docs layout). Tests: every guide example parses and plots without errors, every internal link has a heading, every example opens cleanly. 234 tests |
 | Calculus operators + learning tools (M8) | ✅ symbolic `d/dx`, `∂`, `∇` (diff.rs: all built-in functions, piecewise/restrictions, Leibniz rule for ∫, Σ/Π; polar bodies differentiated in Cartesian form) + simplifier (like terms/factors, small fractions); rows show the worked-out result (`z = d/dx(x²y)/5` → `z = 2xy/5`); ∇ rows show the vector and say vector fields aren't plotted yet; numeric definite ∫ (composite Gauss–Legendre unrolled into the tape — works on f64/interval/dual, nested, variable limits); math toolbar (√ ∛ \|x\| d/dx ∂/∂y ∇ ∫ Σ Π piecewise) inserting templates at the cursor with the sample selected or wrapping the selection. Learning tools (D-41; calculus.rs engine + learn.rs): the pinned point's card toggles tangent plane (any surface), traces with tangent lines, gradient arrow and directional derivative (slider or drag the arrow's tip), each with its formula and numbers (`tangent plane: z = 9 + 2(x − 1) + 8(y − 2)`); an explicit surface's row menu adds level curves on the box floor, a gradient field, critical points (max/min/saddle/inconclusive via the Hessian, critical curves detected) and extrema on another row's curve (Lagrange, bordered Hessian); row tools are saved in the graph file (verified in Chromium). 219 tests |
 
-Next action (D-64): owner tests every current feature (owner reports so far, fixed: hidden gradient arrow → D-65; slider lag in debug builds; row tools not following sliders) and reviews the agent defaults (§12 Pending) one by one; fixes and changes follow; then v0.1.0 (D-54) and the next Later item. M11 (sliders, functions, accessibility) deployed with tag `m11` (D-63). Owner review pending for the agent defaults D-27, D-35, D-36, D-38, D-40, D-42, D-44, D-45, D-46, D-47, D-51, D-53, D-61, D-62 (§12).
+Next action: the owner keeps testing the feature checklist (D-64); the agent defaults are reviewed (D-66) and their changes done (D-67). Then v0.1.0 when the owner gives the go (D-54). Owner reports fixed so far: hidden gradient arrow (D-65); slider lag in debug builds; row tools not following sliders. M11 is live (tag `m11`, D-63); the D-65…D-67 changes aren't on the site until the next deploy.
 
 ---
 
@@ -393,7 +393,7 @@ polar angle from +z (Desmos 3D / math-textbook convention).
 | Tool | Behaviour | Implementation |
 |---|---|---|
 | Camera | Turntable (z stays up): left-drag rotate, right/middle-drag or Shift+drag pan, scroll = zoom the axis ranges about the cursor (D-28; Ctrl+scroll and pinch too, D-50), Alt+scroll = camera distance, double-click reset; keyboard when the view has focus (arrows, Shift+arrows, + / −, X/Y/Z, Home; D-62); perspective (default) ↔ orthographic; cube box with aspect lock (D-29); axis gizmo click-to-snap views. Touch later. | `camera.rs` |
-| Hover/click inspect ✅ M6 | Hover: (x, y, z) next to the cursor. Click a surface → pinned dark marker + card in the view's top-left: point, then ∂z/∂x, ∂z/∂y (explicit) / F, ∇F (implicit) / u, v (parametric), and the unit normal; × or Esc unpins; clicking empty space unpins; the pin is dropped when its row changes. | Ray → each visible mesh's BVH (built once per mesh, in the mesh frame; only hits inside the box count) → nearest → refined: roots of F (explicit: dep − f) along the ray within ±3 % of the view, or Newton in (u, v, t) from the barycentric (u, v) for parametric surfaces. |
+| Hover/click inspect ✅ M6 | Hover: (x, y, z) next to the cursor. Click a surface → pinned dark marker + card in the view's top-left: point, then ∂z/∂x, ∂z/∂y (explicit) / F, ∇F (implicit) / u, v (parametric), and the unit normal; × or Esc unpins; clicking empty space unpins; the pin is dropped when its row's text changes, and follows its surface when a slider changes it (D-66). 2D slice views: hover/click near a slice curve (D-67). | Ray → each visible mesh's BVH (built once per mesh, in the mesh frame; only hits inside the box count) → nearest → refined: roots of F (explicit: dep − f) along the ray within ±3 % of the view, or Newton in (u, v, t) from the barycentric (u, v) for parametric surfaces. In 2D views, the same refinement along a line across the curve, in the plane (`Inspector::pick_near`). Following a slider: `Inspector::follow`. |
 | Typed point ✅ M6 | `(1,2,3)` plotted (9 pt dot); the row says "on N" / "off N (F = …)" for each visible explicit/implicit surface (N = row number). | Exact test: \|F\| ≤ 1e-9·(1 + \|∇F\|·size). Parametric surfaces are not tested yet. |
 | Typed line ✅ M6 | `x = a, y = b` (two planes) drawn 2 pt wide across the box; the row lists "meets N at (…), (…)" (count only beyond 3) and the points are marked with dots in the line's colour. | `query::line_roots`: interval isolation of F(p + s·d) over the part of the line inside the box, bisection + Newton, poles/jumps rejected, tangential zeros accepted; parametric surfaces via BVH line hits + Newton in (u, v, s). Cached per line row until the line, view or surfaces change. Lines `p + t·d` (vector arithmetic) and curve intersections: later. |
 | Slice plane ✅ M7 | `slice z = 1`, `slice x + 2y - z = 3` → curves in a 2D view (plane-local axes; real axis names when axis-aligned; otherwise t̂ = in-plane direction closest to +z, ŝ = t̂ × n̂) + drawn darker in 3D on a translucent plane; offset slider under the row (↺ resets). | `slice.rs`: G(s,t) = F(p₀ + s·ŝ + t·t̂); marching squares on a 64×64 lattice refined 3 levels where the interval of G contains 0; parametric surfaces contoured in (u, v) by the signed distance to the plane; curves → crossing points. `slicing.rs` caches per row. |
@@ -575,11 +575,31 @@ Never silently change a decided item; if it must change, ask the owner and recor
 | D-59 | User functions (2026-12-04) | **Define and plot**: `f(x, y) = …` can be used in other rows (`z = f(x, y) + 1`, `f(1, 2)`) and is drawn as z = f(x, y) when its inputs are x and y (hidden with the dot like any row); functions of other inputs only define. | Like Desmos 3D. Alternative: define only. |
 | D-60 | Live re-meshing (2026-12-04) | **Full detail while a slider moves** (rows may update less often than every frame); the owner will judge the performance. | Alternative: coarse while moving, refine when it stops. Revisit after trying it. |
 | D-63 | Deploy M11 (2026-12-04) | **Tag `m11` now** (once CI is green) so sliders, functions and the accessibility pass are on the live site for the owner's review. | Alternative: wait for the owner's local review. |
-| D-64 | Before the next feature (2026-12-04) | **Owner review first**: the agent lists every current feature for the owner to test and bug-hunt, and walks the owner through each agent default (§12 Pending) one by one. The next Later item is picked after that. | Owner's own answer to "which Later item next"; also answers "v0.1.0: walk me through the defaults". |
+| D-64 | Before the next feature (2026-12-04) | **Owner review first**: the agent lists every current feature for the owner to test and bug-hunt, and walks the owner through each agent default (§12 agent defaults) one by one. The next Later item is picked after that. | Owner's own answer to "which Later item next"; also answers "v0.1.0: walk me through the defaults". |
 | D-65 | Hidden arrows (2026-12-12) | **Point-tool arrows (gradient, directional derivative) and the traces' tangent lines are drawn solid where visible and faded (≈35 %) where the surface hides them.** | Owner report: the gradient arrow was hidden under the surface. Alternatives: always on top; move the arrows to the box floor. ✅ Implemented: `SceneObject::x_ray` + a second line pass with depth test *greater* at `X_RAY_ALPHA`. |
+| D-66 | Review of the agent defaults (2026-12-12) | **All kept** (D-27, D-35, D-36, D-38, D-40, D-42, D-44, D-45, D-46, D-47, D-51, D-53, D-61, D-62) **with four changes**: the box drawn slightly larger (D-35); a pinned point follows its surface in z (keeping x and y) when a slider changes it (D-36); points can be picked in 2D slice views (D-38); opening an example over a non-empty graph asks in a dialog instead of a line at the top of the gallery (D-53). | Owner's notes in the walkthrough (D-64). Details: D-67. |
 
-### Pending
-**D-35 — M2 defaults chosen by the agent (implemented; owner to review, change on request)**
+### Agent defaults (reviewed)
+All of the agent's defaults below were reviewed with the owner on 2026-12-12 (D-66) and kept, with the changes listed
+in D-66; D-67 records the details the agent chose for those changes (owner to review, change on request).
+
+**D-67 — Details of the D-66 changes chosen by the agent (implemented; owner to review, change on request)**
+- Larger box: the camera fits the box's bounding sphere with 5 % room for labels instead of 12 % (`FIT_MARGIN`
+  1.12 → 1.05: the box is ≈ 7 % larger). More clips the corner tick labels when looking along a diagonal.
+- Pinned point and sliders: `z = f(x, y)` (and `x = …`, `y = …`) keeps the two inputs and follows the surface along
+  its own axis; an equation in x, y, z keeps x and y and moves to the nearest solution in z within the box; a
+  parametric surface keeps (u, v). If there is no surface there any more, the point is unpinned (editing the row's
+  text still unpins it too).
+- 2D views: hovering within 10 points of a slice curve shows that point's (x, y, z) next to the pointer with a ring
+  on the curve; a click there pins it (refined onto the exact surface, staying in the plane), a click elsewhere
+  unpins. The card shows in that 2D view (top-left, as in 3D) and the learning tools it switches on draw in the 3D
+  views; the pinned point is marked with a dark dot in every 2D view whose plane contains it. Crossing points of
+  curves can't be pinned (they aren't surfaces).
+- Examples: "Replace the current graph?" is a dialog over the app (dimmed backdrop) with the example's name,
+  *Replace* (focused, so Enter replaces) and *Cancel* (or Esc); a click beside the dialog doesn't cancel it (so a
+  double-click on a card leaves the question up). An empty graph is still replaced without asking.
+
+**D-35 — M2 defaults chosen by the agent (implemented; reviewed by the owner 2026-12-12, D-66)**
 - xy grid drawn on z = 0 (or the box floor if 0 is out of range), on by default; grid lines at the tick spacing.
 - Row colour palette: red, blue, green, purple, orange, teal (cycled by row id).
 - Row keys: Enter = new row below, ↑/↓ = move between rows, Backspace in an empty row = delete it, Esc = stop editing;
@@ -603,7 +623,7 @@ Never silently change a decided item; if it must change, ask the owner and recor
   curves)", "very detailed: shown simplified" (also explicit, when the cell budget is reached); "⚠ never true for
   real x, y, z: nothing to plot" in the error colour.
 
-**D-36 — M6 inspection UI defaults chosen by the agent (implemented; owner to review, change on request)**
+**D-36 — M6 inspection UI defaults chosen by the agent (implemented; reviewed by the owner 2026-12-12, D-66)**
 - Hover readout: a small "(x, y, z)" box next to the cursor whenever a surface is under it.
 - Click = pin one point (a new click replaces it; clicking empty space or Esc or × unpins). The "inspector panel" is a
   card in the 3D view's top-left corner (not a docked panel) titled "Expression N" with the row colour.
@@ -611,7 +631,7 @@ Never silently change a decided item; if it must change, ask the owner and recor
   their row number.
 - Intersection markers: 8 pt dots in the line's colour; pinned marker: dark grey dot.
 
-**D-38 — M7 slice UI defaults chosen by the agent (implemented; owner to review, change on request)**
+**D-38 — M7 slice UI defaults chosen by the agent (implemented; reviewed by the owner 2026-12-12, D-66)**
 - Offset slider (range = where the plane crosses the box) and projection buttons *slice / shadow / contours* sit under
   the slice row; ↺ resets the offset. Default projection: *slice* only.
 - In 3D: the plane is filled in the row colour at alpha 0.16 with an outline; slice curves are drawn in a darker shade
@@ -619,7 +639,7 @@ Never silently change a decided item; if it must change, ask the owner and recor
 - 2D view: drag = pan, scroll = zoom about the cursor, double-click = fit the plane's footprint in the box (outlined);
   shadow fill at 12 % of the row colour; contour stack ≈ 10 levels at a nice step, alpha 0.85 → 0.25 with distance.
 
-**D-40 — M9 file/theme defaults chosen by the agent (implemented; owner to review, change on request)**
+**D-40 — M9 file/theme defaults chosen by the agent (implemented; reviewed by the owner 2026-12-12, D-66)**
 - "File" menu button at the right of the "Nablab vX" header: Open… (Ctrl+O), Save (Ctrl+S), Save as… (Ctrl+Shift+S).
   No "New graph" yet (there is no undo, so it would be easy to lose work). Dropping a `.json` file on the window opens it.
 - Native: Save writes to the file last opened/saved without asking; Save as… always asks. Web: Save and Save as…
@@ -636,7 +656,7 @@ Never silently change a decided item; if it must change, ask the owner and recor
 - "Copy as LaTeX" / "Copy as text" (IN-7) are buttons at the bottom of the row's right-click menu (shown when the row
   parses; hover shows what will be copied; the menu closes after copying).
 
-**D-44 — M7 docking defaults chosen by the agent (implemented; owner to review, change on request)**
+**D-44 — M7 docking defaults chosen by the agent (implemented; reviewed by the owner 2026-12-12, D-66)**
 - With a single view there is no tab bar (the app looks as before). The first slice row splits the area: 3D on the
   left (58 %), slice views as tabs on the right; further slices join that pane as tabs.
 - Tab titles: "3D", "3D (2)", …, "Slice N: z = 1". The main 3D view can't be closed; closing a slice tab hides its row
@@ -649,14 +669,14 @@ Never silently change a decided item; if it must change, ask the owner and recor
   "below", "fraction": 0.58, "first": {…}, "second": {"tabs": [{"view3d": 0}, {"slice": 2}], "active": 0}},
   "windows": [...], "cameras": [...]}` — slices by row position, extra 3D views by camera index.
 
-**D-47 — Release packaging defaults chosen by the agent (implemented; owner to review, change on request)**
+**D-47 — Release packaging defaults chosen by the agent (implemented; reviewed by the owner 2026-12-12, D-66)**
 - Archive names/contents as in §10.1; release title "Nablab vX.Y.Z" with GitHub's generated notes; no code signing or
   installers (macOS Gatekeeper / Windows SmartScreen will warn on first launch). Website notices at `notices.html`.
 - File menu → *About Nablab…* opens a small window: version, one-line description, Website / Source links, copyright
   + licence line, the font credit and a "Third-party notices and licences" link (the `THIRD_PARTY_NOTICES.html` next
   to the executable if present, else the website's `notices.html`; on the web the site's own).
 
-**D-46 — Learning-tool defaults chosen by the agent (implemented; owner to review, change on request)**
+**D-46 — Learning-tool defaults chosen by the agent (implemented; reviewed by the owner 2026-12-12, D-66)**
 - Point card (under the numbers): checkboxes *Tangent plane* (every surface; implicit/parametric use the normal), and
   for explicit surfaces *Traces*, *Gradient*, *Directional derivative*; result lines in small text under them. The
   direction starts at 30° from +a (the first input axis), set with a 0–360° slider or by dragging the orange arrow's
@@ -673,12 +693,12 @@ Never silently change a decided item; if it must change, ask the owner and recor
 - Native builds draw egui's colour-picker 📋 icon with a small built-in glyph (no bundled font has it; browsers draw
   their own).
 
-**D-45 — PNG export defaults chosen by the agent (implemented; owner to review, change on request)**
+**D-45 — PNG export defaults chosen by the agent (implemented; reviewed by the owner 2026-12-12, D-66)**
 - File → "Export view as PNG…" (Ctrl+Shift+E) exports the 3D view used last; any view's tab has "Export as PNG…" in
   its right-click menu. Native: save dialog; web: downloads `nablab-3d.png` / `nablab-slice-N.png`.
 - (The interim screenshot export it described was replaced by D-48/D-51.)
 
-**D-51 — PNG-at-a-chosen-size defaults chosen by the agent (implemented; owner to review, change on request)**
+**D-51 — PNG-at-a-chosen-size defaults chosen by the agent (implemented; reviewed by the owner 2026-12-12, D-66)**
 - Exporting opens a small "Export PNG" dialog: Width / Height in pixels, starting at twice the view's size in points;
   presets *As on screen*, *2× view*, *1920 × 1080*, *3840 × 2160*; Export / Cancel.
 - Layout: the tighter side of the image shows exactly what that side of the view shows, the other side gets more (or
@@ -688,7 +708,7 @@ Never silently change a decided item; if it must change, ask the owner and recor
   and the pinned point's card; no ⌂/⚙ buttons, hover readout or direction handle. The views themselves don't change.
 - Failures (no GPU, too large, GPU didn't answer in 15 s) are reported under the header.
 
-**D-62 — Accessibility details chosen by the agent (implemented; owner to review, change on request)**
+**D-62 — Accessibility details chosen by the agent (implemented; reviewed by the owner 2026-12-12, D-66)**
 - Keys for a focused view: one arrow press turns like a 20-point drag (≈9°); Shift+arrow pans 40 points; + / −
   zoom the ranges by 0.8× / 1.25× about the centre; Alt + / − move the camera; X / Y / Z look from the + side of
   that axis (Shift: the − side; Ctrl/Cmd combinations are left alone); Home resets the camera. 2D view: arrows move
@@ -710,7 +730,7 @@ Never silently change a decided item; if it must change, ask the owner and recor
   size/position on the desktop is remembered as a side effect.
 - Icons ▶ ⏸ ⋯ are drawn rather than font glyphs (they could later go into the bundled icon font subset instead).
 
-**D-61 — Sliders & functions details chosen by the agent (implemented; owner to review, change on request)**
+**D-61 — Sliders & functions details chosen by the agent (implemented; reviewed by the owner 2026-12-12, D-66)**
 - Names: a parameter or function name is any letter (or Greek letter, with an optional subscript `a_1`) except
   x, y, z, r, ρ, θ, φ, t, u, v; `e` and `π` are constants. `f(…)` right after such a letter is a call if `f` is a
   function, otherwise a product (`a(x + 1)`, and `a(x)^2` = a·x²).
@@ -727,7 +747,7 @@ Never silently change a decided item; if it must change, ask the owner and recor
 - Derivatives in a function body are worked out when it's defined; a row's worked-out derivative (D-42) writes
   functions out and keeps parameters as letters.
 
-**D-53 — Docs details chosen by the agent (implemented; owner to review, change on request)**
+**D-53 — Docs details chosen by the agent (implemented; reviewed by the owner 2026-12-12, D-66)**
 - Guide: one Markdown file, `docs/guide.md`, written for beginners (getting started, the screen, typing, each kind of
   graph, moving around, looks, inspecting, slices, calculus, learning tools, views, files, keys, troubleshooting,
   function reference). Built into the app (`include_str!`), so the app always shows its own version; the website's
@@ -743,7 +763,7 @@ Never silently change a decided item; if it must change, ask the owner and recor
 - README: links to the app, guide and examples at the top; "Before you start" (guide, examples, browser and desktop
   requirements, unsigned-app warnings, files); quick start; docs layout.
 
-**D-42 — M8 operator defaults chosen by the agent (implemented; owner to review, change on request)**
+**D-42 — M8 operator defaults chosen by the agent (implemented; reviewed by the owner 2026-12-12, D-66)**
 - Rows containing `d/dx`, `∂` or `∇` show the worked-out form typeset under the status line (`z = 2xy/5`; a bare
   expression gets `= …`). The result is simplified but not expanded or factored.
 - `∇f` has components (∂/∂x, ∂/∂y), plus ∂/∂z when f uses z (or ρ, φ). Polar inputs are differentiated in Cartesian
@@ -754,7 +774,7 @@ Never silently change a decided item; if it must change, ask the owner and recor
   `{x > 0: x, -x}`; the sample is selected (typing replaces it) or a selection becomes the body. With no row being
   edited, the template goes into the empty last row (or a new one).
 
-**D-27 — Remaining M1 syntax defaults (implemented; not yet reviewed by owner, change on request)**
+**D-27 — Remaining M1 syntax defaults (implemented; reviewed by the owner 2026-12-12, D-66)**
 - `root(n, x)` argument order (index first) · no scientific notation, `e` always Euler's number · Σ/Π limit 10 000 terms.
 
 ---

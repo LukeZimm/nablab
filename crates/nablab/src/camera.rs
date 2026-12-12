@@ -9,7 +9,7 @@ use glam::{DMat4, DVec2, DVec3, DVec4};
 /// Vertical field of view for perspective projection.
 pub const FOV_Y: f64 = 30.0 * std::f64::consts::PI / 180.0;
 /// Extra room around the box so tick labels fit.
-pub const FIT_MARGIN: f64 = 1.12;
+pub const FIT_MARGIN: f64 = 1.05;
 /// Limits of the camera-distance multiplier (Alt+scroll). The lower limit keeps the camera outside the box.
 pub const MIN_DISTANCE: f64 = 0.4;
 pub const MAX_DISTANCE: f64 = 6.0;

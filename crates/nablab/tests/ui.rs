@@ -1151,14 +1151,31 @@ fn examples_open_from_help_and_ask_before_replacing_a_graph() {
     h.get_by_role_and_label(egui::accesskit::Role::Button, "Egg crate")
         .click();
     h.run();
-    h.get_by_label_contains("Replace the current graph");
+    // Owner review (D-67): a dialog over the app, not a line in the gallery.
+    h.get_by_label("Replace the current graph?");
+    h.get_by_label_contains("Opening “Egg crate” replaces the graph");
     h.get_by_label("Cancel").click();
     h.run();
     assert_eq!(h.state().doc.rows[0].text, "z = x^2/10 - y^2/10");
+    assert!(h.query_by_label("Replace the current graph?").is_none());
+    // A double-click on a card: the second click lands beside the dialog and leaves it open.
+    let card = h
+        .get_by_role_and_label(egui::accesskit::Role::Button, "Egg crate")
+        .rect()
+        .center();
+    click_at(&mut h, card);
+    click_at(&mut h, card);
+    h.get_by_label("Replace the current graph?");
+    // Esc cancels.
+    h.key_press(Key::Escape);
+    h.run();
+    assert!(h.query_by_label("Replace the current graph?").is_none());
+    assert!(h.state().help.examples_open);
+    // Enter replaces (the Replace button has focus).
     h.get_by_role_and_label(egui::accesskit::Role::Button, "Egg crate")
         .click();
     h.run();
-    h.get_by_label("Replace").click();
+    h.key_press(Key::Enter);
     h.run();
     assert_eq!(h.state().doc.rows[0].text, "z = 2 sin(x) cos(y)");
 }
@@ -1466,4 +1483,51 @@ fn tab_reaches_the_3d_view() {
         h.run();
     }
     panic!("Tab never reached the 3D view");
+}
+
+#[test]
+fn points_can_be_picked_in_a_2d_view() {
+    // REQ: UI-2, UI-6 — owner review (D-67): hover and click on a slice curve in the 2D view.
+    let mut h = docked_harness();
+    type_expr(&mut h, "z = x^2 + y^2");
+    h.key_press(Key::Enter);
+    h.run();
+    type_expr(&mut h, "slice z = 4");
+    h.key_press(Key::Escape);
+    h.run();
+    h.state_mut().jobs.wait_all(&|| {});
+    h.run();
+    h.run();
+    let slice = h.state().doc.rows[1].id;
+    let rect = h.get_by_label("2D slice view").rect();
+    let view = h.state().layout.views2d[&slice].clone();
+    let sv = h.state().slicer.view(slice).unwrap();
+    // A little off the circle x² + y² = 4 at (2, 0, 4).
+    let q = sv.basis.to_plane([2.0, 0.0, 4.0]);
+    let on = nablab::views::view2d::screen_at(&view, rect, q);
+    let near = on + Vec2::new(4.0, 3.0);
+    h.hover_at(near);
+    h.run();
+    click_at(&mut h, near);
+    h.run();
+    let p = h
+        .state()
+        .inspector
+        .pinned
+        .clone()
+        .expect("pinned from the 2D view");
+    assert_eq!(p.row, h.state().doc.rows[0].id);
+    assert!((p.world[2] - 4.0).abs() < 1e-9, "{:?}", p.world);
+    assert!(
+        (p.world[0].hypot(p.world[1]) - 2.0).abs() < 1e-9,
+        "{:?}",
+        p.world
+    );
+    assert_eq!(h.state().pinned_view, nablab::views::Tab::Slice(slice));
+    // The card shows in the 2D view.
+    h.get_by_label("Expression 1");
+    // Clicking away from the curves unpins.
+    click_at(&mut h, rect.center() + Vec2::new(1.0, 1.0));
+    h.run();
+    assert!(h.state().inspector.pinned.is_none());
 }
