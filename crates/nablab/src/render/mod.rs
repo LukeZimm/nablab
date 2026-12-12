@@ -108,7 +108,12 @@ pub struct SceneObject {
     pub line_width: f32,
     pub lit: bool,
     pub show_lines: bool,
+    /// Lines hidden behind surfaces are drawn faded instead of not at all (D-65: the learning tools' arrows).
+    pub x_ray: bool,
 }
+
+/// Opacity of the hidden parts of an x-ray object's lines (D-65).
+pub const X_RAY_ALPHA: f32 = 0.35;
 
 impl SceneObject {
     fn uniforms(&self, bias: f32) -> ObjectUniforms {
@@ -119,6 +124,13 @@ impl SceneObject {
             line: self.line,
             params: [1.0, if self.lit { 1.0 } else { 0.0 }, bias, 0.0],
         }
+    }
+
+    /// Uniforms for the hidden parts of the lines (D-65).
+    fn hidden_uniforms(&self) -> ObjectUniforms {
+        let mut u = self.uniforms(MESH_LINE_BIAS);
+        u.line[3] *= X_RAY_ALPHA;
+        u
     }
 }
 
@@ -253,12 +265,16 @@ struct GpuObject {
     fill_bg: wgpu::BindGroup,
     line_buf: wgpu::Buffer,
     line_bg: wgpu::BindGroup,
+    hidden_buf: wgpu::Buffer,
+    hidden_bg: wgpu::BindGroup,
 }
 
 /// GPU pipelines plus per-view targets and per-object buffers. Lives in egui's callback resources.
 pub struct SceneRenderer {
     msaa: u32,
     line_pipeline: wgpu::RenderPipeline,
+    /// Lines where they are behind a surface (x-ray objects, D-65).
+    hidden_line_pipeline: wgpu::RenderPipeline,
     /// Surfaces: back faces (first), front faces (second).
     surface_back: wgpu::RenderPipeline,
     surface_front: wgpu::RenderPipeline,
@@ -381,15 +397,16 @@ impl SceneRenderer {
             blend: Some(premultiplied_blend()),
             write_mask: wgpu::ColorWrites::ALL,
         })];
-        let depth = |write: bool| {
+        let depth_with = |write: bool, compare: wgpu::CompareFunction| {
             Some(wgpu::DepthStencilState {
                 format: DEPTH_FORMAT,
                 depth_write_enabled: Some(write),
-                depth_compare: Some(wgpu::CompareFunction::LessEqual),
+                depth_compare: Some(compare),
                 stencil: wgpu::StencilState::default(),
                 bias: wgpu::DepthBiasState::default(),
             })
         };
+        let depth = |write: bool| depth_with(write, wgpu::CompareFunction::LessEqual);
         let line_buffers = [Some(wgpu::VertexBufferLayout {
             array_stride: std::mem::size_of::<LineInstance>() as u64,
             step_mode: wgpu::VertexStepMode::Instance,
@@ -397,7 +414,7 @@ impl SceneRenderer {
                 0 => Float32x3, 1 => Float32x3, 2 => Float32x4, 3 => Float32
             ],
         })];
-        let line_pipeline = |label, write_depth: bool| {
+        let line_pipeline = |label, depth_stencil: Option<wgpu::DepthStencilState>| {
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some(label),
                 layout: Some(&scene_layout),
@@ -408,7 +425,7 @@ impl SceneRenderer {
                     buffers: &line_buffers,
                 },
                 primitive: wgpu::PrimitiveState::default(),
-                depth_stencil: depth(write_depth),
+                depth_stencil,
                 multisample,
                 fragment: Some(wgpu::FragmentState {
                     module: &lines_mod,
@@ -420,7 +437,11 @@ impl SceneRenderer {
                 cache: None,
             })
         };
-        let line_pipeline = line_pipeline("nablab_lines", false);
+        let hidden_line_pipeline = line_pipeline(
+            "nablab_hidden_lines",
+            depth_with(false, wgpu::CompareFunction::Greater),
+        );
+        let line_pipeline = line_pipeline("nablab_lines", depth(false));
 
         // Two passes per frame — back faces, then front faces — so a closed translucent surface looks the same
         // whatever order its triangles come in (its far side is always blended first).
@@ -503,6 +524,7 @@ impl SceneRenderer {
         Self {
             msaa,
             line_pipeline,
+            hidden_line_pipeline,
             surface_back,
             surface_front,
             blit_pipeline,
@@ -655,6 +677,8 @@ impl SceneRenderer {
                 uniform_bind_group(device, &self.uniform_layout, "nablab_object_fill", size);
             let (line_buf, line_bg) =
                 uniform_bind_group(device, &self.uniform_layout, "nablab_object_lines", size);
+            let (hidden_buf, hidden_bg) =
+                uniform_bind_group(device, &self.uniform_layout, "nablab_object_hidden", size);
             self.objects.insert(
                 o.id,
                 GpuObject {
@@ -680,6 +704,8 @@ impl SceneRenderer {
                     fill_bg,
                     line_buf,
                     line_bg,
+                    hidden_buf,
+                    hidden_bg,
                 },
             );
         }
@@ -690,6 +716,9 @@ impl SceneRenderer {
                 0,
                 bytemuck::bytes_of(&o.uniforms(MESH_LINE_BIAS)),
             );
+            if o.x_ray {
+                queue.write_buffer(&g.hidden_buf, 0, bytemuck::bytes_of(&o.hidden_uniforms()));
+            }
         }
     }
 
@@ -786,6 +815,19 @@ impl SceneRenderer {
             };
             if let Some(lb) = &g.lines {
                 pass.set_bind_group(1, &g.line_bg, &[]);
+                pass.set_vertex_buffer(0, lb.slice(..));
+                pass.draw(0..6, 0..g.line_count);
+            }
+        }
+
+        // D-65: the parts of x-ray lines that the surfaces hide, faded.
+        pass.set_pipeline(&self.hidden_line_pipeline);
+        for o in frame.objects.iter().filter(|o| o.show_lines && o.x_ray) {
+            let Some(g) = self.objects.get(&o.id) else {
+                continue;
+            };
+            if let Some(lb) = &g.lines {
+                pass.set_bind_group(1, &g.hidden_bg, &[]);
                 pass.set_vertex_buffer(0, lb.slice(..));
                 pass.draw(0..6, 0..g.line_count);
             }

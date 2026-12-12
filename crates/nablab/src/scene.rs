@@ -233,6 +233,7 @@ pub fn patch(id: u64, quad: [[f64; 3]; 4], color: Color32, view_box: &ViewBox) -
         line_width: 1.5,
         lit: false,
         show_lines: true,
+        x_ray: false,
     }
 }
 
@@ -295,6 +296,7 @@ pub fn overlay(
         line_width: width_pt,
         lit: false,
         show_lines: true,
+        x_ray: false,
     }
 }
 
@@ -353,6 +355,7 @@ pub fn objects(doc: &mut Document, jobs: &MeshJobs) -> Vec<SceneObject> {
                 lit: r.lit(lit),
                 // A curve is its line; the toggle is for mesh lines over surfaces.
                 show_lines: curve || r.show_lines,
+                x_ray: false,
             })
         })
         .collect()

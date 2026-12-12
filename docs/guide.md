@@ -329,6 +329,9 @@ Click a surface written as z = f(x, y) to pin a point, then tick the boxes on it
 - **Directional derivative**: the slope in any direction you choose. Set the direction with the slider, or
   drag the tip of the orange arrow in the 3D view. The card shows the working: D_u f = ∇f · u.
 
+The arrows are drawn level with the point, so the surface often rises in front of them. Wherever the surface
+hides an arrow or a tangent line, that part shows faded instead of disappearing.
+
 ### For a whole surface
 
 Right-click the coloured dot of a z = f(x, y) row and look under **Learning tools**:

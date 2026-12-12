@@ -618,8 +618,13 @@ pub fn point_tools(probe: &Probe, tools: &PointTools, doc: &mut Document) -> Poi
                 graph.world(a0 - da, b0 - db, lin.value - slope * h),
                 graph.world(a0 + da, b0 + db, lin.value + slope * h),
             ];
-            out.objects
-                .push(overlay(id(4 + k as u64), &[tangent], darker(c), 2.0, &vb));
+            out.objects.push(x_ray(overlay(
+                id(4 + k as u64),
+                &[tangent],
+                darker(c),
+                2.0,
+                &vb,
+            )));
         }
         out.lines.push(format!(
             "slopes: ∂{nd}/∂{na} = {}   ∂{nd}/∂{nb} = {}",
@@ -647,13 +652,13 @@ pub fn point_tools(probe: &Probe, tools: &PointTools, doc: &mut Document) -> Poi
                 p[graph.dep as usize],
                 0.25,
             );
-            out.objects.push(overlay(
+            out.objects.push(x_ray(overlay(
                 id(6),
                 &segs,
                 Color32::from_rgb(0x7a, 0x2c, 0xbf),
                 2.5,
                 &vb,
-            ));
+            )));
         }
         out.lines.push(format!(
             "∇f = ({}, {})   |∇f| = {}",
@@ -671,7 +676,8 @@ pub fn point_tools(probe: &Probe, tools: &PointTools, doc: &mut Document) -> Poi
         let orange = Color32::from_rgb(0xe0, 0x7b, 0x10);
         let mut segs = Vec::new();
         arrow(&mut segs, &graph, [a0, b0], v, p[graph.dep as usize], 0.25);
-        out.objects.push(overlay(id(7), &segs, orange, 2.5, &vb));
+        out.objects
+            .push(x_ray(overlay(id(7), &segs, orange, 2.5, &vb)));
         out.handle = Some(graph.world(a0 + v[0], b0 + v[1], p[graph.dep as usize]));
         // The surface's section along u, and its tangent line (slope D_u f).
         let reach = {
@@ -684,7 +690,7 @@ pub fn point_tools(probe: &Probe, tools: &PointTools, doc: &mut Document) -> Poi
         out.objects
             .push(overlay(id(8), &section, darker(orange), 2.0, &vb));
         let h = 0.6 * k;
-        out.objects.push(overlay(
+        out.objects.push(x_ray(overlay(
             id(9),
             &[[
                 graph.world(a0 - h * u[0], b0 - h * u[1], lin.value - d * h),
@@ -693,7 +699,7 @@ pub fn point_tools(probe: &Probe, tools: &PointTools, doc: &mut Document) -> Poi
             orange,
             2.0,
             &vb,
-        ));
+        )));
         out.lines.push(format!(
             "D_u f = ∇f·u = {}   u = ({}, {}), {}°",
             short(d),
@@ -703,6 +709,12 @@ pub fn point_tools(probe: &Probe, tools: &PointTools, doc: &mut Document) -> Poi
         ));
     }
     out
+}
+
+/// Arrows and tangent lines float off the surface, which can hide them: their hidden parts are drawn faded (D-65).
+fn x_ray(mut o: SceneObject) -> SceneObject {
+    o.x_ray = true;
+    o
 }
 
 /// The surface along a path `t ↦ (a, b)` for `t` in `range`, as segments inside the box (broken where undefined or
@@ -961,6 +973,7 @@ mod tests {
 
     #[test]
     fn point_tools_at_a_point_of_a_paraboloid() {
+        // REQ: D-41, D-46, D-65
         let mut d = doc_with(&["z = x^2 + 2y^2"]);
         let probe = Probe {
             row: d.rows[0].id,
@@ -993,6 +1006,16 @@ mod tests {
         let h = v.handle.unwrap();
         assert!(h[0] > 1.0 && (h[1] - 2.0).abs() < 1e-12 && (h[2] - 9.0).abs() < 1e-12);
         assert_eq!(linearization(&probe, &mut d).unwrap().grad, [2.0, 8.0]);
+        // D-65: the arrows and tangent lines (2 trace tangents, gradient, directional arrow and tangent) show
+        // faded where the surface hides them; the tangent plane and curves on the surface don't.
+        let x_ray = v.objects.iter().filter(|o| o.x_ray).count();
+        assert_eq!(x_ray, 5);
+        assert!(
+            v.objects
+                .iter()
+                .filter(|o| !o.mesh.indices.is_empty())
+                .all(|o| !o.x_ray)
+        );
     }
 
     #[test]
