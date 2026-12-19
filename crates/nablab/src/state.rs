@@ -112,6 +112,20 @@ impl Analysis {
                     curve.is_closed(),
                 );
             }
+            // A surface integral is typeset once it's known whether it's a flux (D-89).
+            if let (
+                Statement::SurfaceIntegral { integrand, surface },
+                Ok(Plot::SurfaceIntegral {
+                    integrand: kind, ..
+                }),
+            ) = (&**statement, &**plot)
+            {
+                *display = crate::mathview::surface_integral_node(
+                    integrand,
+                    matches!(kind, nablab_math::LineIntegrand::Work(_)),
+                    matches!(surface, nablab_math::Surface::Boundary(_)),
+                );
+            }
             *expanded = derivative_result(statement, d.is_some(), env);
         }
     }
@@ -228,6 +242,10 @@ fn inline_functions(s: &Statement, is_definition: bool, env: &Env) -> Option<Sta
             integrand: inline(integrand, env).ok()?,
             path: path.try_map(&mut |e| inline(e, env)).ok()?,
         },
+        Statement::SurfaceIntegral { integrand, surface } => Statement::SurfaceIntegral {
+            integrand: inline(integrand, env).ok()?,
+            surface: surface.try_map(&mut |e| inline(e, env)).ok()?,
+        },
     })
 }
 
@@ -256,6 +274,11 @@ pub fn plot_kind(p: &Plot) -> String {
             ..
         } => "line integral of a field (work)".into(),
         Plot::LineIntegral { .. } => "line integral (by arc length)".into(),
+        Plot::SurfaceIntegral {
+            integrand: nablab_math::LineIntegrand::Work(_),
+            ..
+        } => "flux integral".into(),
+        Plot::SurfaceIntegral { .. } => "surface integral (by area)".into(),
     }
 }
 

@@ -1,7 +1,7 @@
 //! AST → canonical plain text and → LaTeX. Both outputs re-parse to the same AST
 //! (checked by property tests), which makes them usable for copy/paste and saving.
 
-use crate::ast::{BigOpKind, BinOp, Chain, Expr, Path, Statement};
+use crate::ast::{BigOpKind, BinOp, Chain, Expr, Path, Statement, Surface};
 use crate::names::{Func, greek_char};
 
 /// Precedence levels used to decide parentheses.
@@ -44,6 +44,13 @@ pub fn statement_to_text(s: &Statement) -> String {
                 path_to_text(path)
             )
         }
+        Statement::SurfaceIntegral { integrand, surface } => {
+            format!(
+                "integrate {} across {}",
+                to_text(integrand),
+                surface_to_text(surface)
+            )
+        }
         Statement::Integrate { integrand, region } => {
             format!(
                 "integrate {} over {}",
@@ -69,6 +76,22 @@ pub fn path_to_text(p: &Path) -> String {
             "from {}",
             points.iter().map(to_text).collect::<Vec<_>>().join(" to ")
         ),
+    }
+}
+
+/// A surface integral's surface as typed (D-89).
+pub fn surface_to_text(s: &Surface) -> String {
+    let chains = |cs: &[Chain]| cs.iter().map(chain_to_text).collect::<Vec<_>>().join(", ");
+    match s {
+        Surface::Parametric { surface, ranges } if ranges.is_empty() => to_text(surface),
+        Surface::Parametric { surface, ranges } => {
+            format!("{}, {}", to_text(surface), chains(ranges))
+        }
+        Surface::Graph { equation, region } if region.is_empty() => chain_to_text(equation),
+        Surface::Graph { equation, region } => {
+            format!("{} over {}", chain_to_text(equation), chains(region))
+        }
+        Surface::Boundary(region) => format!("boundary of {}", chains(region)),
     }
 }
 
@@ -260,6 +283,25 @@ pub fn statement_to_latex(s: &Statement) -> String {
                     .join(" \\to "),
             };
             format!("\\int_{{{curve}}} {}", to_latex(integrand))
+        }
+        Statement::SurfaceIntegral { integrand, surface } => {
+            let chains =
+                |cs: &[Chain]| cs.iter().map(chain_to_latex).collect::<Vec<_>>().join(", ");
+            let s = match surface {
+                Surface::Parametric { surface, ranges } if ranges.is_empty() => to_latex(surface),
+                Surface::Parametric { surface, ranges } => {
+                    format!("{}, {}", to_latex(surface), chains(ranges))
+                }
+                Surface::Graph { equation, region } => {
+                    format!(
+                        "{} \\text{{ over }} {}",
+                        chain_to_latex(equation),
+                        chains(region)
+                    )
+                }
+                Surface::Boundary(region) => format!("\\partial\\left({}\\right)", chains(region)),
+            };
+            format!("\\iint_{{{s}}} {}", to_latex(integrand))
         }
         Statement::Integrate { integrand, region } => format!(
             "\\int_{{{}}} {}",

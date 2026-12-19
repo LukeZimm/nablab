@@ -23,9 +23,10 @@ pub mod simplify;
 pub mod special;
 pub mod tape;
 
-pub use ast::{BigOpKind, BinOp, Chain, Expr, Path, Rel, Statement};
+pub use ast::{BigOpKind, BinOp, Chain, Expr, Path, Rel, Statement, Surface};
 pub use classify::{
-    Axis, Bound, CurvePath, Diagnostic, LineIntegrand, Plot, classify, classify_with, to_cartesian,
+    Axis, Bound, CurvePath, Diagnostic, LineIntegrand, Plot, SurfacePlot, classify, classify_with,
+    to_cartesian,
 };
 pub use defs::{Definition, Env};
 pub use diff::{DiffError, derivative, expand_derivatives, expand_statement, gradient};

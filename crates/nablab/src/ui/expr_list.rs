@@ -47,6 +47,8 @@ enum Action {
     Integrate(usize, String),
     /// A new line integral row along this curve text, after row `usize` (D-86).
     IntegrateAlong(usize, String),
+    /// A new surface integral row across this surface text, after row `usize` (D-89).
+    IntegrateAcross(usize, String),
     Remove(u64, usize),
     Move(usize, isize),
     /// Add sliders for these names below the row (D-57); `then_new_row`: Enter was pressed.
@@ -123,6 +125,9 @@ pub fn show(
         }
         Some(Action::IntegrateAlong(i, curve)) => {
             crate::ui::toolbar::new_integral(ui.ctx(), doc, st, Some(i), "along", &curve);
+        }
+        Some(Action::IntegrateAcross(i, surface)) => {
+            crate::ui::toolbar::new_integral(ui.ctx(), doc, st, Some(i), "across", &surface);
         }
         Some(Action::Remove(id, i)) => {
             doc.remove_row(id);
@@ -237,6 +242,7 @@ fn row_ui(
     } else {
         Vec::new()
     };
+    let view_box = doc.view_box;
     let row = &mut doc.rows[i];
     let id = row.id;
     let editing = st.editing == Some(id);
@@ -320,6 +326,55 @@ fn row_ui(
                         ui.close();
                     }
                 }
+                // Surfaces typed as a tuple, and graphs without restrictions (D-89).
+                let plot = row.analysis().plot().cloned();
+                let surface = match &plot {
+                    Some(nablab_math::Plot::ParametricSurface { params, .. }) if tuple => {
+                        let bound = |r: usize, k: usize, default: &str| {
+                            let b = row.bounds[r][k].trim();
+                            if b.is_empty() { default.to_owned() } else { b.to_owned() }
+                        };
+                        Some(format!(
+                            "{}, {} <= {} <= {}, {} <= {} <= {}",
+                            row.text.trim(),
+                            bound(0, 0, "0"),
+                            params[0],
+                            bound(0, 1, "1"),
+                            bound(1, 0, "0"),
+                            params[1],
+                            bound(1, 1, "1")
+                        ))
+                    }
+                    Some(nablab_math::Plot::Explicit { dep, .. }) if !row.text.contains('{') => {
+                        let r = view_box.as_array();
+                        let [a, b] = dep.others();
+                        let n = |v: f64| crate::state::format_value(v);
+                        Some(format!(
+                            "{} over {} <= {} <= {}, {} <= {} <= {}",
+                            row.text.trim(),
+                            n(r[a as usize][0]),
+                            a.name(),
+                            n(r[a as usize][1]),
+                            n(r[b as usize][0]),
+                            b.name(),
+                            n(r[b as usize][1])
+                        ))
+                    }
+                    _ => None,
+                };
+                if let Some(surface) = surface {
+                    ui.separator();
+                    if ui
+                        .button("∬ Integrate across this surface")
+                        .on_hover_text(
+                            "Adds a row: integrate 1 across this surface (type a function, or a field for its flux, in place of 1)",
+                        )
+                        .clicked()
+                    {
+                        action = Some(Action::IntegrateAcross(i, surface));
+                        ui.close();
+                    }
+                }
                 if matches!(row.analysis().plot(), Some(nablab_math::Plot::Region { .. })) {
                     ui.separator();
                     if ui
@@ -328,6 +383,16 @@ fn row_ui(
                         .clicked()
                     {
                         action = Some(Action::Integrate(i, row.text.trim().to_owned()));
+                        ui.close();
+                    }
+                    if ui
+                        .button("∯ Integrate across its boundary")
+                        .on_hover_text(
+                            "Adds a row: integrate 1 across the region's whole surface, outward (type a field in place of 1 for the flux out of it)",
+                        )
+                        .clicked()
+                    {
+                        action = Some(Action::IntegrateAcross(i, format!("boundary of {}", row.text.trim())));
                         ui.close();
                     }
                 }
@@ -454,6 +519,11 @@ fn row_ui(
                                     if let nablab_math::Statement::LineIntegral { path, .. } = &**statement {
                                         ui.add_space(6.0);
                                         ui.add(MathLabel::new(&crate::mathview::curve_node(path)).size(15.0));
+                                    }
+                                    // A surface integral's surface follows its value (D-89).
+                                    if let nablab_math::Statement::SurfaceIntegral { surface, .. } = &**statement {
+                                        ui.add_space(6.0);
+                                        ui.add(MathLabel::new(&crate::mathview::surface_node(surface)).size(15.0));
                                     }
                                     resp.on_hover_cursor(egui::CursorIcon::Text).clicked()
                                 })
@@ -888,6 +958,31 @@ fn integral_value(
             ("undefined".into(), true)
         });
     }
+    if matches!(statement, nablab_math::Statement::SurfaceIntegral { .. }) {
+        let r = jobs.surfaces.result(id)?;
+        if r.error.is_some() {
+            return None;
+        }
+        let mut total = 0.0;
+        let mut busy = false;
+        for k in 0..r.pieces.len() {
+            match jobs
+                .integrals
+                .value(crate::surface_integrals::piece_id(id, k))
+            {
+                (Some(Value::Done(e)), b) => {
+                    total += e.value;
+                    busy |= b;
+                }
+                _ => return Some(("…".into(), false)),
+            }
+        }
+        return Some(if total.is_finite() {
+            (crate::state::format_value(round_sig(total, 7)), !busy)
+        } else {
+            ("undefined".into(), !busy)
+        });
+    }
     if !matches!(statement, nablab_math::Statement::Integrate { .. }) {
         return None;
     }
@@ -1015,6 +1110,60 @@ pub fn status_text(p: &nablab_math::Plot, jobs: &MeshJobs, id: u64) -> (String, 
                     Check::None if r.closed => Some("closed"),
                     Check::None => None,
                 },
+                None => None,
+            }
+        }
+        Plot::SurfaceIntegral { .. } => {
+            use crate::integrals::Value;
+            match jobs.surfaces.result(id) {
+                Some(r) if r.error.is_some() => {
+                    return (format!("⚠ {}", r.error.clone().unwrap_or_default()), true);
+                }
+                Some(r) => {
+                    let values: Vec<_> = (0..r.pieces.len())
+                        .map(|k| {
+                            jobs.integrals
+                                .value(crate::surface_integrals::piece_id(id, k))
+                        })
+                        .collect();
+                    if let Some(e) = values.iter().find_map(|v| match v.0 {
+                        Some(Value::Failed(e)) => Some(e.clone()),
+                        _ => None,
+                    }) {
+                        return (format!("⚠ {e}"), true);
+                    }
+                    let undefined = values
+                        .iter()
+                        .any(|v| matches!(v.0, Some(Value::Done(e)) if e.value.is_nan()));
+                    if undefined {
+                        return (
+                            format!("⚠ {kind}: the function is undefined somewhere on the surface"),
+                            true,
+                        );
+                    }
+                    let busy = values.iter().any(|v| v.1);
+                    let closed = if r.closed { "closed, outward" } else { "" };
+                    let note = match (busy, r.clipped) {
+                        (true, _) => "computing…".to_owned(),
+                        (false, true) => {
+                            "the surface reaches the edge of the box: this is the part inside"
+                                .to_owned()
+                        }
+                        (false, false) => String::new(),
+                    };
+                    let parts: Vec<&str> = [closed, note.as_str()]
+                        .into_iter()
+                        .filter(|s| !s.is_empty())
+                        .collect();
+                    return (
+                        if parts.is_empty() {
+                            kind
+                        } else {
+                            format!("{kind} · {}", parts.join(" · "))
+                        },
+                        false,
+                    );
+                }
                 None => None,
             }
         }

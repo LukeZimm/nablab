@@ -148,6 +148,67 @@ pub enum Statement {
     Integrate { integrand: Expr, region: Vec<Chain> },
     /// `integrate <f> along <path>` (D-86): ∫ F·dr when `f` is a vector field, ∫ f ds otherwise.
     LineIntegral { integrand: Expr, path: Path },
+    /// `integrate <f> across <surface>` (D-89): ∬ F·n dS when `f` is a vector field, ∬ f dS otherwise.
+    SurfaceIntegral { integrand: Expr, surface: Surface },
+}
+
+/// The surface of a surface integral (D-89).
+#[derive(Debug, Clone, PartialEq)]
+pub enum Surface {
+    /// `(x(u,v), y(u,v), z(u,v))` followed by the parameters' ranges `, a <= u <= b, c <= v <= d` (each 0..1 if left
+    /// out).
+    Parametric { surface: Expr, ranges: Vec<Chain> },
+    /// `z = f(x, y) over <inequalities>`: the graph above a region of the other two axes.
+    Graph { equation: Chain, region: Vec<Chain> },
+    /// `boundary of <inequalities>`: the whole surface of a solid, outward.
+    Boundary(Vec<Chain>),
+}
+
+fn map_chain<E>(c: &Chain, f: &mut dyn FnMut(&Expr) -> Result<Expr, E>) -> Result<Chain, E> {
+    Ok(Chain {
+        first: f(&c.first)?,
+        rest: c
+            .rest
+            .iter()
+            .map(|(r, e)| Ok((*r, f(e)?)))
+            .collect::<Result<_, E>>()?,
+    })
+}
+
+impl Surface {
+    /// Every expression in the surface.
+    pub fn exprs(&self) -> Vec<&Expr> {
+        match self {
+            Surface::Parametric { surface, ranges } => std::iter::once(surface)
+                .chain(ranges.iter().flat_map(Chain::exprs))
+                .collect(),
+            Surface::Graph { equation, region } => equation
+                .exprs()
+                .chain(region.iter().flat_map(Chain::exprs))
+                .collect(),
+            Surface::Boundary(region) => region.iter().flat_map(Chain::exprs).collect(),
+        }
+    }
+
+    /// The surface with `f` applied to every expression.
+    pub fn try_map<E>(&self, f: &mut dyn FnMut(&Expr) -> Result<Expr, E>) -> Result<Surface, E> {
+        let chains = |cs: &[Chain], f: &mut dyn FnMut(&Expr) -> Result<Expr, E>| {
+            cs.iter()
+                .map(|c| map_chain(c, f))
+                .collect::<Result<Vec<_>, E>>()
+        };
+        Ok(match self {
+            Surface::Parametric { surface, ranges } => Surface::Parametric {
+                surface: f(surface)?,
+                ranges: chains(ranges, f)?,
+            },
+            Surface::Graph { equation, region } => Surface::Graph {
+                equation: map_chain(equation, f)?,
+                region: chains(region, f)?,
+            },
+            Surface::Boundary(region) => Surface::Boundary(chains(region, f)?),
+        })
+    }
 }
 
 /// The curve of a line integral (D-86).

@@ -425,6 +425,45 @@ integrate x y along from (0, 0, 0) to (2, 0, 0) to (2, 3, 1)
   Green's theorem (in a plane z = c) or Stokes' theorem (in a tilted plane): the two numbers agree.
 - **From a curve:** right-click a curve's coloured dot and choose **∫ Integrate along this curve**.
 
+### Surface integrals
+
+A surface integral adds something up over a surface. Write the function (or field), the word `across`, and the
+surface:
+
+```nablab
+integrate (x, y, z) across boundary of x^2 + y^2 + z^2 <= 4
+```
+
+The row shows ∯_S F · n dS = 100.531 (that's 32π), followed by the surface S.
+
+- **Flux or area:** when you integrate a vector field, it's the flux ∬ F · n dS: how much of F flows through the
+  surface. When you integrate a plain function, it's ∬ f dS, adding f up by area; `integrate 1 across …` gives the
+  surface's area.
+- **Three ways to give the surface:**
+  - a parametric surface with its two ranges: `(2 cos u sin v, 2 sin u sin v, 2 cos v), 0 <= u <= 2pi, 0 <= v <= pi`
+    (`0 <= u <= 1` for a range you leave out);
+  - a graph over a region: `z = 4 - x^2 - y^2 over x^2 + y^2 <= 4` (also `x = …` over a region in y and z, or
+    `y = …`);
+  - the whole surface of a solid: `boundary of` followed by inequalities, like a region row. Every face counts,
+    so `boundary of 0 <= z <= 4 - x^2 - y^2` is the bowl plus its flat lid.
+
+```nablab
+integrate (0, 0, 1) across z = 4 - x^2 - y^2 over x^2 + y^2 <= 4
+```
+
+- **Which way is positive (the normal n):** outward for `boundary of`, upward (towards +z, or +x, +y) for a graph,
+  and r_u × r_v for a parametric surface. To turn a parametric surface's normal round, swap the order of u and v
+  in the brackets.
+- **The picture:** the surface is coloured by how much each bit adds: red where F flows out through it (or f is
+  positive), blue where it flows in, grey where it adds nothing. Arrows in the row's colour show the normal n,
+  and for a flux, grey arrows show F. The key in the corner gives the range of F·n (or f).
+- **From a row:** right-click the coloured dot of a parametric surface or a graph and choose **∬ Integrate across
+  this surface**, or a region's dot and choose **∯ Integrate across its boundary**.
+- If the surface goes past the edge of the box, the value is for the part inside, and the row says so. Make the box
+  bigger (Alt+scroll) to include all of it.
+- A solid's faces must be written with z = …, in cylindrical or spherical coordinates, or as equations that are
+  at most squared in some variable (like a sphere or a cylinder); the row says when a face can't be used.
+
 ### Vector fields
 
 A vector field gives an arrow at every point. Name it and give its three components in brackets:

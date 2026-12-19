@@ -10,7 +10,7 @@ pub mod widget;
 use std::fmt;
 
 use nablab_math::names::{Constant, Func, greek_char};
-use nablab_math::{BigOpKind, BinOp, Chain, Expr, Path, Rel, Statement};
+use nablab_math::{BigOpKind, BinOp, Chain, Expr, Path, Rel, Statement, Surface};
 
 pub use widget::{MathLabel, install_fonts, math_family};
 
@@ -61,6 +61,9 @@ pub enum BigSym {
     /// A line integral (D-86): ∫ or ∮ with the curve under the sign.
     CurveInt,
     Oint,
+    /// A surface integral (D-89): ∬ or ∯ (a closed surface) with S at its corner.
+    SurfInt,
+    Oiint,
 }
 
 impl BigSym {
@@ -73,6 +76,8 @@ impl BigSym {
             BigSym::Iiint => '∭',
             BigSym::CurveInt => '∫',
             BigSym::Oint => '∮',
+            BigSym::SurfInt => '∬',
+            BigSym::Oiint => '∯',
         }
     }
 }
@@ -519,6 +524,10 @@ pub fn statement_node(s: &Statement) -> Node {
             let work = matches!(integrand, Expr::Tuple(_) | Expr::Grad(_) | Expr::Curl(_));
             line_integral_node(integrand, path, work, false)
         }
+        Statement::SurfaceIntegral { integrand, surface } => {
+            let work = matches!(integrand, Expr::Tuple(_) | Expr::Grad(_) | Expr::Curl(_));
+            surface_integral_node(integrand, work, matches!(surface, Surface::Boundary(_)))
+        }
         Statement::Integrate { integrand, region } => {
             let triple = integral_is_triple(integrand, region);
             let mut lower = Vec::new();
@@ -576,6 +585,70 @@ pub fn line_integral_node(integrand: &Expr, _path: &Path, work: bool, closed: bo
             upright("d"),
             var_node("s"),
         ]);
+    }
+    row(items)
+}
+
+/// A surface integral (D-89): ∬_S (∯_S for the boundary of a solid) then `F · n dS` (a flux) or `f dS`. The surface
+/// is shown after the value ([`surface_node`]).
+pub fn surface_integral_node(integrand: &Expr, flux: bool, closed: bool) -> Node {
+    let mut items = vec![
+        Node::BigOp {
+            sym: if closed {
+                BigSym::Oiint
+            } else {
+                BigSym::SurfInt
+            },
+            lower: Some(Box::new(var_node("S"))),
+            upper: None,
+        },
+        Node::Space(0.1),
+        at(integrand, P_MUL),
+        Node::Space(0.17),
+    ];
+    if flux {
+        items.extend([
+            text("·", TextKind::Op),
+            Node::Space(0.17),
+            var_node("n"),
+            Node::Space(0.17),
+        ]);
+    }
+    items.extend([upright("d"), var_node("S")]);
+    row(items)
+}
+
+/// A surface integral's surface as shown after its value: `S: (…), 0 ≤ u ≤ 1, …`, `S: z = f over …` or
+/// `S: boundary of …`.
+pub fn surface_node(surface: &Surface) -> Node {
+    let list = |items: &mut Vec<Node>, cs: &[Chain]| {
+        for (i, c) in cs.iter().enumerate() {
+            if i > 0 {
+                items.push(text(",", TextKind::Punct));
+                items.push(Node::Space(0.2));
+            }
+            items.push(chain_node(c));
+        }
+    };
+    let mut items = vec![var_node("S"), text(":", TextKind::Punct), Node::Space(0.3)];
+    match surface {
+        Surface::Parametric { surface, ranges } => {
+            items.push(expr_node(surface));
+            if !ranges.is_empty() {
+                items.push(text(",", TextKind::Punct));
+                items.push(Node::Space(0.2));
+                list(&mut items, ranges);
+            }
+        }
+        Surface::Graph { equation, region } => {
+            items.push(chain_node(equation));
+            items.extend([Node::Space(0.3), upright("over"), Node::Space(0.3)]);
+            list(&mut items, region);
+        }
+        Surface::Boundary(region) => {
+            items.extend([upright("boundary of"), Node::Space(0.3)]);
+            list(&mut items, region);
+        }
     }
     row(items)
 }

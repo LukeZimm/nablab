@@ -599,6 +599,13 @@ pub fn resolve(s: &Statement, env: &Env) -> Result<Resolved, ResolveError> {
             },
             path: path.try_map(&mut |e| step(e))?,
         },
+        Statement::SurfaceIntegral { integrand, surface } => Statement::SurfaceIntegral {
+            integrand: match field_body(integrand, env) {
+                Some(body) => step(&body)?,
+                None => step(integrand)?,
+            },
+            surface: surface.try_map(&mut |e| step(e))?,
+        },
     };
     let mut names = BTreeSet::new();
     match &statement {
@@ -617,6 +624,13 @@ pub fn resolve(s: &Statement, env: &Env) -> Result<Resolved, ResolveError> {
         Statement::LineIntegral { integrand, path } => {
             names.extend(integrand.free_vars());
             path.exprs()
+                .into_iter()
+                .for_each(|e| names.extend(e.free_vars()));
+        }
+        Statement::SurfaceIntegral { integrand, surface } => {
+            names.extend(integrand.free_vars());
+            surface
+                .exprs()
                 .into_iter()
                 .for_each(|e| names.extend(e.free_vars()));
         }

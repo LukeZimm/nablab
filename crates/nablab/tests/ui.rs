@@ -1794,3 +1794,64 @@ fn line_integrals_show_their_value_and_the_theorem_check() {
     let v = h.state().jobs.lines.result(id).expect("computed").value;
     assert!((v - 4.0 * std::f64::consts::PI * (1.0f64 + 1.0 / 25.0).sqrt()).abs() < 1e-9);
 }
+
+#[test]
+fn surface_integrals_show_their_value_and_start_from_menus() {
+    // REQ: D-89, D-90 — `integrate F across <surface>` shows ∯ … = value (here the flux of (x, y, z) out of a ball of
+    // radius 2: 32π); a region's menu starts one across its boundary, a surface's across itself.
+    let mut h = harness();
+    type_expr(&mut h, "F(x, y, z) = (x, y, z)");
+    h.key_press(Key::Enter);
+    h.run();
+    type_expr(
+        &mut h,
+        "integrate F across boundary of x^2 + y^2 + z^2 <= 4",
+    );
+    h.key_press(Key::Escape);
+    h.run();
+    h.get_by_label_contains("flux integral · closed, outward");
+    h.state_mut().jobs.wait_all(&|| {});
+    h.run();
+    h.get_by_label("= 100.531");
+    let row = h.state().doc.rows[1].id;
+    let r = h.state().jobs.surfaces.result(row).expect("built");
+    assert!(r.closed && r.flux && !r.objects.is_empty());
+
+    // A region's menu: across its boundary.
+    let mut h = harness();
+    type_expr(&mut h, "0 <= z <= 4 - x^2 - y^2");
+    h.key_press(Key::Escape);
+    h.run();
+    h.get_by_label("Show expression 1").click_secondary();
+    h.run();
+    h.get_by_label("∯ Integrate across its boundary").click();
+    h.run();
+    h.run();
+    assert_eq!(
+        h.state().doc.rows[1].text,
+        "integrate 1 across boundary of 0 <= z <= 4 - x^2 - y^2"
+    );
+
+    // A parametric surface's menu: across it, with its parameter ranges.
+    let mut h = harness();
+    type_expr(&mut h, "(u cos v, u sin v, u)");
+    h.key_press(Key::Escape);
+    h.run();
+    h.state_mut().doc.rows[0].bounds = [["0".into(), "2".into()], ["0".into(), "2pi".into()]];
+    h.run();
+    h.get_by_label("Show expression 1").click_secondary();
+    h.run();
+    h.get_by_label("∬ Integrate across this surface").click();
+    h.run();
+    h.run();
+    assert_eq!(
+        h.state().doc.rows[1].text,
+        "integrate 1 across (u cos v, u sin v, u), 0 <= u <= 2, 0 <= v <= 2pi"
+    );
+    // Its value: the cone's area, π r ℓ = π · 2 · 2√2.
+    h.key_press(Key::Escape);
+    h.run();
+    h.state_mut().jobs.wait_all(&|| {});
+    h.run();
+    h.get_by_label("= 17.77153");
+}

@@ -235,6 +235,7 @@ impl NablabApp {
         objects.extend(self.learn.objects(&self.doc));
         objects.extend(self.fields.objects().cloned());
         objects.extend(self.jobs.lines.objects().cloned());
+        objects.extend(self.jobs.surfaces.objects().cloned());
         let point_view = self
             .inspector
             .pinned
@@ -370,7 +371,9 @@ impl NablabApp {
         self.jobs.finish_outdated = animating || self.list.sliding;
         let wanted = scene::wanted(&mut self.doc);
         let ctx = ui.ctx().clone();
-        let integrals = scene::wanted_integrals(&mut self.doc);
+        self.jobs.surfaces.update(&mut self.doc);
+        let mut integrals = scene::wanted_integrals(&mut self.doc);
+        integrals.extend(self.jobs.surfaces.wanted());
         let repaint = {
             let ctx = ctx.clone();
             move || ctx.request_repaint()
@@ -931,6 +934,19 @@ impl Viewer<'_> {
         keys.extend(
             self.jobs
                 .lines
+                .keys(self.doc)
+                .into_iter()
+                .map(|(label, l)| {
+                    (
+                        label,
+                        l,
+                        crate::line_integrals::diverging as fn(f64) -> egui::Color32,
+                    )
+                }),
+        );
+        keys.extend(
+            self.jobs
+                .surfaces
                 .keys(self.doc)
                 .into_iter()
                 .map(|(label, l)| {

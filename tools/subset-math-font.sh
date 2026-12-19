@@ -17,7 +17,7 @@ curl -sSL -o "$out/OFL.txt" https://raw.githubusercontent.com/stipub/stixfonts/v
 # ASCII, a few Latin-1 symbols, Greek, math italic Latin/Greek (incl. U+210E ℎ), operators, delimiters.
 unicodes="U+0020-007E,U+00A0,U+00B0,U+00B1,U+00B7,U+00D7,U+00F7,U+0391-03A9,U+03B1-03C9,U+03D1,U+03D5,U+03F5,\
 U+1D434-1D467,U+210E,U+1D6E2-1D71B,U+2016,U+2026,U+2032,U+2033,U+2192,U+2202,U+2207,U+2208,U+220F,U+2211,\
-U+2212,U+2213,U+221A,U+221B,U+221C,U+221E,U+222B,U+222C,U+222D,U+222E,U+2248,U+2260,U+2264,U+2265,U+22C5,\
+U+2212,U+2213,U+221A,U+221B,U+221C,U+221E,U+222B,U+222C,U+222D,U+222E,U+222F,U+2248,U+2260,U+2264,U+2265,U+22C5,\
 U+2308-230B,U+27E8,U+27E9,U+2223,\
 U+2302,U+2699,U+26A0,U+21BA"
 # The last line holds UI icons (⌂ ⚙ ⚠ ↺): egui's default fonts no longer include an emoji font.

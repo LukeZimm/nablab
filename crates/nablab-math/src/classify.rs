@@ -8,7 +8,7 @@ use std::collections::BTreeSet;
 use std::f64::consts::{PI, TAU};
 use std::fmt;
 
-use crate::ast::{BinOp, Chain, Expr, Path, Rel, Statement};
+use crate::ast::{BinOp, Chain, Expr, Path, Rel, Statement, Surface};
 use crate::defs::{Definition, Env, ResolveError, UserFn, definition, resolve};
 use crate::diff::{DiffError, expand_derivatives, expand_statement, statement_has_derivatives};
 use crate::names::Func;
@@ -103,6 +103,31 @@ pub enum Plot {
         integrand: LineIntegrand,
         path: CurvePath,
     },
+    /// `integrate f across <surface>` (D-89): ∬ F·n dS for a vector field (`Work` holds F), ∬ f dS for a function.
+    SurfaceIntegral {
+        integrand: LineIntegrand,
+        surface: SurfacePlot,
+    },
+}
+
+/// The surface of a surface integral (D-89), with its normal: r_u × r_v, towards +dep for a graph, outward for a
+/// boundary.
+#[derive(Debug, Clone, PartialEq)]
+pub enum SurfacePlot {
+    /// `(x(u,v), y(u,v), z(u,v))` over `ranges[0]` × `ranges[1]` (parameters in alphabetical order).
+    Parametric {
+        params: [String; 2],
+        comps: [Expr; 3],
+        ranges: [[f64; 2]; 2],
+    },
+    /// `dep = expr` over the region of the other two axes where every bound holds.
+    Graph {
+        dep: Axis,
+        expr: Expr,
+        region: Vec<Bound>,
+    },
+    /// Every face of the solid where all bounds hold.
+    Boundary { bounds: Vec<Bound> },
 }
 
 /// What a line integral adds up (D-86).
@@ -211,6 +236,10 @@ pub enum Diagnostic {
     BadParameterRange(String),
     /// `from P to Q` with a P or Q that isn't a point.
     NotAPoint,
+    /// `integrate … across` something that isn't a surface (D-89).
+    NotASurface,
+    /// `z = f` without `over <region>`, or a region using z.
+    GraphRegion(String),
 }
 
 impl fmt::Display for Diagnostic {
@@ -266,6 +295,11 @@ impl fmt::Display for Diagnostic {
                 f,
                 "After 'from' and 'to', give points with numbers, e.g. from (0, 0, 0) to (1, 2, 3)"
             ),
+            NotASurface => write!(
+                f,
+                "After 'across', give a surface: (u, v, u v), 0 <= u <= 1, 0 <= v <= 1, or z = x y over x^2 + y^2 <= 1, or boundary of x^2 + y^2 + z^2 <= 4"
+            ),
+            GraphRegion(why) => write!(f, "{why}"),
         }
     }
 }
@@ -437,6 +471,9 @@ fn classify_expanded(stmt: &Statement) -> Result<Plot, Diagnostic> {
         }
         Statement::Integrate { integrand, region } => classify_integral(integrand, region),
         Statement::LineIntegral { integrand, path } => classify_line_integral(integrand, path),
+        Statement::SurfaceIntegral { integrand, surface } => {
+            classify_surface_integral(integrand, surface)
+        }
         Statement::Relations(chains) => match chains.as_slice() {
             [one] => classify_chain(one),
             [a, b] => line_of(a, b),
@@ -598,31 +635,7 @@ fn classify_integral(integrand: &Expr, region: &[Chain]) -> Result<Plot, Diagnos
 }
 
 fn classify_line_integral(integrand: &Expr, path: &Path) -> Result<Plot, Diagnostic> {
-    // What is integrated: a vector (∫ F·dr) or a function (∫ f ds), in x, y, z.
-    let integrand = to_cartesian(integrand);
-    let vars = integrand.free_vars();
-    check_vars(&vars, false)?;
-    let integrand = match &integrand {
-        Expr::Tuple(items) => {
-            let [p, q, r] = match items.as_slice() {
-                [p, q] => [p.clone(), q.clone(), Expr::num(0.0)],
-                [p, q, r] => [p.clone(), q.clone(), r.clone()],
-                _ => return Err(Diagnostic::WrongTupleSize(items.len())),
-            };
-            for c in [&p, &q, &r] {
-                if c.contains_nested_tuple() || matches!(c, Expr::Tuple(_)) {
-                    return Err(Diagnostic::VectorArithmetic);
-                }
-                Tape::compile(c, &["x", "y", "z"])?;
-            }
-            LineIntegrand::Work([p, q, r])
-        }
-        e if e.contains_nested_tuple() => return Err(Diagnostic::VectorArithmetic),
-        e => {
-            Tape::compile(e, &["x", "y", "z"])?;
-            LineIntegrand::Scalar(e.clone())
-        }
-    };
+    let integrand = field_or_function(integrand)?;
     let constant = |e: &Expr| -> Result<f64, Diagnostic> {
         let v = Tape::compile(e, &[])?.eval::<f64>(&[]);
         Ok(v)
@@ -660,68 +673,212 @@ fn classify_line_integral(integrand: &Expr, path: &Path) -> Result<Plot, Diagnos
             let Some(comps) = restricted_tuple(curve).and_then(|i| three(&i)) else {
                 return Err(Diagnostic::NotACurve);
             };
-            let mut vars = BTreeSet::new();
-            for c in &comps {
-                if c.contains_nested_tuple() {
-                    return Err(Diagnostic::VectorArithmetic);
-                }
-                vars.extend(c.free_vars());
-            }
-            if let Some(v) = vars.iter().find(|v| !is_param(v)) {
-                return Err(if is_cart(v) || is_coord(v) {
-                    Diagnostic::BadTuple(format!(
-                        "A curve is written with a parameter like t, not '{v}': e.g. (cos t, sin t, 0)"
-                    ))
+            let params = tuple_params(&comps)?;
+            let [param] = params.as_slice() else {
+                return Err(if params.is_empty() {
+                    Diagnostic::NotACurve
                 } else {
-                    Diagnostic::UnknownVariable(v.clone())
-                });
-            }
-            let param = match vars.len() {
-                0 => return Err(Diagnostic::NotACurve),
-                1 => vars.into_iter().next().unwrap_or_default(),
-                _ => {
-                    return Err(Diagnostic::BadTuple(
+                    Diagnostic::BadTuple(
                         "A curve has one parameter (like t): two make a surface".into(),
-                    ));
-                }
+                    )
+                });
             };
             let range = match range {
                 None => [0.0, 1.0],
-                Some(c) => {
-                    let bad = || Diagnostic::BadParameterRange(param.clone());
-                    let [(r1, b), (r2, _)] = c.rest.as_slice() else {
-                        return Err(bad());
-                    };
-                    let (lo, hi) = match (r1, r2, b) {
-                        (Rel::Le | Rel::Lt, Rel::Le | Rel::Lt, Expr::Var(v)) if *v == param => {
-                            (&c.first, &c.rest[1].1)
-                        }
-                        (Rel::Ge | Rel::Gt, Rel::Ge | Rel::Gt, Expr::Var(v)) if *v == param => {
-                            (&c.rest[1].1, &c.first)
-                        }
-                        _ => return Err(bad()),
-                    };
-                    if !lo.free_vars().is_empty() || !hi.free_vars().is_empty() {
-                        return Err(bad());
-                    }
-                    let (a, b) = (constant(lo)?, constant(hi)?);
-                    if !(a.is_finite() && b.is_finite() && a < b) {
-                        return Err(bad());
-                    }
-                    [a, b]
-                }
+                Some(c) => match param_range(c)? {
+                    (p, r) if p == *param => r,
+                    _ => return Err(Diagnostic::BadParameterRange(param.clone())),
+                },
             };
             for c in &comps {
                 Tape::compile(c, &[param.as_str()])?;
             }
             CurvePath::Curve {
-                param,
+                param: param.clone(),
                 comps,
                 range,
             }
         }
     };
     Ok(Plot::LineIntegral { integrand, path })
+}
+
+fn classify_surface_integral(integrand: &Expr, surface: &Surface) -> Result<Plot, Diagnostic> {
+    let integrand = field_or_function(integrand)?;
+    // A list of inequality chains as bounds (`0 <= 1` holds everywhere and is dropped).
+    let bounds_of = |chains: &[Chain]| -> Result<Vec<Bound>, Diagnostic> {
+        let mut bounds = Vec::new();
+        for c in chains {
+            if !c.is_relation() || c.rest.iter().any(|(r, _)| *r == Rel::Eq) {
+                return Err(Diagnostic::NotARegion);
+            }
+            match classify_region(c) {
+                Ok(Plot::Region { bounds: b }) => bounds.extend(b),
+                Err(Diagnostic::AlwaysTrue) => {}
+                Err(e) => return Err(e),
+                Ok(_) => return Err(Diagnostic::NotARegion),
+            }
+        }
+        Ok(bounds)
+    };
+    let surface = match surface {
+        Surface::Boundary(region) => {
+            let bounds = bounds_of(region)?;
+            if bounds.is_empty() {
+                return Err(Diagnostic::NotARegion);
+            }
+            SurfacePlot::Boundary { bounds }
+        }
+        Surface::Graph { equation, region } => {
+            let Ok(Plot::Explicit { dep, expr }) =
+                classify_expanded(&Statement::Relations(vec![equation.clone()]))
+            else {
+                return Err(Diagnostic::GraphRegion(
+                    "A surface after 'across' is a graph like z = f(x, y) over a region, a parametric surface, or boundary of a solid".into(),
+                ));
+            };
+            let [a, b] = dep.others();
+            if region.is_empty() {
+                return Err(Diagnostic::GraphRegion(format!(
+                    "Add 'over' and a region in {} and {}, e.g. over {}^2 + {}^2 <= 4",
+                    a.name(),
+                    b.name(),
+                    a.name(),
+                    b.name()
+                )));
+            }
+            let region = bounds_of(region)?;
+            if region
+                .iter()
+                .any(|b| b.level.free_vars().contains(dep.name()))
+            {
+                return Err(Diagnostic::GraphRegion(format!(
+                    "The region under the graph uses only {} and {} (not {})",
+                    a.name(),
+                    b.name(),
+                    dep.name()
+                )));
+            }
+            SurfacePlot::Graph { dep, expr, region }
+        }
+        Surface::Parametric { surface, ranges } => {
+            let Some(comps) = restricted_tuple(surface).and_then(|i| match i.as_slice() {
+                [a, b, c] => Some([a.clone(), b.clone(), c.clone()]),
+                _ => None,
+            }) else {
+                return Err(Diagnostic::NotASurface);
+            };
+            let params = tuple_params(&comps)?;
+            let [p, q] = params.as_slice() else {
+                return Err(if params.len() < 2 {
+                    Diagnostic::BadTuple(
+                        "A surface has two parameters, like (u, v, u v): one makes a curve".into(),
+                    )
+                } else {
+                    Diagnostic::NotASurface
+                });
+            };
+            let mut r = [[0.0, 1.0]; 2];
+            for c in ranges {
+                let (name, range) = param_range(c)?;
+                let Some(k) = [p, q].iter().position(|n| **n == name) else {
+                    return Err(Diagnostic::BadParameterRange(name));
+                };
+                r[k] = range;
+            }
+            for c in &comps {
+                Tape::compile(c, &[p.as_str(), q.as_str()])?;
+            }
+            SurfacePlot::Parametric {
+                params: [p.clone(), q.clone()],
+                comps,
+                ranges: r,
+            }
+        }
+    };
+    Ok(Plot::SurfaceIntegral { integrand, surface })
+}
+
+/// The parameters (t, u, v) a curve's or surface's components use, in alphabetical order; x, y, z or unknown names
+/// are errors.
+fn tuple_params(comps: &[Expr; 3]) -> Result<Vec<String>, Diagnostic> {
+    let mut vars = BTreeSet::new();
+    for c in comps {
+        if c.contains_nested_tuple() {
+            return Err(Diagnostic::VectorArithmetic);
+        }
+        vars.extend(c.free_vars());
+    }
+    if let Some(v) = vars.iter().find(|v| !is_param(v)) {
+        return Err(if is_cart(v) || is_coord(v) {
+            Diagnostic::BadTuple(format!(
+                "A curve or surface is written with parameters like t (or u and v), not '{v}': e.g. (cos t, sin t, 0)"
+            ))
+        } else {
+            Diagnostic::UnknownVariable(v.clone())
+        });
+    }
+    Ok(vars.into_iter().collect())
+}
+
+/// `a <= t <= b` (or `b >= t >= a`) with numbers at the ends: the parameter and its range.
+fn param_range(c: &Chain) -> Result<(String, [f64; 2]), Diagnostic> {
+    let name = match c.rest.as_slice() {
+        [(_, Expr::Var(v)), _] => v.clone(),
+        _ => match &c.first {
+            Expr::Var(v) => v.clone(),
+            _ => "t".into(),
+        },
+    };
+    let bad = || Diagnostic::BadParameterRange(name.clone());
+    let [(r1, Expr::Var(p)), (r2, _)] = c.rest.as_slice() else {
+        return Err(bad());
+    };
+    let (lo, hi) = match (r1, r2) {
+        (Rel::Le | Rel::Lt, Rel::Le | Rel::Lt) => (&c.first, &c.rest[1].1),
+        (Rel::Ge | Rel::Gt, Rel::Ge | Rel::Gt) => (&c.rest[1].1, &c.first),
+        _ => return Err(bad()),
+    };
+    if !is_param(p) || !lo.free_vars().is_empty() || !hi.free_vars().is_empty() {
+        return Err(bad());
+    }
+    let (a, b) = (
+        Tape::compile(lo, &[])?.eval::<f64>(&[]),
+        Tape::compile(hi, &[])?.eval::<f64>(&[]),
+    );
+    if !(a.is_finite() && b.is_finite() && a < b) {
+        return Err(bad());
+    }
+    Ok((p.clone(), [a, b]))
+}
+
+/// What a line or surface integral adds up: a vector (∫ F·dr, ∬ F·n dS) or a function (∫ f ds, ∬ f dS), in x, y, z.
+fn field_or_function(integrand: &Expr) -> Result<LineIntegrand, Diagnostic> {
+    let integrand = to_cartesian(integrand);
+    let vars = integrand.free_vars();
+    check_vars(&vars, false)?;
+    let integrand = match &integrand {
+        Expr::Tuple(items) => {
+            let [p, q, r] = match items.as_slice() {
+                [p, q] => [p.clone(), q.clone(), Expr::num(0.0)],
+                [p, q, r] => [p.clone(), q.clone(), r.clone()],
+                _ => return Err(Diagnostic::WrongTupleSize(items.len())),
+            };
+            for c in [&p, &q, &r] {
+                if c.contains_nested_tuple() || matches!(c, Expr::Tuple(_)) {
+                    return Err(Diagnostic::VectorArithmetic);
+                }
+                Tape::compile(c, &["x", "y", "z"])?;
+            }
+            LineIntegrand::Work([p, q, r])
+        }
+        e if e.contains_nested_tuple() => return Err(Diagnostic::VectorArithmetic),
+        e => {
+            Tape::compile(e, &["x", "y", "z"])?;
+            LineIntegrand::Scalar(e.clone())
+        }
+    };
+    Ok(integrand)
 }
 
 /// `(…, …, …) {cond}…`: a tuple followed by restrictions, with the restrictions moved into each component (so a

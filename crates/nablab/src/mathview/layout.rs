@@ -355,9 +355,13 @@ impl<M: Measurer> Layout<'_, M> {
         s: f32,
     ) -> LBox<M::Text> {
         let scale = match sym {
-            BigSym::Int | BigSym::Iint | BigSym::Iiint | BigSym::CurveInt | BigSym::Oint => {
-                k::BIG_INT
-            }
+            BigSym::Int
+            | BigSym::Iint
+            | BigSym::Iiint
+            | BigSym::CurveInt
+            | BigSym::Oint
+            | BigSym::SurfInt
+            | BigSym::Oiint => k::BIG_INT,
             _ => k::BIG_SUM,
         };
         let mut glyph = self.text(&sym.char().to_string(), s * scale);
@@ -372,7 +376,10 @@ impl<M: Measurer> Layout<'_, M> {
         };
         g.place(&glyph, 0.0, dy);
         glyph = g;
-        if matches!(sym, BigSym::Int | BigSym::CurveInt | BigSym::Oint) {
+        if matches!(
+            sym,
+            BigSym::Int | BigSym::CurveInt | BigSym::Oint | BigSym::SurfInt | BigSym::Oiint
+        ) {
             return self.scripts_at_corners(glyph, lower, upper, s);
         }
         let ss = self.script(s);

@@ -203,6 +203,11 @@ pub enum Keyword {
     /// `from P to Q` in a line integral's path
     From,
     To,
+    /// the `across` of `integrate … across <surface>` (D-89)
+    Across,
+    /// `boundary of <region>`
+    Boundary,
+    Of,
     /// LaTeX `\frac`
     Frac,
     /// `∂`, LaTeX `\partial`
@@ -319,6 +324,9 @@ pub fn lookup_word(word: &str) -> Option<Word> {
         "along" => Some(Word::Keyword(Keyword::Along)),
         "from" => Some(Word::Keyword(Keyword::From)),
         "to" => Some(Word::Keyword(Keyword::To)),
+        "across" => Some(Word::Keyword(Keyword::Across)),
+        "boundary" => Some(Word::Keyword(Keyword::Boundary)),
+        "of" => Some(Word::Keyword(Keyword::Of)),
         _ => GREEK
             .iter()
             .find(|(n, _)| *n == word)
@@ -391,6 +399,9 @@ pub fn splittable_words() -> Vec<&'static str> {
         "along",
         "from",
         "to",
+        "across",
+        "boundary",
+        "of",
         "div",
         "curl",
     ];

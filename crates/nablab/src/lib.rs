@@ -18,6 +18,7 @@ pub mod render;
 pub mod scene;
 pub mod slicing;
 pub mod state;
+pub mod surface_integrals;
 pub mod ui;
 pub mod views;
 

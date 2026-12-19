@@ -5,7 +5,7 @@
 //! `1/2x` = 1/(2x) (as typed in Desmos). A function without parentheses takes the following
 //! implicit product: `sin 2x` = sin(2x), `sin x cos y` = sin(x)·cos(y), `sin(x)y` = sin(x)·y.
 
-use crate::ast::{BigOpKind, BinOp, Chain, Expr, Path, Rel, Statement};
+use crate::ast::{BigOpKind, BinOp, Chain, Expr, Path, Rel, Statement, Surface};
 use crate::error::{ParseError, ParseErrorKind as K, Span};
 use crate::lexer::{Tok, Token, lex};
 use crate::names::{Arity, Func, Keyword};
@@ -40,6 +40,49 @@ pub fn parse_statement(src: &str) -> Result<Statement, ParseError> {
                 Path::Curve { curve, range }
             };
             Statement::LineIntegral { integrand, path }
+        } else if p.eat(&Tok::Kw(Keyword::Across)) {
+            // A surface integral (D-89): `boundary of <region>`, `z = f over <region>`, or a parametric surface.
+            let surface = if p.eat(&Tok::Kw(Keyword::Boundary)) {
+                p.expect(
+                    &Tok::Kw(Keyword::Of),
+                    "'of' and the solid, e.g. boundary of x^2 + y^2 + z^2 <= 4",
+                )?;
+                let mut region = vec![p.chain()?];
+                while p.eat(&Tok::Comma) {
+                    region.push(p.chain()?);
+                }
+                Surface::Boundary(region)
+            } else {
+                let first = p.chain()?;
+                if p.eat(&Tok::Kw(Keyword::Over)) {
+                    let mut region = vec![p.chain()?];
+                    while p.eat(&Tok::Comma) {
+                        region.push(p.chain()?);
+                    }
+                    Surface::Graph {
+                        equation: first,
+                        region,
+                    }
+                } else {
+                    let mut ranges = Vec::new();
+                    while p.eat(&Tok::Comma) {
+                        ranges.push(p.chain()?);
+                    }
+                    if first.is_relation() {
+                        // `z = f` without a region: keep it as a graph with no region, for a clear message.
+                        Surface::Graph {
+                            equation: first,
+                            region: ranges,
+                        }
+                    } else {
+                        Surface::Parametric {
+                            surface: first.first,
+                            ranges,
+                        }
+                    }
+                }
+            };
+            Statement::SurfaceIntegral { integrand, surface }
         } else {
             p.expect(
                 &Tok::Kw(Keyword::Over),
@@ -74,7 +117,7 @@ fn hoist_trailing_restriction(stmt: &mut Statement) {
             Some(c) => c,
             None => return,
         },
-        Statement::LineIntegral { .. } => return,
+        Statement::LineIntegral { .. } | Statement::SurfaceIntegral { .. } => return,
     };
     let last = match chain.rest.last_mut() {
         Some((_, e)) => e,
@@ -321,6 +364,9 @@ impl Parser {
                     | Keyword::Along
                     | Keyword::From
                     | Keyword::To
+                    | Keyword::Across
+                    | Keyword::Boundary
+                    | Keyword::Of
             ),
             Some(Tok::Pipe) => self.abs_depth == 0,
             Some(Tok::Ident(name)) => {
@@ -483,6 +529,18 @@ impl Parser {
                     }
                     .into(),
                     expected: "'along', 'from' and 'to' only in a line integral, e.g. integrate x along from (0, 0, 0) to (1, 1, 1)",
+                },
+                start,
+            )),
+            Tok::Kw(Keyword::Across | Keyword::Boundary | Keyword::Of) => Err(ParseError::new(
+                K::UnexpectedToken {
+                    found: match tok {
+                        Tok::Kw(Keyword::Across) => "across",
+                        Tok::Kw(Keyword::Boundary) => "boundary",
+                        _ => "of",
+                    }
+                    .into(),
+                    expected: "'across' and 'boundary of' only in a surface integral, e.g. integrate 1 across boundary of x^2 + y^2 + z^2 <= 4",
                 },
                 start,
             )),

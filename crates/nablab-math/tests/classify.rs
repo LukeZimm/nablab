@@ -27,6 +27,7 @@ fn kind(src: &str) -> String {
         Ok(Plot::Integral { double, .. }) => format!("integral-{}", if double { 2 } else { 3 }),
         Ok(Plot::VectorField { .. }) => "field".into(),
         Ok(Plot::LineIntegral { .. }) => "line-integral".into(),
+        Ok(Plot::SurfaceIntegral { .. }) => "surface-integral".into(),
         Err(d) => format!("error: {d:?}"),
     }
 }
@@ -342,7 +343,7 @@ fn line_integrals_along_curves_and_segments() {
     assert!(
         err("integrate x along (x, y, 0)")
             .to_string()
-            .contains("parameter like t")
+            .contains("parameters like t")
     );
     assert!(matches!(
         err("integrate x along (t, u, 0)"),
@@ -367,4 +368,81 @@ fn line_integrals_along_curves_and_segments() {
     ));
     assert!(parse_statement("integrate x along from (0, 0, 0)").is_err());
     assert!(parse_statement("z = x to y").is_err());
+}
+
+#[test]
+fn surface_integrals_across_parametric_surfaces_graphs_and_boundaries() {
+    // REQ: D-89 — `integrate f across <surface>`: parametric surfaces with ranges (default 0..1, parameters in
+    // alphabetical order), graphs over a region of the other two axes, boundaries of solids; a vector gives the flux.
+    use nablab_math::{LineIntegrand, SurfacePlot};
+    let surf = |src: &str| match plot(src) {
+        Ok(Plot::SurfaceIntegral { integrand, surface }) => (integrand, surface),
+        other => panic!("{src}: {other:?}"),
+    };
+    let (f, s) = surf(
+        "integrate (x, y, z) across (cos u sin v, sin u sin v, cos v), 0 <= v <= pi, 0 <= u <= 2pi",
+    );
+    assert!(matches!(f, LineIntegrand::Work(_)));
+    let SurfacePlot::Parametric { params, ranges, .. } = s else {
+        panic!()
+    };
+    assert_eq!(params, ["u".to_owned(), "v".to_owned()]);
+    assert!((ranges[0][1] - std::f64::consts::TAU).abs() < 1e-12);
+    assert!((ranges[1][1] - std::f64::consts::PI).abs() < 1e-12);
+    let (_, s) = surf("integrate 1 across (u, v, u v)");
+    assert!(matches!(
+        s,
+        SurfacePlot::Parametric {
+            ranges: [[0.0, 1.0], [0.0, 1.0]],
+            ..
+        }
+    ));
+    let (f, s) = surf("integrate x across z = 4 - x^2 - y^2 over x^2 + y^2 <= 4");
+    assert!(matches!(f, LineIntegrand::Scalar(_)));
+    assert!(matches!(s, SurfacePlot::Graph { dep: Axis::Z, ref region, .. } if region.len() == 1));
+    let (_, s) = surf("integrate 1 across x = y z over 0 <= y <= 1, 0 <= z <= 1");
+    assert!(matches!(s, SurfacePlot::Graph { dep: Axis::X, ref region, .. } if region.len() == 4));
+    let (_, s) = surf("integrate (x, y, z) across boundary of 0 <= z <= 4 - x^2 - y^2");
+    assert!(matches!(s, SurfacePlot::Boundary { ref bounds } if bounds.len() == 2));
+    for src in [
+        "integrate (x, y, z) across (u, v, u * v), 0 <= u <= 1, 0 <= v <= 2",
+        "integrate 1 across z = x * y over x^2 + y^2 <= 1",
+        "integrate (x, y, z) across boundary of x^2 + y^2 + z^2 <= 4",
+    ] {
+        let s = parse_statement(src).unwrap();
+        assert_eq!(nablab_math::print::statement_to_text(&s), src);
+    }
+    // Errors.
+    let err = |src: &str| plot(src).unwrap_err();
+    assert!(matches!(
+        err("integrate 1 across z = x y"),
+        Diagnostic::GraphRegion(_)
+    ));
+    assert!(matches!(
+        err("integrate 1 across z = x y over z <= 1"),
+        Diagnostic::GraphRegion(_)
+    ));
+    assert!(matches!(
+        err("integrate 1 across x^2 + y^2 + z^2 = 4 over x <= 1"),
+        Diagnostic::GraphRegion(_)
+    ));
+    assert!(matches!(
+        err("integrate 1 across (t, t, t)"),
+        Diagnostic::BadTuple(_)
+    ));
+    assert!(matches!(
+        err("integrate 1 across (u, v, x)"),
+        Diagnostic::BadTuple(_)
+    ));
+    assert!(matches!(
+        err("integrate 1 across (u, v, 0), 0 <= t <= 1"),
+        Diagnostic::BadParameterRange(_)
+    ));
+    assert_eq!(
+        err("integrate 1 across boundary of x = 1"),
+        Diagnostic::NotARegion
+    );
+    assert_eq!(err("integrate 1 across 5"), Diagnostic::NotASurface);
+    assert!(parse_statement("integrate 1 across boundary x <= 1").is_err());
+    assert!(parse_statement("z = boundary").is_err());
 }

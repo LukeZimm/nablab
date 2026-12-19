@@ -122,6 +122,8 @@ pub struct MeshJobs {
     pub integrals: crate::integrals::IntegralJobs,
     /// Line integral rows' values and drawings (D-86), computed right away (they're quick).
     pub lines: crate::line_integrals::LineIntegrals,
+    /// Surface integral rows' pieces and drawings (D-89); the pieces' values are integral jobs.
+    pub surfaces: crate::surface_integrals::SurfaceIntegrals,
     /// While a slider moves (D-60): let a job for outdated inputs finish before starting one for the latest, so
     /// slow surfaces still update now and then instead of restarting every frame.
     pub finish_outdated: bool,
