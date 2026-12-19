@@ -455,6 +455,18 @@ impl fmt::Display for ResolveError {
 }
 
 /// Inlines function calls and turns `a(…)` without a function `a` into a product.
+/// The body of `F` when `a` is the bare name of a function of x, y, z (in any order, some may be missing).
+fn field_body(a: &Expr, env: &Env) -> Option<Expr> {
+    let Expr::Var(v) = a else {
+        return None;
+    };
+    let f = env.function(v)?;
+    f.params
+        .iter()
+        .all(|p| matches!(p.as_str(), "x" | "y" | "z"))
+        .then(|| f.body.clone())
+}
+
 pub fn inline(e: &Expr, env: &Env) -> Result<Expr, ResolveError> {
     match e {
         // `a(x)^2` with a parameter a: a·x², as typed.
@@ -499,6 +511,15 @@ pub fn inline(e: &Expr, env: &Env) -> Result<Expr, ResolveError> {
                 Ok([arg]) => Ok(Expr::mul(Expr::Var(name.clone()), arg)),
                 Err(_) => Err(ResolveError::NotAFunction(name.clone())),
             }
+        }
+        // `div(F)`, `curl(F)`, `∇f`: a bare function of x, y, z stands for its body (D-83).
+        Expr::Grad(a) | Expr::Div(a) | Expr::Curl(a) if let Some(body) = field_body(a, env) => {
+            let body = Box::new(inline(&body, env)?);
+            Ok(match e {
+                Expr::Grad(_) => Expr::Grad(body),
+                Expr::Div(_) => Expr::Div(body),
+                _ => Expr::Curl(body),
+            })
         }
         Expr::Var(v) if env.function(v).is_some() => Err(ResolveError::NeedsInputs(v.clone())),
         _ => e.try_map_children(&mut |c| inline(c, env)),
@@ -549,8 +570,9 @@ pub fn resolve(s: &Statement, env: &Env) -> Result<Resolved, ResolveError> {
     };
     let step = |e: &Expr| -> Result<Expr, ResolveError> {
         let e = inline(e, env)?;
-        let bare_grad = matches!(e, Expr::Grad(_));
-        let e = if has_derivatives(&e) && !bare_grad {
+        // A bare ∇f or curl(F) is a vector field: classified (and expanded) as one (D-83).
+        let bare_field = matches!(e, Expr::Grad(_) | Expr::Curl(_));
+        let e = if has_derivatives(&e) && !bare_field {
             expand_derivatives(&e).map_err(ResolveError::Derivative)?
         } else {
             e
@@ -639,6 +661,66 @@ mod tests {
                 })
                 .unwrap()
         ));
+    }
+
+    #[test]
+    fn vector_fields_and_div_curl() {
+        // REQ: D-83 (fields typed F(x, y, z) = (P, Q, R); div and curl in rows)
+        use crate::{Plot, Tape, classify_with};
+        let rows = [
+            "F(x, y, z) = (y, -x, z)",
+            "G(x, y) = (y, -x)",
+            "f(x, y, z) = x^2 y + z",
+            "d(x, y, z) = div(F)",
+            "c(x, y, z) = curl(F)",
+            "∇f",
+            "curl(F)",
+            "z = div(F) + x",
+        ];
+        let env = env_of(&rows);
+        let class = |i: usize| classify_with(&parse_statement(rows[i]).unwrap(), &env);
+        let at =
+            |e: &Expr, p: [f64; 3]| Tape::compile(e, &["x", "y", "z"]).unwrap().eval::<f64>(&p);
+        let field = |i: usize| match class(i) {
+            Ok(Plot::VectorField { comps }) => comps,
+            other => panic!("{}: {other:?}", rows[i]),
+        };
+        let f = field(0);
+        assert_eq!(
+            f.iter().map(|c| at(c, [1.0, 2.0, 3.0])).collect::<Vec<_>>(),
+            [2.0, -1.0, 3.0]
+        );
+        // Two components: R = 0.
+        let g = field(1);
+        assert_eq!(at(&g[2], [1.0, 2.0, 3.0]), 0.0);
+        // ∇f = (2xy, x², 1).
+        let grad = field(5);
+        assert_eq!(
+            grad.iter()
+                .map(|c| at(c, [2.0, 3.0, 0.0]))
+                .collect::<Vec<_>>(),
+            [12.0, 4.0, 1.0]
+        );
+        // curl(y, -x, z) = (0, 0, -2).
+        let curl = field(6);
+        assert_eq!(
+            curl.iter()
+                .map(|c| at(c, [0.3, -1.0, 2.0]))
+                .collect::<Vec<_>>(),
+            [0.0, 0.0, -2.0]
+        );
+        // div(y, -x, z) = 1: a scalar function of x, y, z (a definition, like any other) usable in other rows.
+        assert!(matches!(class(3), Err(crate::Diagnostic::Definition(n)) if n == "d"));
+        match class(7) {
+            Ok(Plot::Explicit { expr, .. }) => {
+                let t = Tape::compile(&expr, &["x", "y"]).unwrap();
+                assert_eq!(t.eval::<f64>(&[2.0, 5.0]), 3.0);
+            }
+            other => panic!("{other:?}"),
+        }
+        // A scalar function of x, y, z stays a plain definition.
+        assert!(matches!(class(2), Err(crate::Diagnostic::Definition(_))));
+        assert!(matches!(class(4), Ok(Plot::VectorField { .. })));
     }
 
     #[test]

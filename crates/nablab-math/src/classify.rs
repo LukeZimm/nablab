@@ -86,6 +86,11 @@ pub enum Plot {
     Region {
         bounds: Vec<Bound>,
     },
+    /// A vector field `F(x, y, z) = (P, Q, R)` (D-83), also `∇f` and `curl(F)` rows; Cartesian components (a
+    /// 2-component field has R = 0).
+    VectorField {
+        comps: [Expr; 3],
+    },
     /// `integrate f over <region>` (D-80): `f` (Cartesian) over the region's bounds. `double` when neither uses z:
     /// ∬_D f dA over a region D of the xy-plane, else ∭_E f dV.
     Integral {
@@ -178,7 +183,7 @@ impl fmt::Display for Diagnostic {
             Derivative(e) => write!(f, "{e}"),
             VectorField => write!(
                 f,
-                "∇ gives a vector field; plotting vector fields is coming later"
+                "This isn't a vector: a field is written F(x, y, z) = (P, Q, R)"
             ),
             NotARegion => write!(
                 f,
@@ -253,6 +258,24 @@ pub fn classify_with(stmt: &Statement, env: &Env) -> Result<Plot, Diagnostic> {
     let stmt = match definition(stmt) {
         Some(Definition::Function { name, params, body }) => {
             let f = UserFn { params, body };
+            // A function of x, y, z whose value is a vector is a vector field (D-83).
+            if f.params
+                .iter()
+                .all(|p| matches!(p.as_str(), "x" | "y" | "z"))
+            {
+                let bare = Statement::Relations(vec![Chain {
+                    first: f.body.clone(),
+                    rest: Vec::new(),
+                }]);
+                if let Ok(resolved) = resolve(&bare, env)
+                    && let Some(field) = as_field(&resolved.statement)
+                {
+                    if !resolved.undefined.is_empty() {
+                        return Err(Diagnostic::Undefined(resolved.undefined));
+                    }
+                    return field;
+                }
+            }
             if !f.is_surface() {
                 return Err(Diagnostic::Definition(name));
             }
@@ -272,15 +295,54 @@ pub fn classify_with(stmt: &Statement, env: &Env) -> Result<Plot, Diagnostic> {
     classify_unresolved(&resolved.statement)
 }
 
+/// A bare vector (`(P, Q, R)`, `∇f`, `curl(F)`) as a vector field; `None` when the statement isn't one.
+fn as_field(stmt: &Statement) -> Option<Result<Plot, Diagnostic>> {
+    let Statement::Relations(chains) = stmt else {
+        return None;
+    };
+    let [c] = chains.as_slice() else {
+        return None;
+    };
+    if c.is_relation() || !matches!(c.first, Expr::Tuple(_) | Expr::Grad(_) | Expr::Curl(_)) {
+        return None;
+    }
+    Some((|| {
+        let e = expand_derivatives(&c.first).map_err(Diagnostic::Derivative)?;
+        let e = to_cartesian(&e);
+        let Expr::Tuple(items) = &e else {
+            return Err(Diagnostic::VectorField);
+        };
+        for v in e.free_vars() {
+            if !is_cart(&v) {
+                return Err(if is_param(&v) {
+                    Diagnostic::ParameterOutsideTuple(v)
+                } else {
+                    Diagnostic::UnknownVariable(v)
+                });
+            }
+        }
+        let comps = match items.as_slice() {
+            [p, q] => [p.clone(), q.clone(), Expr::num(0.0)],
+            [p, q, r] => [p.clone(), q.clone(), r.clone()],
+            _ => return Err(Diagnostic::WrongTupleSize(items.len())),
+        };
+        for c in &comps {
+            Tape::compile(c, &["x", "y", "z"])?;
+        }
+        Ok(Plot::VectorField { comps })
+    })())
+}
+
 fn classify_unresolved(stmt: &Statement) -> Result<Plot, Diagnostic> {
+    // `∇f` and `curl(F)` rows are vector fields (D-83). (A bare tuple in x, y, z stays an error: fields are
+    // named, `F(x, y, z) = (…)`.)
     if let Statement::Relations(chains) = stmt
         && let [c] = chains.as_slice()
         && !c.is_relation()
-        && matches!(c.first, Expr::Grad(_))
+        && matches!(c.first, Expr::Grad(_) | Expr::Curl(_))
+        && let Some(field) = as_field(stmt)
     {
-        // Still check that the gradient can be taken, so errors in it are reported first.
-        expand_derivatives(&c.first).map_err(Diagnostic::Derivative)?;
-        return Err(Diagnostic::VectorField);
+        return field;
     }
     if statement_has_derivatives(stmt) {
         let expanded = expand_statement(stmt).map_err(Diagnostic::Derivative)?;

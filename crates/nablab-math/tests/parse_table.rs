@@ -165,6 +165,10 @@ const EQUIVALENT: &[(&str, &str)] = &[
     ("∏_{k=1}^{3} (x+k)", "prod(x+k, k, 1, 3)"),
     ("grad(x^2+y^2)", "grad (x^2+y^2)"),
     ("∇(xy)", "grad(x*y)"),
+    ("div((y, -x, z))", "div (y, -x, z)"),
+    ("∇·(y, -x, z)", "div((y, -x, z))"),
+    ("curl(F)", "curl (F)"),
+    ("∇×(y, -x, z)", "curl((y, -x, z))"),
     // tuples
     ("(1, 2, 3)", "(1,2,3)"),
     ("(cos t, sin t, t)", "(cos(t), sin(t), t)"),

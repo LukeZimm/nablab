@@ -74,6 +74,10 @@ pub enum Expr {
     },
     /// Gradient ∇`body`.
     Grad(Box<Expr>),
+    /// Divergence ∇·`body` of a vector field (D-83).
+    Div(Box<Expr>),
+    /// Curl ∇×`body` of a vector field (D-83).
+    Curl(Box<Expr>),
     /// Definite integral of `body` d`var` from `lo` to `hi`.
     Integral {
         var: String,
@@ -200,7 +204,9 @@ impl Expr {
             Expr::Var(v) => {
                 out.insert(v.clone());
             }
-            Expr::Neg(a) | Expr::Factorial(a) | Expr::Grad(a) => a.collect_free(out),
+            Expr::Neg(a) | Expr::Factorial(a) | Expr::Grad(a) | Expr::Div(a) | Expr::Curl(a) => {
+                a.collect_free(out)
+            }
             Expr::Bin(_, a, b) => {
                 a.collect_free(out);
                 b.collect_free(out);
@@ -251,7 +257,9 @@ impl Expr {
     pub fn visit_children(&self, f: &mut dyn FnMut(&Expr)) {
         match self {
             Expr::Num(_) | Expr::Const(_) | Expr::Var(_) => {}
-            Expr::Neg(a) | Expr::Factorial(a) | Expr::Grad(a) => f(a),
+            Expr::Neg(a) | Expr::Factorial(a) | Expr::Grad(a) | Expr::Div(a) | Expr::Curl(a) => {
+                f(a)
+            }
             Expr::Bin(_, a, b) => {
                 f(a);
                 f(b);
@@ -288,6 +296,8 @@ impl Expr {
             Expr::Neg(a) => Expr::Neg(b(a, f)?),
             Expr::Factorial(a) => Expr::Factorial(b(a, f)?),
             Expr::Grad(a) => Expr::Grad(b(a, f)?),
+            Expr::Div(a) => Expr::Div(b(a, f)?),
+            Expr::Curl(a) => Expr::Curl(b(a, f)?),
             Expr::Bin(op, x, y) => Expr::Bin(*op, b(x, f)?, b(y, f)?),
             Expr::Call(func, args) => {
                 Expr::Call(*func, args.iter().map(&mut *f).collect::<Result<_, _>>()?)
@@ -373,6 +383,8 @@ impl Expr {
             Expr::Neg(a) => Expr::Neg(Box::new(sub(a))),
             Expr::Factorial(a) => Expr::Factorial(Box::new(sub(a))),
             Expr::Grad(a) => Expr::Grad(Box::new(sub(a))),
+            Expr::Div(a) => Expr::Div(Box::new(sub(a))),
+            Expr::Curl(a) => Expr::Curl(Box::new(sub(a))),
             Expr::Bin(op, a, b) => Expr::Bin(*op, Box::new(sub(a)), Box::new(sub(b))),
             Expr::Call(func, args) => Expr::Call(*func, args.iter().map(sub).collect()),
             Expr::Tuple(args) => Expr::Tuple(args.iter().map(sub).collect()),

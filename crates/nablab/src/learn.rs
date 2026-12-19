@@ -57,6 +57,8 @@ pub struct PointTools {
     pub directional: bool,
     /// Direction of the directional derivative: angle from the first independent axis, radians.
     pub angle: f64,
+    /// Arrows for F and curl F of the visible vector fields at the point (D-84).
+    pub field_arrows: bool,
 }
 
 impl Default for PointTools {
@@ -67,6 +69,7 @@ impl Default for PointTools {
             gradient: false,
             directional: false,
             angle: std::f64::consts::FRAC_PI_6,
+            field_arrows: false,
         }
     }
 }
@@ -993,6 +996,7 @@ mod tests {
             gradient: true,
             directional: true,
             angle: 0.0,
+            field_arrows: false,
         };
         let v = point_tools(&probe, &tools, &mut d);
         assert!(v.explicit);

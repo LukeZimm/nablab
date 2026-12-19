@@ -421,6 +421,14 @@ impl Parser {
                 self.pos += 1;
                 Ok(Expr::Grad(Box::new(self.fn_arg()?)))
             }
+            Tok::Kw(Keyword::Div) => {
+                self.pos += 1;
+                Ok(Expr::Div(Box::new(self.fn_arg()?)))
+            }
+            Tok::Kw(Keyword::Curl) => {
+                self.pos += 1;
+                Ok(Expr::Curl(Box::new(self.fn_arg()?)))
+            }
             Tok::Kw(Keyword::Integrate | Keyword::Over) => Err(ParseError::new(
                 K::UnexpectedToken {
                     found: if matches!(tok, Tok::Kw(Keyword::Over)) {

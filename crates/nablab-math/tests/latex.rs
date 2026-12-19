@@ -35,6 +35,8 @@ const LATEX: &[(&str, &str)] = &[
         "diff(x*y, y)",
     ),
     ("\\nabla\\left(xy\\right)", "grad(x*y)"),
+    ("\\nabla\\cdot\\left(F\\right)", "div(F)"),
+    ("\\nabla\\times\\left(F\\right)", "curl(F)"),
     ("\\left\\{x>0:x,-x\\right\\}", "{x>0: x, -x}"),
     ("x\\le1", "x<=1"),
     ("x\\geq 1", "x>=1"),

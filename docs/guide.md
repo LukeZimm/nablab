@@ -352,8 +352,8 @@ derivative: you differentiate with respect to one letter while treating the othe
 ### Gradient
 
 The gradient ∇f collects all the partial derivatives into a vector: (∂f/∂x, ∂f/∂y). Type `grad` or `∇`, or
-use the **∇** button. The row shows the worked-out vector. Drawing a field of gradient arrows is one of the
-[learning tools](#for-a-whole-surface).
+use the **∇** button. A `∇f` row draws the gradient as a [vector field](#vector-fields). Gradient arrows on the
+box floor are also one of the [learning tools](#for-a-whole-surface).
 
 ### Integrals, sums and products
 
@@ -394,6 +394,34 @@ integrate x y over 0 <= x <= 1, 0 <= y <= x
 - Cylindrical and spherical letters work too: `integrate z over rho <= 3 {z >= 0}` (half a ball).
 - If the region goes past the edge of the box, the value is for the part inside the box, and the row says so.
   Make the box bigger (Alt+scroll, or type the axis ranges) to include all of it.
+
+### Vector fields
+
+A vector field gives an arrow at every point. Name it and give its three components in brackets:
+
+```nablab
+F(x, y, z) = (-y, x, z/3)
+```
+
+Nablab draws a grid of arrows through the box. Longer arrows mean a stronger field, and the colour goes from
+blue (weak) to red (strong). The key in the bottom-right corner of the 3D view gives |F| at each end; a "+"
+means a few arrows are even stronger and were cut to fit.
+
+- **Two components** are fine: `G(x, y) = (y, -x)` has no z part.
+- `∇f` and `curl(F)` rows draw fields too, and so does `∇(x^2 + y^2 + z^2)`.
+- **Divergence and curl:** type `div(F)` and `curl(F)` (or `∇·F` and `∇×F`) in other rows, for example
+  `d(x, y, z) = div(F)` or `curl(F)`.
+- **Row menu** (right-click the coloured dot): **Arrows per side** sets how many arrows there are, and **Only on
+  slices** puts them only on the slice planes, such as `slice z = 0`. A slice's 2D view always shows the part of
+  each arrow that lies in its plane.
+
+**At a point.** Pin a point on any surface (add `z = 0` if there's nothing to click on). The card shows F,
+div F and curl F there. **Show the arrows at this point** draws F, and curl F in purple (the axis the field spins
+around).
+
+**Flow lines.** **Flow line from here** on the card draws the path a particle would follow through that point,
+both forwards and backwards, with small arrowheads showing the direction. Add as many as you like; **Clear flow
+lines** in the row menu removes them.
 
 ## Learning tools
 

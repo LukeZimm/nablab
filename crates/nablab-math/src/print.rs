@@ -13,7 +13,12 @@ const P_ATOM: u8 = 6;
 fn prec(e: &Expr) -> u8 {
     match e {
         Expr::Bin(BinOp::Add | BinOp::Sub, ..) | Expr::Neg(_) => P_LOW,
-        Expr::Deriv { .. } | Expr::Integral { .. } | Expr::BigOp { .. } | Expr::Grad(_) => P_LOW,
+        Expr::Deriv { .. }
+        | Expr::Integral { .. }
+        | Expr::BigOp { .. }
+        | Expr::Grad(_)
+        | Expr::Div(_)
+        | Expr::Curl(_) => P_LOW,
         Expr::Bin(BinOp::Mul | BinOp::Div, ..) => P_MUL,
         Expr::Bin(BinOp::Pow, ..) => P_POW,
         Expr::Factorial(_) => 5,
@@ -146,6 +151,16 @@ fn text(e: &Expr, out: &mut String) {
         }
         Expr::Grad(body) => {
             out.push_str("grad(");
+            text(body, out);
+            out.push(')');
+        }
+        Expr::Div(body) => {
+            out.push_str("div(");
+            text(body, out);
+            out.push(')');
+        }
+        Expr::Curl(body) => {
+            out.push_str("curl(");
             text(body, out);
             out.push(')');
         }
@@ -372,6 +387,16 @@ fn latex(e: &Expr, out: &mut String) {
         }
         Expr::Grad(body) => {
             out.push_str("\\nabla\\left(");
+            latex(body, out);
+            out.push_str("\\right)");
+        }
+        Expr::Div(body) => {
+            out.push_str("\\nabla\\cdot\\left(");
+            latex(body, out);
+            out.push_str("\\right)");
+        }
+        Expr::Curl(body) => {
+            out.push_str("\\nabla\\times\\left(");
             latex(body, out);
             out.push_str("\\right)");
         }

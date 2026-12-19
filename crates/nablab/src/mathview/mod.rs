@@ -170,6 +170,7 @@ fn prec(e: &Expr) -> u8 {
     match e {
         Expr::Bin(BinOp::Add | BinOp::Sub, ..) | Expr::Neg(_) => P_LOW,
         Expr::Deriv { .. } | Expr::Integral { .. } | Expr::BigOp { .. } | Expr::Grad(_) => P_LOW,
+        Expr::Div(_) | Expr::Curl(_) => P_LOW,
         Expr::Bin(BinOp::Mul, ..) => P_MUL,
         Expr::Bin(BinOp::Pow, ..) => P_POW,
         Expr::Factorial(_) => 5,
@@ -425,6 +426,16 @@ pub fn expr_node(e: &Expr) -> Node {
             ])
         }
         Expr::Grad(body) => row(vec![upright("∇"), fenced(Delim::Paren, expr_node(body))]),
+        Expr::Div(body) => row(vec![
+            upright("∇"),
+            upright("·"),
+            fenced(Delim::Paren, expr_node(body)),
+        ]),
+        Expr::Curl(body) => row(vec![
+            upright("∇"),
+            upright("×"),
+            fenced(Delim::Paren, expr_node(body)),
+        ]),
         Expr::Integral { var, lo, hi, body } => row(vec![
             Node::BigOp {
                 sym: BigSym::Int,

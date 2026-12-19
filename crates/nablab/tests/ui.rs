@@ -1704,3 +1704,49 @@ fn integrals_show_their_value_and_start_from_buttons() {
         ]
     );
 }
+
+#[test]
+fn vector_fields_draw_arrows_and_flow_lines_from_the_pinned_point() {
+    // REQ: D-83, D-84 (field rows draw arrows with a legend; the card shows F, div F and curl F and starts flow
+    // lines; the row menu sets the density, arrows only on slices, and clears flow lines)
+    let mut h = harness();
+    type_expr(&mut h, "F(x, y, z) = (1 - y, x, 0)");
+    h.key_press(Key::Enter);
+    h.run();
+    type_expr(&mut h, "z = 0");
+    h.key_press(Key::Escape);
+    h.run();
+    h.state_mut().jobs.wait_all(&|| {});
+    h.run();
+    let field = h.state().doc.rows[0].id;
+    h.get_by_label_contains("vector field");
+    let built = h.state().fields.built(field).expect("arrows");
+    assert_eq!(built.arrows, 8 * 8 * 8);
+    assert!(built.legend.is_some());
+    // Pin the point at the centre of the plane z = 0 (the origin): F = (1, 0, 0), div F = 0, curl F = (0, 0, 2).
+    let c = view_centre(&h);
+    click_at(&mut h, c);
+    let probe = h.state().inspector.pinned.clone().expect("pinned");
+    h.get_by_label_contains("F (expression 1)");
+    h.get_by_label_contains("div F = 0");
+    h.get_by_label_contains("curl F = (0, 0, 2)");
+    h.get_by_label("Flow line from here").click();
+    h.run();
+    assert_eq!(h.state().doc.rows[0].field.flows, vec![probe.world]);
+    let built = h.state().fields.built(field).unwrap();
+    assert_eq!(built.flows.len(), 1);
+    assert!(built.flows[0].len() > 10);
+    h.get_by_label("Show the arrows at this point").click();
+    h.run();
+    assert!(h.state().point_tools.field_arrows);
+    // The row menu.
+    h.get_by_label("Show expression 1").click_secondary();
+    h.run();
+    h.get_by_label("Only on slices").click();
+    h.run();
+    assert!(h.state().doc.rows[0].field.only_on_slices);
+    h.get_by_label_contains("add a slice row");
+    h.get_by_label("Clear flow lines (1)").click();
+    h.run();
+    assert!(h.state().doc.rows[0].field.flows.is_empty());
+}

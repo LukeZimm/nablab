@@ -25,6 +25,7 @@ fn kind(src: &str) -> String {
         Ok(Plot::Value(_)) => "value".into(),
         Ok(Plot::Region { bounds }) => format!("region-{}", bounds.len()),
         Ok(Plot::Integral { double, .. }) => format!("integral-{}", if double { 2 } else { 3 }),
+        Ok(Plot::VectorField { .. }) => "field".into(),
         Err(d) => format!("error: {d:?}"),
     }
 }
@@ -115,7 +116,8 @@ fn diagnostics_table() {
             matches!(d, Diagnostic::TooManyEquations)
         }),
         ("z = d/dx (x!)", |d| matches!(d, Diagnostic::Derivative(_))),
-        ("∇(x y)", |d| matches!(d, Diagnostic::VectorField)),
+        ("curl(x y)", |d| matches!(d, Diagnostic::Derivative(_))),
+        ("∇(x t)", |d| matches!(d, Diagnostic::Derivative(_))),
     ];
     for (src, check) in cases {
         match plot(src) {

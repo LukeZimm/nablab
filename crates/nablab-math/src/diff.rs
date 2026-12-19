@@ -39,7 +39,10 @@ const POLAR: [&str; 4] = ["r", "theta", "rho", "phi"];
 
 /// Whether `e` contains `d/dx`, `∂` or `∇` anywhere.
 pub fn has_derivatives(e: &Expr) -> bool {
-    if matches!(e, Expr::Deriv { .. } | Expr::Grad(_)) {
+    if matches!(
+        e,
+        Expr::Deriv { .. } | Expr::Grad(_) | Expr::Div(_) | Expr::Curl(_)
+    ) {
         return true;
     }
     let mut found = false;
@@ -71,6 +74,8 @@ pub fn expand_derivatives(e: &Expr) -> Result<Expr, DiffError> {
             let body = expand_derivatives(body)?;
             gradient(&body)?
         }
+        Expr::Div(body) => divergence(&expand_derivatives(body)?)?,
+        Expr::Curl(body) => curl(&expand_derivatives(body)?)?,
         _ => map_children(e, &mut |c| expand_derivatives(c))?,
     })
 }
@@ -135,6 +140,53 @@ pub fn gradient(body: &Expr) -> Result<Expr, DiffError> {
         .map(|v| Ok(simplify(&d(&cart, v)?)))
         .collect::<Result<Vec<_>, DiffError>>()?;
     Ok(Expr::Tuple(comps))
+}
+
+/// The three Cartesian components of a vector field `(P, Q)` or `(P, Q, R)` (a missing R is 0).
+fn field_components(body: &Expr, op: &str) -> Result<[Expr; 3], DiffError> {
+    let cart = to_cartesian(body);
+    let Expr::Tuple(items) = &cart else {
+        return Err(DiffError::Unsupported(format!(
+            "{op} of a number: it needs a vector field like (P, Q, R)"
+        )));
+    };
+    if let Some(v) = cart
+        .free_vars()
+        .into_iter()
+        .find(|v| !CARTESIAN.contains(&v.as_str()))
+    {
+        return Err(DiffError::Unsupported(format!(
+            "{op} of a field in '{v}' (use x, y, z)"
+        )));
+    }
+    match items.as_slice() {
+        [p, q] => Ok([p.clone(), q.clone(), Expr::num(0.0)]),
+        [p, q, r] => Ok([p.clone(), q.clone(), r.clone()]),
+        _ => Err(DiffError::Unsupported(format!(
+            "{op} of a vector with {} components",
+            items.len()
+        ))),
+    }
+}
+
+/// ∇·F = ∂P/∂x + ∂Q/∂y + ∂R/∂z (D-83).
+pub fn divergence(body: &Expr) -> Result<Expr, DiffError> {
+    let [p, q, r] = field_components(body, "div")?;
+    Ok(simplify(&Expr::add(
+        Expr::add(d(&p, "x")?, d(&q, "y")?),
+        d(&r, "z")?,
+    )))
+}
+
+/// ∇×F = (∂R/∂y − ∂Q/∂z, ∂P/∂z − ∂R/∂x, ∂Q/∂x − ∂P/∂y) (D-83).
+pub fn curl(body: &Expr) -> Result<Expr, DiffError> {
+    let [p, q, r] = field_components(body, "curl")?;
+    let c = |a: Expr, b: Expr| simplify(&Expr::sub(a, b));
+    Ok(Expr::Tuple(vec![
+        c(d(&r, "y")?, d(&q, "z")?),
+        c(d(&p, "z")?, d(&r, "x")?),
+        c(d(&q, "x")?, d(&p, "y")?),
+    ]))
 }
 
 fn display_name(var: &str) -> &str {
@@ -219,6 +271,8 @@ fn d(e: &Expr, var: &str) -> Result<Expr, DiffError> {
             d(&first, var)?
         }
         Expr::Grad(body) => d(&gradient(&expand_derivatives(body)?)?, var)?,
+        Expr::Div(body) => d(&divergence(&expand_derivatives(body)?)?, var)?,
+        Expr::Curl(body) => d(&curl(&expand_derivatives(body)?)?, var)?,
         Expr::Integral {
             var: t,
             lo,
@@ -433,6 +487,8 @@ fn map_children(
         Expr::Neg(a) => Expr::Neg(b(a)?),
         Expr::Factorial(a) => Expr::Factorial(b(a)?),
         Expr::Grad(a) => Expr::Grad(b(a)?),
+        Expr::Div(a) => Expr::Div(b(a)?),
+        Expr::Curl(a) => Expr::Curl(b(a)?),
         Expr::Bin(op, x, y) => Expr::Bin(*op, b(x)?, b(y)?),
         Expr::Call(func, args) => {
             Expr::Call(*func, args.iter().map(&mut *f).collect::<Result<_, _>>()?)

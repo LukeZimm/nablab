@@ -136,7 +136,7 @@ impl Lexer<'_> {
                     'π' => Tok::Const(Constant::Pi),
                     'τ' => Tok::Const(Constant::Tau),
                     '∂' => Tok::Kw(Keyword::Partial),
-                    '∇' => Tok::Kw(Keyword::Grad),
+                    '∇' => self.nabla(),
                     '∫' => Tok::Kw(Keyword::Int),
                     'Σ' | '∑' => Tok::Kw(Keyword::Sum),
                     'Π' | '∏' => Tok::Kw(Keyword::Prod),
@@ -297,7 +297,7 @@ impl Lexer<'_> {
             "sum" => Tok::Kw(Keyword::Sum),
             "prod" => Tok::Kw(Keyword::Prod),
             "partial" => Tok::Kw(Keyword::Partial),
-            "nabla" => Tok::Kw(Keyword::Grad),
+            "nabla" => self.nabla(),
             "pi" => Tok::Const(Constant::Pi),
             "tau" => Tok::Const(Constant::Tau),
             "varphi" => Tok::Ident("phi".into()),
@@ -360,6 +360,32 @@ impl Lexer<'_> {
         };
         self.push(tok, start);
         Ok(())
+    }
+
+    /// After `∇` / `\nabla`: `∇·F` is div F and `∇×F` curl F (also `\nabla\cdot`, `\nabla\times`, D-83).
+    fn nabla(&mut self) -> Tok {
+        let save = self.pos;
+        self.skip_spaces();
+        let rest = &self.src[self.pos..];
+        for (prefix, kw) in [
+            ("·", Keyword::Div),
+            ("⋅", Keyword::Div),
+            ("\\cdot", Keyword::Div),
+            ("×", Keyword::Curl),
+            ("\\times", Keyword::Curl),
+        ] {
+            if rest.starts_with(prefix)
+                && !rest[prefix.len()..]
+                    .chars()
+                    .next()
+                    .is_some_and(|c| c.is_ascii_alphabetic() && prefix.starts_with('\\'))
+            {
+                self.pos += prefix.len();
+                return Tok::Kw(kw);
+            }
+        }
+        self.pos = save;
+        Tok::Kw(Keyword::Grad)
     }
 
     fn skip_spaces(&mut self) {

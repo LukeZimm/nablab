@@ -9,6 +9,7 @@ use egui_dock::tab_viewer::OnCloseResponse;
 use egui_dock::{DockArea, Style, TabViewer};
 
 use crate::export::{self, Exporter};
+use crate::fields::Fields;
 use crate::file;
 use crate::inspect::{Inspector, world_ray};
 use crate::intersections::{Intersections, Meet};
@@ -45,6 +46,8 @@ pub struct NablabApp {
     pub intersections: Intersections,
     /// Row learning tools' results (M8, D-41).
     pub learn: Learn,
+    /// Vector fields' arrows and flow lines (D-83).
+    pub fields: Fields,
     /// Point tools shown at the pinned point (D-41).
     pub point_tools: PointTools,
     /// Docked views (M7, D-37).
@@ -88,6 +91,7 @@ impl Default for NablabApp {
             slicer: Slicer::default(),
             intersections: Intersections::default(),
             learn: Learn::default(),
+            fields: Fields::default(),
             point_tools: PointTools::default(),
             layout: Layout::default(),
             last_interaction: viewport3d::Interaction::default(),
@@ -192,7 +196,7 @@ impl NablabApp {
                 self.file_message(ui);
                 ui.add_space(4.0);
                 let mut notes = self.inspector.notes.clone();
-                for (id, n) in self.learn.notes() {
+                for (id, n) in self.learn.notes().chain(self.fields.notes()) {
                     notes
                         .entry(id)
                         .and_modify(|e| {
@@ -229,6 +233,7 @@ impl NablabApp {
         };
         objects.extend(self.intersections.objects(&self.doc.view_box, meet_color));
         objects.extend(self.learn.objects(&self.doc));
+        objects.extend(self.fields.objects().cloned());
         let point_view = self
             .inspector
             .pinned
@@ -238,6 +243,13 @@ impl NablabApp {
         if let Some(v) = &point_view {
             objects.extend(v.objects.iter().cloned());
             labels.extend(v.labels.iter().cloned());
+        }
+        if self.point_tools.field_arrows
+            && let Some(p) = &self.inspector.pinned
+        {
+            let (o, l) = self.fields.point_arrows(&self.doc, p.world);
+            objects.extend(o);
+            labels.extend(l);
         }
         if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
             self.inspector.pinned = None;
@@ -291,6 +303,7 @@ impl NablabApp {
                     labels: &labels,
                     point_view: point_view.as_ref(),
                     point_tools: &mut self.point_tools,
+                    fields: &self.fields,
                 };
                 if single {
                     // Just the main view, without a tab bar.
@@ -368,6 +381,7 @@ impl NablabApp {
         self.intersections
             .update(&mut self.doc, &self.jobs, &mut self.inspector);
         self.learn.update(&mut self.doc);
+        self.fields.update(&mut self.doc);
     }
 
     /// The graph as saved JSON (rows, ranges, main camera, layout).
@@ -391,6 +405,7 @@ impl NablabApp {
         self.inspector = Inspector::default();
         self.slicer = Slicer::default();
         self.learn = Learn::default();
+        self.fields = Fields::default();
         Ok(())
     }
 
@@ -573,6 +588,7 @@ struct Viewer<'a> {
     labels: &'a [Label3d],
     point_view: Option<&'a PointView>,
     point_tools: &'a mut PointTools,
+    fields: &'a Fields,
 }
 
 impl Viewer<'_> {
@@ -623,11 +639,71 @@ impl Viewer<'_> {
                 inspector::pinned_marker(&painter, at);
             }
         }
-        if *self.pinned_view == Tab::Slice(id)
-            && let Some(probe) = &self.inspector.pinned
-            && inspector::card(ui, rect, probe, self.doc, self.point_tools, self.point_view)
-        {
+        if *self.pinned_view == Tab::Slice(id) {
+            self.pinned_card(ui, rect);
+        }
+    }
+
+    /// The visible vector fields' in-plane arrows in a slice view (D-84), coloured like the 3D arrows.
+    fn slice_fields(
+        &self,
+        ui: &egui::Ui,
+        resp: &egui::Response,
+        view: &View2d,
+        slice: &crate::slicing::SliceView,
+    ) {
+        let Some(footprint) = slice.rect else {
+            return;
+        };
+        let rect = resp.rect;
+        let painter = ui.painter_at(rect);
+        for (from, v, color) in self.fields.plane_arrows(self.doc, &slice.plane, footprint) {
+            let a = view2d::screen_at(view, rect, from);
+            let b = view2d::screen_at(view, rect, [from[0] + v[0], from[1] + v[1]]);
+            let d = b - a;
+            let len = d.length();
+            if len < 1.0 {
+                continue;
+            }
+            let dir = d / len;
+            let head = (0.35 * len).min(9.0);
+            let side = Vec2::new(-dir.y, dir.x) * head * 0.45;
+            let base = b - dir * head;
+            painter.line_segment([a, base], egui::Stroke::new(1.6, color));
+            painter.add(egui::Shape::convex_polygon(
+                vec![b, base + side, base - side],
+                color,
+                egui::Stroke::NONE,
+            ));
+        }
+    }
+
+    /// The pinned point's card (D-41), with the vector fields' values there and their flow-line buttons (D-84).
+    fn pinned_card(&mut self, ui: &mut egui::Ui, rect: Rect) {
+        let Some(probe) = self.inspector.pinned.clone() else {
+            return;
+        };
+        let readouts = self.fields.readouts(self.doc, probe.world);
+        let out = inspector::card(
+            ui,
+            rect,
+            &probe,
+            self.doc,
+            self.point_tools,
+            self.point_view,
+            &readouts,
+        );
+        if out.closed {
             self.inspector.pinned = None;
+        }
+        if let Some(row) = out.flow
+            && let Some(r) = self.doc.row_mut(row)
+        {
+            let flows = &mut r.field.flows;
+            if flows.len() >= crate::fields::MAX_FLOWS {
+                flows.remove(0);
+            }
+            flows.push(probe.world);
         }
     }
 
@@ -838,16 +914,66 @@ impl Viewer<'_> {
             }
         }
 
-        if *self.pinned_view == Tab::View3d(id)
-            && let Some(probe) = &self.inspector.pinned
-            && inspector::card(ui, rect, probe, self.doc, self.point_tools, self.point_view)
-        {
-            self.inspector.pinned = None;
-        }
+        field_legends(ui, rect, &self.fields.legends(self.doc));
 
         if !capture {
             overlay_buttons(ui, rect, self.settings, &mut self.doc.view_box, view);
         }
+        if *self.pinned_view == Tab::View3d(id) {
+            self.pinned_card(ui, rect);
+        }
+    }
+}
+
+/// The vector fields' colour keys (D-83) in a 3D view's bottom-right corner: |F| from blue to red.
+fn field_legends(ui: &egui::Ui, rect: Rect, legends: &[(String, crate::fields::Legend)]) {
+    const BAR: Vec2 = Vec2::new(110.0, 8.0);
+    let painter = ui.painter_at(rect);
+    let text = ui.visuals().text_color();
+    let font = egui::FontId::proportional(11.0);
+    let mut bottom = rect.bottom() - 16.0;
+    for (name, l) in legends.iter().rev() {
+        let right = rect.right() - 12.0;
+        let bar = Rect::from_min_size(egui::pos2(right - BAR.x, bottom - BAR.y), BAR);
+        const STEPS: usize = 22;
+        for i in 0..STEPS {
+            let a = bar.left() + bar.width() * i as f32 / STEPS as f32;
+            let b = bar.left() + bar.width() * (i + 1) as f32 / STEPS as f32;
+            painter.rect_filled(
+                Rect::from_min_max(egui::pos2(a, bar.top()), egui::pos2(b + 0.5, bar.bottom())),
+                0.0,
+                crate::fields::ramp((i as f64 + 0.5) / STEPS as f64),
+            );
+        }
+        let short = crate::inspect::short;
+        let y = bar.top() - 2.0;
+        painter.text(
+            egui::pos2(bar.left(), y),
+            Align2::LEFT_BOTTOM,
+            short(l.min),
+            font.clone(),
+            text,
+        );
+        let top = if l.clipped {
+            format!("{}+", short(l.max))
+        } else {
+            short(l.max)
+        };
+        painter.text(
+            egui::pos2(bar.right(), y),
+            Align2::RIGHT_BOTTOM,
+            top,
+            font.clone(),
+            text,
+        );
+        painter.text(
+            egui::pos2(bar.left() - 6.0, bar.center().y),
+            Align2::RIGHT_CENTER,
+            format!("|{name}|"),
+            font.clone(),
+            text,
+        );
+        bottom -= BAR.y + 20.0;
     }
 }
 
@@ -919,6 +1045,7 @@ impl TabViewer for Viewer<'_> {
                     let view = self.views2d.entry(id).or_default();
                     (view2d::show(ui, view, &slice), view.clone())
                 };
+                self.slice_fields(ui, &resp, &view, &slice);
                 self.slice_points(ui, id, &resp, &view, &slice);
             }
         }

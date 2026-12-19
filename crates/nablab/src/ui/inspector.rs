@@ -3,13 +3,23 @@
 
 use eframe::egui::{self, Color32, Pos2, Rect, Ui, Vec2};
 
+use crate::fields::Readout;
 use crate::inspect::{Detail, Probe, short, short3};
 use crate::learn::{PointTools, PointView};
 use crate::scene::display_param;
 use crate::state::Document;
 
-/// Draws the pinned-probe card with the point tools' toggles and results (D-41). Returns true if its close button
-/// was clicked.
+/// What was clicked on the pinned-point card.
+#[derive(Default)]
+pub struct CardOutput {
+    /// The close button.
+    pub closed: bool,
+    /// "Flow line from here" for the field of this row (D-84).
+    pub flow: Option<u64>,
+}
+
+/// Draws the pinned-probe card with the point tools' toggles and results (D-41), and the vector fields' F, div F
+/// and curl F at the point (D-84).
 pub fn card(
     ui: &mut Ui,
     view: Rect,
@@ -17,13 +27,14 @@ pub fn card(
     doc: &Document,
     tools: &mut PointTools,
     results: Option<&PointView>,
-) -> bool {
+    fields: &[Readout],
+) -> CardOutput {
     let (number, color) = doc
         .rows
         .iter()
         .position(|r| r.id == probe.row)
         .map_or((0, Color32::GRAY), |i| (i + 1, doc.rows[i].color));
-    let mut closed = false;
+    let mut out = CardOutput::default();
     egui::Area::new(ui.scope_id().with("inspector_card"))
         .fixed_pos(view.left_top() + Vec2::new(12.0, 12.0))
         .order(egui::Order::Foreground)
@@ -48,7 +59,7 @@ pub fn card(
                     }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         if ui.small_button("×").on_hover_text("Unpin (Esc)").clicked() {
-                            closed = true;
+                            out.closed = true;
                         }
                     });
                 });
@@ -119,9 +130,33 @@ pub fn card(
                         ui.label(egui::RichText::new(line).small());
                     }
                 }
+                for f in fields {
+                    ui.separator();
+                    ui.horizontal(|ui| {
+                        let (dot, _) =
+                            ui.allocate_exact_size(Vec2::splat(12.0), egui::Sense::hover());
+                        ui.painter().circle_filled(dot.center(), 5.0, f.color);
+                        ui.strong(format!("{} (expression {})", f.name, f.number));
+                    });
+                    let n = &f.name;
+                    ui.label(format!("{n} = {}", short3(f.f)));
+                    ui.label(format!("div {n} = {}", short(f.div)));
+                    ui.label(format!("curl {n} = {}", short3(f.curl)));
+                    if ui
+                        .button("Flow line from here")
+                        .on_hover_text("Draw the path a particle would follow through this point")
+                        .clicked()
+                    {
+                        out.flow = Some(f.row);
+                    }
+                }
+                if !fields.is_empty() {
+                    ui.checkbox(&mut tools.field_arrows, "Show the arrows at this point")
+                        .on_hover_text("F in its colour for |F|, curl F in purple");
+                }
             });
         });
-    closed
+    out
 }
 
 /// The pinned point's marker: an amber dot with a dark outline, drawn over the scene (and over intersection

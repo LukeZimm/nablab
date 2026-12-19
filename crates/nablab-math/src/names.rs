@@ -192,6 +192,10 @@ pub enum Keyword {
     Slice,
     /// `integrate <f> over <region>`
     Integrate,
+    /// `div(F)`: divergence ∇·F
+    Div,
+    /// `curl(F)`: curl ∇×F
+    Curl,
     /// the `over` of `integrate … over …`
     Over,
     /// LaTeX `\frac`
@@ -304,6 +308,8 @@ pub fn lookup_word(word: &str) -> Option<Word> {
         "grad" => Some(Word::Keyword(Keyword::Grad)),
         "slice" => Some(Word::Keyword(Keyword::Slice)),
         "integrate" => Some(Word::Keyword(Keyword::Integrate)),
+        "div" => Some(Word::Keyword(Keyword::Div)),
+        "curl" => Some(Word::Keyword(Keyword::Curl)),
         "over" => Some(Word::Keyword(Keyword::Over)),
         _ => GREEK
             .iter()
@@ -374,6 +380,8 @@ pub fn splittable_words() -> Vec<&'static str> {
         "slice",
         "integrate",
         "over",
+        "div",
+        "curl",
     ];
     words.extend(GREEK.iter().map(|(n, _)| *n).filter(|n| greek_typable(n)));
     words.sort_by_key(|w| std::cmp::Reverse(w.len()));

@@ -75,6 +75,8 @@ fn simp(e: &Expr) -> Expr {
             body: Box::new(simp(body)),
         },
         Expr::Grad(a) => Expr::Grad(Box::new(simp(a))),
+        Expr::Div(a) => Expr::Div(Box::new(simp(a))),
+        Expr::Curl(a) => Expr::Curl(Box::new(simp(a))),
         Expr::Integral { var, lo, hi, body } => Expr::Integral {
             var: var.clone(),
             lo: Box::new(simp(lo)),

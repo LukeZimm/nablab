@@ -229,6 +229,7 @@ pub fn plot_kind(p: &Plot) -> String {
         Plot::Region { .. } => "region".into(),
         Plot::Integral { double: true, .. } => "double integral".into(),
         Plot::Integral { double: false, .. } => "triple integral".into(),
+        Plot::VectorField { .. } => "vector field".into(),
     }
 }
 
@@ -302,6 +303,8 @@ pub struct ExprRow {
     pub tools: crate::learn::RowTools,
     /// Parameter rows: the slider's range, step and animation (D-58).
     pub slider: Slider,
+    /// Vector-field rows: arrow density, arrows only on slices, flow lines (D-83, D-84).
+    pub field: crate::fields::FieldOptions,
     /// The graph's definitions as of the last [`Document::sync_env`].
     env: Arc<Env>,
     analysis: Analysis,
@@ -424,6 +427,7 @@ impl ExprRow {
             projection: ProjectionMode::None,
             tools: crate::learn::RowTools::default(),
             slider: Slider::default(),
+            field: crate::fields::FieldOptions::default(),
             env: Arc::default(),
             analysis: Analysis::of(text),
             analysed_text: text.to_owned(),

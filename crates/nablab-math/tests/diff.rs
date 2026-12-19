@@ -87,10 +87,9 @@ fn gradient_components() {
     let Expr::Tuple(items) = g else { panic!() };
     let t = Tape::compile(&items[0], &["x", "y"]).unwrap();
     assert!((t.eval::<f64>(&[1.5, -2.0]) - 3.0).abs() < 1e-12);
-    // ∇ rows are vector fields: explained, not plotted (yet).
+    // ∇ rows are vector fields (D-83).
     let s = parse_statement("∇(x^2 + y^2)").unwrap();
-    let err = classify(&s).unwrap_err().to_string();
-    assert!(err.contains("ector field"), "{err}");
+    assert!(matches!(classify(&s), Ok(Plot::VectorField { .. })));
 }
 
 #[test]

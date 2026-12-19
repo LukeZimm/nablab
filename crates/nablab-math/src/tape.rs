@@ -282,7 +282,7 @@ impl Compiler<'_> {
                 hi,
                 body,
             } => self.big_op(*kind, var, lo, hi, body)?,
-            Expr::Deriv { .. } | Expr::Grad(_) => {
+            Expr::Deriv { .. } | Expr::Grad(_) | Expr::Div(_) | Expr::Curl(_) => {
                 let expanded = crate::diff::expand_derivatives(e)
                     .map_err(|err| CompileError::Derivative(err.to_string()))?;
                 self.expr(&expanded)?

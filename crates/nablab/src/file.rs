@@ -69,6 +69,30 @@ pub struct ExprFile {
     /// Parameter rows: the slider's range, step and speed (D-58); the value is in `text`.
     #[serde(skip_serializing_if = "is_default")]
     pub slider: SliderFile,
+    /// Vector-field rows: arrow density, arrows only on slices, flow-line starts (D-83, D-84).
+    #[serde(skip_serializing_if = "is_default")]
+    pub field: FieldFile,
+}
+
+/// Saved [`FieldOptions`](crate::fields::FieldOptions).
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+#[serde(default)]
+pub struct FieldFile {
+    pub density: u32,
+    #[serde(skip_serializing_if = "is_default")]
+    pub only_on_slices: bool,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub flows: Vec<[f64; 3]>,
+}
+
+impl Default for FieldFile {
+    fn default() -> Self {
+        Self {
+            density: crate::fields::DEFAULT_DENSITY,
+            only_on_slices: false,
+            flows: Vec::new(),
+        }
+    }
 }
 
 /// Saved [`Slider`](crate::state::Slider) settings (empty = default).
@@ -123,6 +147,7 @@ impl Default for ExprFile {
             projection: ProjectionFile::None,
             tools: ToolsFile::default(),
             slider: SliderFile::default(),
+            field: FieldFile::default(),
         }
     }
 }
@@ -302,6 +327,11 @@ pub fn to_file(doc: &Document, camera: &Camera, layout: Option<&SavedLayout>) ->
                     step: r.slider.step.clone(),
                     speed: r.slider.speed,
                 },
+                field: FieldFile {
+                    density: r.field.density,
+                    only_on_slices: r.field.only_on_slices,
+                    flows: r.field.flows.clone(),
+                },
             })
             .collect(),
         view: ViewFile::from(&doc.view_box),
@@ -392,6 +422,19 @@ pub fn from_file(file: &GraphFile) -> Result<Loaded, LoadError> {
                 },
                 ..Default::default()
             };
+            let range = crate::fields::DENSITY_RANGE;
+            r.field = crate::fields::FieldOptions {
+                density: e.field.density.clamp(*range.start(), *range.end()),
+                only_on_slices: e.field.only_on_slices,
+                flows: e
+                    .field
+                    .flows
+                    .iter()
+                    .copied()
+                    .filter(|p| p.iter().all(|c| c.is_finite()))
+                    .take(crate::fields::MAX_FLOWS)
+                    .collect(),
+            };
             r
         })
         .collect();
@@ -467,7 +510,7 @@ fn parse_hex(s: &str) -> Option<Color32> {
 
 #[cfg(test)]
 mod tests {
-    // REQ: UI-9, D-41 (row tools are saved), D-58 (slider settings are saved)
+    // REQ: UI-9, D-41 (row tools are saved), D-58 (slider settings are saved), D-84 (field options are saved)
     use super::*;
 
     fn sample() -> (Document, Camera) {
@@ -493,6 +536,11 @@ mod tests {
         r.slider.max = "2pi".into();
         r.slider.step = "0.5".into();
         r.slider.speed = 2.0;
+        let id = doc.push_row("F(x, y, z) = (-y, x, 1)");
+        let r = doc.row_mut(id).unwrap();
+        r.field.density = 5;
+        r.field.only_on_slices = true;
+        r.field.flows = vec![[1.0, 2.0, -0.5]];
         doc.view_box.ranges[2] = AxisRange::new(-3.0, 7.0).unwrap();
         doc.view_box.lock_aspect = true;
         doc.display.show_grid = false;
@@ -518,6 +566,7 @@ mod tests {
             assert_eq!(x.bounds, y.bounds);
             assert_eq!(x.slice_shift, y.slice_shift);
             assert_eq!(x.projection, y.projection);
+            assert_eq!(x.field, y.field);
             assert_eq!(x.slider, y.slider);
             assert_eq!(x.tools.contours, y.tools.contours);
             assert_eq!(x.tools.critical_points, y.tools.critical_points);

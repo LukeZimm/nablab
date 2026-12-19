@@ -4,6 +4,7 @@ mod app;
 pub mod camera;
 pub mod examples;
 pub mod export;
+pub mod fields;
 pub mod file;
 pub mod inspect;
 pub mod integrals;

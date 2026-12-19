@@ -193,6 +193,26 @@ fn tools_menu(ui: &mut Ui, tools: &mut crate::learn::RowTools, candidates: &[(u6
         .on_hover_text("Lagrange multipliers: extrema of this surface along another row's curve");
 }
 
+/// A vector field's settings (D-83, D-84): arrow density, arrows only on slices, and its flow lines. (The colour
+/// above is the flow lines'.)
+fn field_menu(ui: &mut Ui, field: &mut crate::fields::FieldOptions) {
+    ui.add(
+        egui::Slider::new(&mut field.density, crate::fields::DENSITY_RANGE).text("Arrows per side"),
+    )
+    .on_hover_text("How many arrows across the box");
+    ui.checkbox(&mut field.only_on_slices, "Only on slices")
+        .on_hover_text("Arrows only on the slice planes (add a row like: slice z = 0)");
+    ui.add_enabled_ui(!field.flows.is_empty(), |ui| {
+        if ui
+            .button(format!("Clear flow lines ({})", field.flows.len()))
+            .on_hover_text("Start flow lines from a pinned point's card")
+            .clicked()
+        {
+            field.flows.clear();
+        }
+    });
+}
+
 fn row_ui(
     ui: &mut Ui,
     doc: &mut Document,
@@ -248,14 +268,18 @@ fn row_ui(
                     egui::color_picker::Alpha::Opaque,
                 );
                 ui.separator();
-                ui.add(egui::Slider::new(&mut row.opacity, 0.1..=1.0).text("Opacity"));
-                ui.checkbox(&mut row.show_lines, "Mesh lines");
-                ui.horizontal(|ui| {
-                    ui.label("Shading:");
-                    ui.radio_value(&mut row.shading, Shading::Auto, "Default");
-                    ui.radio_value(&mut row.shading, Shading::Flat, "Flat");
-                    ui.radio_value(&mut row.shading, Shading::Lit, "Lit");
-                });
+                if matches!(row.analysis().plot(), Some(nablab_math::Plot::VectorField { .. })) {
+                    field_menu(ui, &mut row.field);
+                } else {
+                    ui.add(egui::Slider::new(&mut row.opacity, 0.1..=1.0).text("Opacity"));
+                    ui.checkbox(&mut row.show_lines, "Mesh lines");
+                    ui.horizontal(|ui| {
+                        ui.label("Shading:");
+                        ui.radio_value(&mut row.shading, Shading::Auto, "Default");
+                        ui.radio_value(&mut row.shading, Shading::Flat, "Flat");
+                        ui.radio_value(&mut row.shading, Shading::Lit, "Lit");
+                    });
+                }
                 if explicit {
                     tools_menu(ui, &mut row.tools, &candidates);
                 }
@@ -907,6 +931,7 @@ pub fn status_text(p: &nablab_math::Plot, jobs: &MeshJobs, id: u64) -> (String, 
         Plot::Line { .. } => None,
         Plot::Slice { .. } => None,
         Plot::Value(_) => None,
+        Plot::VectorField { .. } => None,
     };
     let text = match note {
         Some(n) => format!("{kind} · {n}"),
