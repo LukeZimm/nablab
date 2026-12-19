@@ -48,6 +48,8 @@ pub struct NablabApp {
     pub learn: Learn,
     /// Vector fields' arrows and flow lines (D-83).
     pub fields: Fields,
+    /// Touch screens and phones (D-94): layout, keypad.
+    pub touch: crate::mobile::Touch,
     /// Point tools shown at the pinned point (D-41).
     pub point_tools: PointTools,
     /// Docked views (M7, D-37).
@@ -92,6 +94,7 @@ impl Default for NablabApp {
             intersections: Intersections::default(),
             learn: Learn::default(),
             fields: Fields::default(),
+            touch: crate::mobile::Touch::default(),
             point_tools: PointTools::default(),
             layout: Layout::default(),
             last_interaction: viewport3d::Interaction::default(),
@@ -163,6 +166,71 @@ impl NablabApp {
         any
     }
 
+    /// The math keypad (D-94) at the bottom of `ui`.
+    fn keypad_panel(&mut self, ui: &mut egui::Ui, key_height: f32) {
+        let r = egui::Panel::bottom("keypad")
+            .resizable(false)
+            .show(ui, |ui| {
+                ui.add_space(4.0);
+                crate::ui::keypad::show(
+                    ui,
+                    &mut self.doc,
+                    &mut self.list,
+                    &mut self.touch,
+                    key_height,
+                );
+                ui.add_space(2.0);
+            });
+        self.touch.keypad_rect = Some(r.response.rect);
+    }
+
+    /// The expression list with its header (app name, menus) and the toolbar.
+    fn list_panel(&mut self, ui: &mut egui::Ui) {
+        let mut request = None;
+        let mut view_request = None;
+        ui.horizontal(|ui| {
+            ui.heading(crate::APP_NAME);
+            ui.weak(format!("v{}", nablab_math::VERSION));
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                let help = file_menu::help_menu(ui);
+                view_request = view_menu(ui, self.layout.tabs().len());
+                request = file_menu::menu(ui).or(help);
+            });
+        });
+        self.file_request(ui.ctx(), request);
+        self.view_request(view_request);
+        self.file_message(ui);
+        if self.touch.touch {
+            // Touch screens (D-94): the math keypad, or the system keyboard.
+            let mut keypad = self.touch.input == crate::mobile::InputMode::Keypad;
+            if ui
+                .toggle_value(&mut keypad, "Math keypad")
+                .on_hover_text("Type with Nablab's math keypad instead of the phone's keyboard")
+                .changed()
+            {
+                self.touch.input = if keypad {
+                    crate::mobile::InputMode::Keypad
+                } else {
+                    crate::mobile::InputMode::System
+                };
+            }
+        }
+        ui.add_space(4.0);
+        let mut notes = self.inspector.notes.clone();
+        for (id, n) in self.learn.notes().chain(self.fields.notes()) {
+            notes
+                .entry(id)
+                .and_modify(|e| {
+                    e.push_str(" · ");
+                    e.push_str(n);
+                })
+                .or_insert_with(|| n.to_owned());
+        }
+        expr_list::show(ui, &mut self.doc, &mut self.list, &self.jobs, &notes);
+        // Edits and slider moves take effect this frame.
+        self.doc.sync_env();
+    }
+
     /// Draws the whole UI. Separate from [`eframe::App::ui`] so tests can drive it without a `Frame`.
     pub fn show(&mut self, ui: &mut egui::Ui) {
         if !self.fonts_installed {
@@ -175,40 +243,77 @@ impl NablabApp {
         let animating = self.animate_sliders(ui.ctx());
         self.doc.sync_env();
 
-        egui::Panel::left("expressions")
-            .resizable(true)
-            .default_size(340.0)
-            .min_size(220.0)
-            .show(ui, |ui| {
-                let mut request = None;
-                let mut view_request = None;
-                ui.horizontal(|ui| {
-                    ui.heading(crate::APP_NAME);
-                    ui.weak(format!("v{}", nablab_math::VERSION));
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        let help = file_menu::help_menu(ui);
-                        view_request = view_menu(ui, self.layout.tabs().len());
-                        request = file_menu::menu(ui).or(help);
-                    });
-                });
-                self.file_request(ui.ctx(), request);
-                self.view_request(view_request);
-                self.file_message(ui);
-                ui.add_space(4.0);
-                let mut notes = self.inspector.notes.clone();
-                for (id, n) in self.learn.notes().chain(self.fields.notes()) {
-                    notes
-                        .entry(id)
-                        .and_modify(|e| {
-                            e.push_str(" · ");
-                            e.push_str(n);
-                        })
-                        .or_insert_with(|| n.to_owned());
-                }
-                expr_list::show(ui, &mut self.doc, &mut self.list, &self.jobs, &notes);
-                // Edits and slider moves take effect this frame.
-                self.doc.sync_env();
+        // Touch screens and phones (D-94).
+        self.touch.observe(ui.ctx());
+        let form = crate::mobile::form_factor(ui.max_rect());
+        // (Also not on the frame a finger lifts: the click is still being handled against the old layout.)
+        let down = ui.input(|i| i.pointer.any_down() || i.pointer.any_released());
+        let keypad = self.touch.keypad_visible(self.list.editing.is_some(), down);
+        // A press on the keypad must not take focus from the row being edited.
+        let surrender = ui.ctx().options(|o| o.input_options.surrender_focus_on);
+        let on_keypad = keypad
+            && self.touch.keypad_rect.is_some_and(|r| {
+                ui.input(|i| i.pointer.interact_pos().or(i.pointer.latest_pos()))
+                    .is_some_and(|p| r.contains(p))
             });
+        if on_keypad {
+            ui.ctx().options_mut(|o| {
+                o.input_options.surrender_focus_on = egui::SurrenderFocusOn::Never;
+            });
+        }
+        // Enter from the keypad, once the row's field has focus again.
+        if let Some(id) = self.list.editing
+            && !self.touch.pending.is_empty()
+            && ui
+                .ctx()
+                .memory(|m| m.has_focus(expr_list::text_edit_id(id)))
+        {
+            let events = std::mem::take(&mut self.touch.pending);
+            ui.ctx().input_mut(|i| i.events.extend(events));
+        }
+        self.touch.keypad_rect = None;
+        self.list.keypad = keypad;
+        let sideways = form == crate::mobile::FormFactor::PhoneLandscape;
+        // Across the bottom; on a phone turned sideways, under the expressions so the graph keeps its height.
+        if keypad && !sideways {
+            self.keypad_panel(ui, crate::ui::keypad::KEY_HEIGHT);
+        }
+        match form {
+            crate::mobile::FormFactor::Wide => {
+                egui::Panel::left("expressions")
+                    .resizable(true)
+                    .default_size(340.0)
+                    .min_size(220.0)
+                    .show(ui, |ui| self.list_panel(ui));
+            }
+            crate::mobile::FormFactor::PhoneLandscape => {
+                egui::Panel::left("expressions_landscape")
+                    .resizable(true)
+                    .default_size(ui.max_rect().width() * 0.45)
+                    .min_size(200.0)
+                    .show(ui, |ui| {
+                        if keypad {
+                            self.keypad_panel(ui, crate::ui::keypad::KEY_HEIGHT_SIDEWAYS);
+                        }
+                        self.list_panel(ui);
+                    });
+            }
+            crate::mobile::FormFactor::PhonePortrait => {
+                // Graph on top, expressions below, with a divider to move between them.
+                let height = ui.available_rect_before_wrap().height();
+                let list = (height * (1.0 - self.touch.split)).clamp(
+                    (height * (1.0 - crate::mobile::SPLIT_RANGE.end())).min(height),
+                    (height * (1.0 - crate::mobile::SPLIT_RANGE.start())).max(0.0),
+                );
+                egui::Panel::bottom("expressions_portrait")
+                    .resizable(false)
+                    .exact_size(list)
+                    .show(ui, |ui| {
+                        crate::mobile::divider(ui, &mut self.touch.split, height);
+                        self.list_panel(ui);
+                    });
+            }
+        }
 
         // Slice views follow the visible slice rows.
         let slices: Vec<u64> = self
@@ -220,7 +325,9 @@ impl NablabApp {
                 matches!(r.analysis().plot(), Some(nablab_math::Plot::Slice { .. })).then_some(r.id)
             })
             .collect();
-        self.layout.sync_slices(&slices);
+        // On a phone, slice views open as tabs next to the graph rather than squeezed beside it.
+        self.layout
+            .sync_slices(&slices, form != crate::mobile::FormFactor::Wide);
 
         let mut objects = scene::objects(&mut self.doc, &self.jobs);
         objects.extend(self.inspector.markers(&self.doc));
@@ -387,6 +494,18 @@ impl NablabApp {
         self.learn.update(&mut self.doc);
         self.fields.update(&mut self.doc);
         self.jobs.lines.update(&mut self.doc);
+
+        // Touch screens (D-94): while the keypad is up, the phone keyboard stays down.
+        ui.ctx()
+            .options_mut(|o| o.input_options.surrender_focus_on = surrender);
+        let keypad_now = self.touch.keypad_visible(self.list.editing.is_some(), down);
+        if keypad_now {
+            ui.ctx().output_mut(|o| o.ime = None);
+        }
+        if keypad_now != keypad || !self.touch.pending.is_empty() {
+            ui.ctx().request_repaint();
+        }
+        self.touch.showing = keypad_now;
     }
 
     /// The graph as saved JSON (rows, ranges, main camera, layout).

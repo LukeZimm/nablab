@@ -44,24 +44,33 @@ pub fn show(ui: &mut Ui, view: &mut View2d, slice: &SliceView) -> egui::Response
         view.fit(rect, slice.rect.unwrap_or([[-10.0, 10.0], [-10.0, 10.0]]));
     }
     let upp = 2.0 * view.half_height / f64::from(rect.height().max(1.0));
-    // Input: pan and zoom.
-    if resp.dragged() {
-        let d = resp.drag_delta();
-        view.center[0] -= f64::from(d.x) * upp;
-        view.center[1] += f64::from(d.y) * upp;
-    }
-    if resp.hovered() {
+    // Input: pan and zoom; two fingers (D-94) pan together and pinch to zoom about their centre.
+    let multi = ui
+        .input(|i| i.multi_touch())
+        .filter(|m| rect.contains(m.start_pos));
+    let (d, pinch_at) = match multi {
+        Some(m) => (m.translation_delta, Some((m.center_pos, m.zoom_delta))),
+        None if resp.dragged() => (resp.drag_delta(), None),
+        None => (Vec2::ZERO, None),
+    };
+    view.center[0] -= f64::from(d.x) * upp;
+    view.center[1] += f64::from(d.y) * upp;
+    if resp.hovered() || pinch_at.is_some() {
         let scroll = ui.input(|i| i.smooth_scroll_delta.y);
-        if scroll != 0.0 {
-            let factor = (-f64::from(scroll) / 600.0).exp();
-            if let Some(p) = resp.hover_pos() {
-                let before = to_plane(view, rect, upp, p);
-                view.half_height = (view.half_height * factor).clamp(1e-9, 1e12);
-                let upp2 = 2.0 * view.half_height / f64::from(rect.height().max(1.0));
-                let after = to_plane(view, rect, upp2, p);
-                view.center[0] += before[0] - after[0];
-                view.center[1] += before[1] - after[1];
-            }
+        let (factor, at) = match pinch_at {
+            Some((c, z)) => (1.0 / f64::from(z), Some(c)),
+            None => ((-f64::from(scroll) / 600.0).exp(), resp.hover_pos()),
+        };
+        if factor.is_finite()
+            && (factor - 1.0).abs() > 1e-9
+            && let Some(p) = at
+        {
+            let before = to_plane(view, rect, upp, p);
+            view.half_height = (view.half_height * factor).clamp(1e-9, 1e12);
+            let upp2 = 2.0 * view.half_height / f64::from(rect.height().max(1.0));
+            let after = to_plane(view, rect, upp2, p);
+            view.center[0] += before[0] - after[0];
+            view.center[1] += before[1] - after[1];
         }
     }
     keyboard(ui, &resp, view);

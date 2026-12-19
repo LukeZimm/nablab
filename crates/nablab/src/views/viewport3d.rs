@@ -76,7 +76,22 @@ pub fn show(
 
     // ---- input
     let shift = ui.input(|i| i.modifiers.shift);
-    if response.dragged_by(egui::PointerButton::Primary) && !shift {
+    // Two fingers (D-94): pinch zooms the view like scrolling, dragging together pans; no rotation meanwhile.
+    let multi = ui
+        .input(|i| i.multi_touch())
+        .filter(|m| rect.contains(m.start_pos));
+    if let Some(m) = multi {
+        let frame = view.camera.frame(view_box.box_radius(), size);
+        if m.translation_delta != Vec2::ZERO {
+            pan(view_box, &frame, m.translation_delta);
+            act.panned = true;
+        }
+        let factor = 1.0 / f64::from(m.zoom_delta);
+        if factor.is_finite() && (factor - 1.0).abs() > 1e-9 {
+            view.camera.dolly(factor);
+            act.dollied = true;
+        }
+    } else if response.dragged_by(egui::PointerButton::Primary) && !shift {
         let d = response.drag_delta();
         if d != Vec2::ZERO {
             view.camera.orbit(f64::from(d.x), f64::from(d.y));
@@ -165,7 +180,28 @@ pub fn show(
     {
         act.click = Some(Pos2::ZERO + (p - rect.min));
     }
-    if !ui.input(|i| i.pointer.any_down())
+    // Touch and hold (D-94): the coordinates under the finger, without pinning, for as long as it stays down.
+    let holding = response.id.with("long_press");
+    if response.long_touched() {
+        ui.data_mut(|d| d.insert_temp(holding, true));
+    }
+    if ui.input(|i| i.any_touches()) {
+        // Keep frames coming so a touch held still turns into a long press.
+        ui.ctx()
+            .request_repaint_after(std::time::Duration::from_millis(100));
+    }
+    let held = ui.data(|d| d.get_temp::<bool>(holding).unwrap_or(false));
+    if held {
+        match ui.input(|i| {
+            i.pointer
+                .primary_down()
+                .then(|| i.pointer.latest_pos())
+                .flatten()
+        }) {
+            Some(p) if multi.is_none() => act.hover = Some(Pos2::ZERO + (p - rect.min)),
+            _ => ui.data_mut(|d| d.remove::<bool>(holding)),
+        }
+    } else if !ui.input(|i| i.pointer.any_down() || i.any_touches())
         && let Some(p) = response.hover_pos()
     {
         act.hover = Some(Pos2::ZERO + (p - rect.min));

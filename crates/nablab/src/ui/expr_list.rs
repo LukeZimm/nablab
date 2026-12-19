@@ -28,6 +28,8 @@ pub struct ListState {
     pub pending_selection: Option<(u64, egui::text::CCursorRange, u8)>,
     /// A parameter slider is being dragged this frame (D-60).
     pub sliding: bool,
+    /// The math keypad is up (D-94): its f(x) page has the toolbar's buttons, so the toolbar row is left out.
+    pub keypad: bool,
 }
 
 impl ListState {
@@ -86,7 +88,9 @@ pub fn show(
             }
         });
     });
-    crate::ui::toolbar::show(ui, doc, st);
+    if !st.keypad {
+        crate::ui::toolbar::show(ui, doc, st);
+    }
     ui.separator();
     st.sliding = false;
 

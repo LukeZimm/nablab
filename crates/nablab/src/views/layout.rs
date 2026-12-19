@@ -108,7 +108,8 @@ impl Layout {
 
     /// Makes the set of slice tabs match `slices` (the visible slice rows with a result): opens missing ones next to
     /// the existing slice views (or splits the main surface for the first), closes those whose rows are gone.
-    pub fn sync_slices(&mut self, slices: &[u64]) {
+    /// `as_tabs`: new slice views open as tabs beside the main view (phones, D-94) instead of in a pane to its right.
+    pub fn sync_slices(&mut self, slices: &[u64], as_tabs: bool) {
         self.dock
             .retain_tabs(|t| !matches!(t, Tab::Slice(id) if !slices.contains(id)));
         self.views2d.retain(|id, _| slices.contains(id));
@@ -132,6 +133,16 @@ impl Layout {
                     let tree = self.dock.main_surface_mut();
                     if tree.num_tabs() == 0 {
                         *tree = egui_dock::Tree::new(vec![tab]);
+                    } else if as_tabs {
+                        let main = self
+                            .dock
+                            .iter_all_tabs()
+                            .find(|(_, t)| matches!(t, Tab::View3d(0)))
+                            .map(|(path, _)| path);
+                        match main.and_then(|p| self.dock.leaf_mut(p.node_path()).ok()) {
+                            Some(leaf) => leaf.append_tab(tab),
+                            None => self.dock.main_surface_mut().push_to_first_leaf(tab),
+                        }
                     } else {
                         tree.split_right(NodeIndex::root(), MAIN_SHARE, vec![tab]);
                     }
@@ -472,16 +483,16 @@ mod tests {
     #[test]
     fn slice_tabs_follow_the_slice_rows() {
         let mut l = Layout::default();
-        l.sync_slices(&[5]);
+        l.sync_slices(&[5], false);
         assert_eq!(l.tabs(), vec![Tab::View3d(0), Tab::Slice(5)]);
         // A second slice joins the first one's pane as a tab.
-        l.sync_slices(&[5, 7]);
+        l.sync_slices(&[5, 7], false);
         let (n5, _) = l.dock.find_main_surface_tab(&Tab::Slice(5)).unwrap();
         let (n7, _) = l.dock.find_main_surface_tab(&Tab::Slice(7)).unwrap();
         assert_eq!(n5, n7);
-        l.sync_slices(&[7]);
+        l.sync_slices(&[7], false);
         assert!(!l.has(Tab::Slice(5)));
-        l.sync_slices(&[]);
+        l.sync_slices(&[], false);
         assert_eq!(l.tabs(), vec![Tab::View3d(0)]);
     }
 
@@ -489,7 +500,7 @@ mod tests {
     fn presets_keep_every_tab() {
         let mut l = Layout::default();
         l.add_view3d(Camera::default());
-        l.sync_slices(&[1, 2, 3]);
+        l.sync_slices(&[1, 2, 3], false);
         for p in Preset::ALL {
             l.apply(p);
             let mut tabs = l.tabs();
@@ -514,7 +525,7 @@ mod tests {
         assert!(l.views3d.is_empty());
         assert_eq!(l.active3d, 0);
         l.dock.retain_tabs(|_| false);
-        l.sync_slices(&[]);
+        l.sync_slices(&[], false);
         assert!(l.has(Tab::View3d(0)));
     }
 
@@ -530,7 +541,7 @@ mod tests {
             ..Camera::default()
         };
         l.add_view3d(cam);
-        l.sync_slices(&[10, 12]);
+        l.sync_slices(&[10, 12], false);
         l.apply(Preset::Grid);
         // Rows 10 and 12 are at positions 1 and 3 in the file.
         let index = |id: u64| match id {

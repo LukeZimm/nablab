@@ -13,6 +13,7 @@ pub mod jobs;
 pub mod learn;
 pub mod line_integrals;
 pub mod mathview;
+pub mod mobile;
 pub mod ranges;
 pub mod render;
 pub mod scene;

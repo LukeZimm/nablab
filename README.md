@@ -23,8 +23,8 @@ It runs in the browser and as a desktop app for Windows, macOS and Linux. Built 
 - **Want to see what it can do?** Browse the **[examples](https://lukezimm.github.io/nablab/examples.html)**:
   saddles, spheres, tori, a gyroid, a Möbius strip, level curves, critical points, Lagrange multipliers and more.
   In the app they're under **Help > Examples**.
-- **In the browser:** use a recent Chrome, Edge, Firefox or Safari on a computer (phones and tablets aren't
-  supported yet). It uses WebGPU where available and WebGL 2 otherwise. Everything runs on your computer; nothing
+- **In the browser:** use a recent Chrome, Edge, Firefox or Safari, on a computer, tablet or phone. On a phone the
+  graph sits above the expressions, and a math keypad replaces the phone keyboard. It uses WebGPU where available and WebGL 2 otherwise. Everything runs on your computer; nothing
   is uploaded. Saving downloads a `.json` file, and opening asks for one.
 - **On the desktop:** download the archive for your system from the
   [releases page](https://github.com/LukeZimm/nablab/releases) (from v0.1.0), unpack it and run `nablab`

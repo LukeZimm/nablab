@@ -143,8 +143,8 @@ pub fn show(ui: &mut Ui, doc: &mut Document, st: &mut ListState) {
     });
 }
 
-/// Inserts `t` into the row being (or last) edited at its cursor, or into a new/empty row; selects the sample.
-pub fn insert(ctx: &egui::Context, doc: &mut Document, st: &mut ListState, t: &Template) {
+/// The row a toolbar or keypad key acts on: the one being (or just) edited, else an empty last row or a new one.
+pub fn target(ctx: &egui::Context, doc: &mut Document, st: &ListState) -> u64 {
     let frame = ctx.cumulative_frame_nr();
     let just_left = st
         .last_edited
@@ -154,27 +154,37 @@ pub fn insert(ctx: &egui::Context, doc: &mut Document, st: &mut ListState, t: &T
         .editing
         .or(just_left)
         .filter(|id| doc.index_of(*id).is_some());
-    let id = match target {
+    match target {
         Some(id) => id,
         None => match doc.rows.last() {
             Some(last) if last.text.trim().is_empty() => last.id,
             _ => doc.push_row(""),
         },
-    };
-    let Some(row) = doc.row_mut(id) else {
-        return;
-    };
-    let edit_id = text_edit_id(id);
-    let mut state = TextEditState::load(ctx, edit_id).unwrap_or_default();
-    let len = row.text.chars().count();
-    let (a, b) = state
+    }
+}
+
+/// The selection in a row's text field as character positions `(start, end)` (both at the end when unknown).
+pub fn selection(state: &TextEditState, text: &str) -> (usize, usize) {
+    let len = text.chars().count();
+    state
         .cursor
         .char_range()
         .map(|r| {
             let (p, s) = (r.primary.index.0.min(len), r.secondary.index.0.min(len));
             (p.min(s), p.max(s))
         })
-        .unwrap_or((len, len));
+        .unwrap_or((len, len))
+}
+
+/// Inserts `t` into the row being (or last) edited at its cursor, or into a new/empty row; selects the sample.
+pub fn insert(ctx: &egui::Context, doc: &mut Document, st: &mut ListState, t: &Template) {
+    let id = target(ctx, doc, st);
+    let Some(row) = doc.row_mut(id) else {
+        return;
+    };
+    let edit_id = text_edit_id(id);
+    let mut state = TextEditState::load(ctx, edit_id).unwrap_or_default();
+    let (a, b) = selection(&state, &row.text);
     let byte = |c: usize| {
         row.text
             .char_indices()

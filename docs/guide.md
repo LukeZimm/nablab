@@ -39,6 +39,7 @@ That's all you need to begin. The rest of this guide explains each part in more 
 - **The toolbar** under *Expressions*: buttons that insert things that are awkward to type, such as square
   roots, derivatives, integrals and sums.
 - **⌂** and **⚙** (top right of the 3D view): reset the view, and open the graph settings.
+- **On a phone** the expressions are below the graph instead; see [Phones and touch screens](#phones-and-touch-screens).
 
 ## Typing expressions
 
@@ -547,6 +548,40 @@ Try it: add the two rows above, right-click the first row's dot and choose *on e
   **Export as PNG**.
 - **Copy as LaTeX** and **Copy as text** (right-click a row's dot) copy one expression, for example to paste into
   a document.
+
+## Phones and touch screens
+
+Nablab works on phones and tablets in the browser.
+
+- **Phones** split the screen: the graph on top, the expressions below. Drag the bar between them to give either
+  more room. Turned sideways, the expressions are on the left and the graph on the right.
+- **Tablets** keep the computer layout, with touch gestures and the math keypad.
+
+**Gestures in the 3D view**
+
+| Gesture | Does |
+|---|---|
+| Drag with one finger | Rotate |
+| Pinch with two fingers | Zoom the view in or out |
+| Drag with two fingers | Pan (slide the graph through the box) |
+| Tap a surface | Pin a point there |
+| Touch and hold | Show the coordinates under your finger, without pinning |
+| Double-tap | Reset the view |
+| Touch and hold a row's coloured dot | Open the row's menu (colour, tools, integrals) |
+
+In a 2D slice view, one or two fingers pan and pinching zooms.
+
+**The math keypad.** When you tap a row to edit it, Nablab's own keypad comes up in place of the phone's keyboard:
+
+- **123:** numbers, x y z, π, θ, brackets, powers, √ and the relations.
+- **f(x):** functions, polar names (r, φ, ρ), u and v, the calculus templates (d/dx, ∂/∂y, ∇, ∫, Σ) and the integral
+  words (integrate, over, along, across, from, to).
+- **abc:** the alphabet.
+- The arrow keys on the bottom row move the cursor left and right, the hollow arrow deletes, and the return key works
+  like Enter (a new row).
+- **kbd** switches to the phone's own keyboard. The **Math keypad** button above the expressions switches back.
+
+With a physical keyboard attached, pressing any key switches to it, and the keypad stays away.
 
 ## Keyboard and mouse
 

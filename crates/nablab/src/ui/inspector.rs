@@ -177,7 +177,13 @@ pub fn hover_text(ui: &Ui, view: Rect, at: Pos2, text: &str) {
     let painter = ui.painter_at(view);
     let font = egui::FontId::proportional(12.0);
     let galley = painter.layout_no_wrap(text, font, ui.visuals().text_color());
-    let pos = view.min + (at - Pos2::ZERO) + Vec2::new(14.0, 14.0);
+    // Under a finger (D-94) the readout goes above it, where it can be seen.
+    let offset = if ui.input(|i| i.any_touches()) {
+        Vec2::new(-0.5 * galley.size().x, -48.0)
+    } else {
+        Vec2::new(14.0, 14.0)
+    };
+    let pos = view.min + (at - Pos2::ZERO) + offset;
     let r = Rect::from_min_size(pos, galley.size()).expand(4.0);
     painter.rect_filled(r, 4.0, ui.visuals().window_fill().gamma_multiply(0.95));
     painter.rect_stroke(
