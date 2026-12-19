@@ -1854,6 +1854,27 @@ fn surface_integrals_show_their_value_and_start_from_menus() {
     h.state_mut().jobs.wait_all(&|| {});
     h.run();
     h.get_by_label("= 17.77153");
+
+    // A function definition's menu: across the graph it draws (its text isn't a surface, D-93 review).
+    let mut h = harness();
+    type_expr(&mut h, "f(x, y) = x y / 20");
+    h.key_press(Key::Escape);
+    h.run();
+    h.get_by_label("Show expression 1").click_secondary();
+    h.run();
+    h.get_by_label("∬ Integrate across this surface").click();
+    h.run();
+    h.run();
+    let text = h.state().doc.rows[1].text.clone();
+    assert!(
+        text.starts_with("integrate 1 across z = ")
+            && text.ends_with(" over −10 <= x <= 10, −10 <= y <= 10"),
+        "{text}"
+    );
+    assert!(
+        h.state_mut().doc.rows[1].analysis().error().is_none(),
+        "{text}"
+    );
 }
 
 #[test]

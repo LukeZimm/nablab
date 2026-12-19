@@ -366,13 +366,20 @@ fn row_ui(
                             bound(1, 1, "1")
                         ))
                     }
-                    Some(nablab_math::Plot::Explicit { dep, .. }) if !row.text.contains('{') => {
+                    Some(nablab_math::Plot::Explicit { dep, expr }) if !row.text.contains('{') => {
                         let r = view_box.as_array();
                         let [a, b] = dep.others();
                         let n = |v: f64| crate::state::format_value(v);
+                        // A definition `f(x, y) = …` is copied as the graph `z = …` it draws.
+                        let graph = match row.analysis().statement() {
+                            Some(s) if nablab_math::defs::definition(s).is_some() => {
+                                format!("{} = {}", dep.name(), nablab_math::print::to_text(expr))
+                            }
+                            _ => row.text.trim().to_owned(),
+                        };
                         Some(format!(
                             "{} over {} <= {} <= {}, {} <= {} <= {}",
-                            row.text.trim(),
+                            graph,
                             n(r[a as usize][0]),
                             a.name(),
                             n(r[a as usize][1]),

@@ -724,7 +724,27 @@ fn draw(
                     continue;
                 }
                 let outside = c.boxes.iter().any(|b| b.eval::<f64>(&q) > 0.0);
-                let edge = p.plane_is_box && (i == 0 || j == 0 || i == n || j == n);
+                // On the edge of a plane that is the box's: cut off only if the region carries on past it (a
+                // region typed with exactly the box's limits is whole).
+                let edge = p.plane_is_box && (i == 0 || j == 0 || i == n || j == n) && {
+                    let past = |k: usize, r: [f64; 2]| -> f64 {
+                        let step = 1e-6 * (r[1] - r[0]);
+                        let at = if k == 0 { i } else { j };
+                        if at == 0 {
+                            -step
+                        } else if at == n {
+                            step
+                        } else {
+                            0.0
+                        }
+                    };
+                    let out = [q[0] + past(0, rx), q[1] + past(1, ry)];
+                    c.levels
+                        .iter()
+                        .zip(&p.key.levels)
+                        .filter(|(_, e)| !p.box_levels.contains(e))
+                        .all(|(l, _)| l.eval::<f64>(&out) <= 0.0)
+                };
                 if outside || edge {
                     out.clipped = true;
                 }
@@ -1009,6 +1029,11 @@ mod tests {
         assert_eq!(r.objects.len() - surface.len(), 2, "normal and F arrows");
         // A sphere bigger than the box is cut to it, and says so.
         let r = result("integrate 1 across boundary of x^2 + y^2 + z^2 <= 400");
+        assert!(r.clipped);
+        // A graph over exactly the box's limits (what the row menu fills in) is whole; one over more is cut.
+        let r = result("integrate 1 across z = x y / 20 over -10 <= x <= 10, -10 <= y <= 10");
+        assert!(!r.clipped);
+        let r = result("integrate 1 across z = x y / 20 over -12 <= x <= 10, -10 <= y <= 10");
         assert!(r.clipped);
         // A face that can't be solved for any axis.
         let r = result("integrate 1 across boundary of x^4 + y^4 + z^4 <= 1");

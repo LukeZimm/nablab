@@ -153,8 +153,29 @@ pub fn adaptive_1d(
 
 /// Relative accuracy asked of a single integral whose value is shown (D-92).
 const VALUE_REL_TOL: f64 = 1e-12;
-/// Most integrand evaluations for one such integral.
-const VALUE_MAX_EVALS: usize = 200_000;
+/// Most integrand evaluations for one such integral. Classifying runs on the UI thread, so this bounds the work
+/// (~25 ms for an integrand that never settles, like sin(1/x)).
+const VALUE_MAX_EVALS: usize = 50_000;
+/// The same for an integral with another integral inside: each evaluation runs the inner 64-point rule, which is
+/// itself only accurate to ~1e-9, so asking for more digits only costs time.
+const NESTED_REL_TOL: f64 = 1e-10;
+const NESTED_MAX_EVALS: usize = 4_000;
+/// Values already computed, by expression (they're constants): a row is classified again whenever any definition or
+/// slider changes, and the same integral shouldn't be recomputed every frame.
+const CACHE_SIZE: usize = 256;
+
+thread_local! {
+    static CACHE: std::cell::RefCell<std::collections::HashMap<String, f64>> =
+        std::cell::RefCell::new(std::collections::HashMap::new());
+}
+
+fn has_integral(e: &Expr) -> bool {
+    let mut found = matches!(e, Expr::Integral { .. });
+    if !found {
+        e.visit_children(&mut |c| found |= has_integral(c));
+    }
+    found
+}
 
 /// `e` with every definite integral that has number limits and no other free variable replaced by its value,
 /// computed adaptively (D-92): innermost first, so an integral whose limits depend on an outer one's variable stays
@@ -173,6 +194,10 @@ pub fn evaluate_constant_integrals(e: &Expr) -> Expr {
     {
         return e;
     }
+    let key = format!("{e:?}");
+    if let Some(v) = CACHE.with(|c| c.borrow().get(&key).copied()) {
+        return Expr::num(v);
+    }
     let number = |x: &Expr| Tape::compile(x, &[]).map(|t| t.eval::<f64>(&[]));
     let (Ok(a), Ok(b), Ok(tape)) = (number(lo), number(hi), Tape::compile(body, &[var.as_str()]))
     else {
@@ -182,13 +207,40 @@ pub fn evaluate_constant_integrals(e: &Expr) -> Expr {
         return e;
     }
     let (sign, a, b) = if a <= b { (1.0, a, b) } else { (-1.0, b, a) };
-    let (v, _) = adaptive_1d(
-        &mut |x| tape.eval::<f64>(&[x]),
-        a,
-        b,
-        VALUE_REL_TOL,
-        0.0,
-        VALUE_MAX_EVALS,
-    );
-    Expr::num(sign * v)
+    let (tol, max_evals) = if has_integral(body) {
+        (NESTED_REL_TOL, NESTED_MAX_EVALS)
+    } else {
+        (VALUE_REL_TOL, VALUE_MAX_EVALS)
+    };
+    let (v, _) = adaptive_1d(&mut |x| tape.eval::<f64>(&[x]), a, b, tol, 0.0, max_evals);
+    let v = sign * v;
+    CACHE.with(|c| {
+        let mut c = c.borrow_mut();
+        if c.len() >= CACHE_SIZE {
+            c.clear();
+        }
+        c.insert(key, v);
+    });
+    Expr::num(v)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn shown_integrals_that_never_settle_stay_quick() {
+        // REQ: D-92 (review for D-93) — classifying runs on the UI thread on every slider change, so an outer integral
+        // whose inner one never converges is cut off after a bounded amount of work, and a repeat is cached.
+        let e = crate::parse_expr("int_0^1 int_0^x sin(1/(x y)) dy dx").expect("parses");
+        let start = std::time::Instant::now();
+        let a = evaluate_constant_integrals(&e);
+        let first = start.elapsed();
+        assert!(matches!(a, Expr::Num(v) if v.is_finite()), "{a:?}");
+        // 755 ms in a release build before the cap (seconds in a debug build); ~15 ms now.
+        assert!(first.as_secs_f64() < 2.0, "{first:?}");
+        let start = std::time::Instant::now();
+        assert_eq!(evaluate_constant_integrals(&e), a);
+        assert!(start.elapsed().as_secs_f64() < 0.01, "cached");
+    }
 }

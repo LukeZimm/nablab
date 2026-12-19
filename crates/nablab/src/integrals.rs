@@ -94,8 +94,16 @@ impl IntegralJobs {
 
     #[cfg(not(target_arch = "wasm32"))]
     fn poll(&mut self, _repaint: &(impl Fn() + Send + Sync + Clone + 'static)) {
+        use std::sync::mpsc::TryRecvError;
         for slot in self.slots.values_mut() {
-            let done = slot.running.as_ref().and_then(|r| r.rx.try_recv().ok());
+            let done = slot.running.as_ref().and_then(|r| match r.rx.try_recv() {
+                Ok(v) => Some(v),
+                Err(TryRecvError::Empty) => None,
+                // The thread stopped without a value: don't show "computing…" forever.
+                Err(TryRecvError::Disconnected) => {
+                    Some(Value::Failed("the computation stopped unexpectedly".into()))
+                }
+            });
             if let Some(v) = done
                 && let Some(r) = slot.running.take()
             {
