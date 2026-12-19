@@ -44,6 +44,8 @@ fn filled(sig: &[u32]) -> bool {
 
 /// Samples per axis when looking for changes of the cross-section.
 const SAMPLES: usize = 32;
+/// Most changes of the cross-section looked for between two neighbouring samples.
+const MAX_CHANGES_PER_GAP: usize = 8;
 /// Sign-change refinement and bisection steps.
 const ROOT_STEPS: usize = 60;
 const BISECT_STEPS: usize = 40;
@@ -500,20 +502,29 @@ impl Integrator {
         }
         let mut cuts = vec![(lo, filled(&samples[0].1))];
         for w in samples.windows(2) {
-            let ((mut a, sa), (mut b, sb)) = (w[0].clone(), w[1].clone());
-            if sa == sb {
-                continue;
-            }
-            for _ in 0..BISECT_STEPS {
-                let m = 0.5 * (a + b);
-                let q = at(&mut p, m);
-                if self.signature(k, q) == sa {
-                    a = m;
-                } else {
-                    b = m;
+            let ((mut a, mut sa), (end, sb)) = (w[0].clone(), w[1].clone());
+            // Several changes can lie between two samples (a kink just before the region's edge): after each one
+            // found by bisection, carry on from it until the shape is the one at the next sample.
+            for _ in 0..MAX_CHANGES_PER_GAP {
+                if sa == sb {
+                    break;
                 }
+                let mut b = end;
+                let mut sig_b = sb.clone();
+                for _ in 0..BISECT_STEPS {
+                    let m = 0.5 * (a + b);
+                    let q = at(&mut p, m);
+                    let sm = self.signature(k, q);
+                    if sm == sa {
+                        a = m;
+                    } else {
+                        b = m;
+                        sig_b = sm;
+                    }
+                }
+                cuts.push((0.5 * (a + b), true));
+                (a, sa) = (b, sig_b);
             }
-            cuts.push((0.5 * (a + b), true));
         }
         cuts.push((hi, true));
         cuts

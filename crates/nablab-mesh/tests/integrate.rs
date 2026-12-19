@@ -126,3 +126,18 @@ fn one_dimensional_adaptive_quadrature() {
     let (v, _) = adaptive_1d(&mut |x: f64| (x - 2.0).sqrt(), 0.0, 1.0, 1e-10, 0.0, 10_000);
     assert!(v.is_nan());
 }
+
+#[test]
+fn two_changes_of_the_cross_section_between_samples_are_both_found() {
+    // REQ: D-80 — under z ≤ 1 − x², cut by y + z ≤ 2: at a fixed x near ±1 the corner y = 1 + x² (where the top
+    // switches from the parabolic cylinder to the plane) and the edge y = 2 lie between the same two samples. Both
+    // must become breakpoints, or the piece holding the corner converges slowly (this gave 6e-7 instead of ~1e-15).
+    // Stewart §16.9: ∭ 3y dV over this solid = 184/35.
+    check(
+        "3 y",
+        &["-z", "z - (1 - x^2)", "-y", "y + z - 2"],
+        false,
+        184.0 / 35.0,
+        1e-12,
+    );
+}
