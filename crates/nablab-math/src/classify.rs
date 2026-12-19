@@ -86,6 +86,13 @@ pub enum Plot {
     Region {
         bounds: Vec<Bound>,
     },
+    /// `integrate f over <region>` (D-80): `f` (Cartesian) over the region's bounds. `double` when neither uses z:
+    /// ∬_D f dA over a region D of the xy-plane, else ∭_E f dV.
+    Integral {
+        integrand: Expr,
+        bounds: Vec<Bound>,
+        double: bool,
+    },
 }
 
 /// One inequality of a region: `level(x, y, z) ≤ 0` (Cartesian), and the surface `level = 0` as a plot (explicit,
@@ -132,6 +139,8 @@ pub enum Diagnostic {
     Derivative(DiffError),
     /// `∇f`: a vector field (plotting them comes with the vector-calculus tools).
     VectorField,
+    /// `integrate … over` something that isn't a region of inequalities.
+    NotARegion,
 }
 
 impl fmt::Display for Diagnostic {
@@ -170,6 +179,10 @@ impl fmt::Display for Diagnostic {
             VectorField => write!(
                 f,
                 "∇ gives a vector field; plotting vector fields is coming later"
+            ),
+            NotARegion => write!(
+                f,
+                "After 'over', give the region with <, ≤, >, ≥, e.g. x^2 + y^2 <= 4"
             ),
         }
     }
@@ -283,6 +296,7 @@ fn classify_expanded(stmt: &Statement) -> Result<Plot, Diagnostic> {
             let (normal, offset) = plane_of(lhs, rhs).ok_or(Diagnostic::NotAPlane)?;
             Ok(Plot::Slice { normal, offset })
         }
+        Statement::Integrate { integrand, region } => classify_integral(integrand, region),
         Statement::Relations(chains) => match chains.as_slice() {
             [one] => classify_chain(one),
             [a, b] => line_of(a, b),
@@ -407,6 +421,40 @@ fn classify_region(chain: &Chain) -> Result<Plot, Diagnostic> {
         return Err(Diagnostic::AlwaysTrue);
     }
     Ok(Plot::Region { bounds })
+}
+
+/// `integrate f over <region>` (D-80).
+fn classify_integral(integrand: &Expr, region: &[Chain]) -> Result<Plot, Diagnostic> {
+    let mut bounds = Vec::new();
+    for c in region {
+        if !c.is_relation() || c.rest.iter().any(|(r, _)| *r == Rel::Eq) {
+            return Err(Diagnostic::NotARegion);
+        }
+        match classify_region(c) {
+            Ok(Plot::Region { bounds: b }) => bounds.extend(b),
+            // `0 <= 1`: holds everywhere.
+            Err(Diagnostic::AlwaysTrue) => {}
+            Err(e) => return Err(e),
+            Ok(_) => return Err(Diagnostic::NotARegion),
+        }
+    }
+    if bounds.is_empty() {
+        return Err(Diagnostic::NotARegion);
+    }
+    if matches!(integrand, Expr::Tuple(_)) {
+        return Err(Diagnostic::VectorArithmetic);
+    }
+    let vars = integrand.free_vars();
+    check_vars(&vars, false)?;
+    let integrand = to_cartesian(integrand);
+    let uses_z = |e: &Expr| e.free_vars().contains("z");
+    let double = !uses_z(&integrand) && !bounds.iter().any(|b| uses_z(&b.level));
+    Tape::compile(&integrand, &["x", "y", "z"])?;
+    Ok(Plot::Integral {
+        integrand,
+        bounds,
+        double,
+    })
 }
 
 /// `(…, …, …) {cond}…`: a tuple followed by restrictions, with the restrictions moved into each component (so a

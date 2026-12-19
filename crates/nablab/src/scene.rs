@@ -4,7 +4,7 @@
 use std::sync::Arc;
 
 use eframe::egui::Color32;
-use nablab_math::{Plot, classify::Range};
+use nablab_math::{Axis, Bound, Expr, Plot, classify::Range};
 use nablab_mesh::{Domain, SurfaceMesh};
 
 use crate::jobs::{MeshJobs, MeshKey, MeshSettings};
@@ -25,6 +25,87 @@ pub const POINT_DIAMETER_PT: f32 = 9.0;
 /// Regions are drawn at this fraction of their row's opacity, so the shell and caps read as see-through material
 /// (D-76).
 pub const REGION_OPACITY: f32 = 0.5;
+/// Scene and mesh-job id of the part of a double integral's solid below z = 0 (D-80): this bit plus the row id.
+pub const NEGATIVE_PART_BIT: u64 = 1 << 59;
+
+/// What an integral row draws (D-80): a triple integral its region; a double integral the solid between z = 0 and
+/// z = f over D, split into the part above z = 0 (`f ≥ 0`, first) and the part below (`f ≤ 0`).
+pub fn integral_solids(integrand: &Expr, bounds: &[Bound], double: bool) -> Vec<Plot> {
+    if !double {
+        return vec![Plot::Region {
+            bounds: bounds.to_vec(),
+        }];
+    }
+    let z = Expr::var("z");
+    let plane = |e: &Expr| Plot::Explicit {
+        dep: Axis::Z,
+        expr: e.clone(),
+    };
+    let with = |a: Expr, b: Expr, a_surface: Plot, b_surface: Plot| {
+        let mut out = bounds.to_vec();
+        out.push(Bound {
+            level: a,
+            surface: a_surface,
+            strict: false,
+        });
+        out.push(Bound {
+            level: b,
+            surface: b_surface,
+            strict: false,
+        });
+        Plot::Region { bounds: out }
+    };
+    let zero = Expr::num(0.0);
+    vec![
+        // 0 ≤ z ≤ f
+        with(
+            Expr::neg(z.clone()),
+            Expr::sub(z.clone(), integrand.clone()),
+            plane(&zero),
+            plane(integrand),
+        ),
+        // f ≤ z ≤ 0
+        with(
+            z.clone(),
+            Expr::sub(integrand.clone(), z),
+            plane(&zero),
+            plane(integrand),
+        ),
+    ]
+}
+
+/// The colour of the part of a double integral below z = 0: the row colour's opposite hue (D-80).
+pub fn negative_color(c: Color32) -> Color32 {
+    let mut h = eframe::egui::ecolor::Hsva::from(c);
+    h.h = (h.h + 0.5).fract();
+    h.into()
+}
+
+/// The integral rows' values to compute (D-80).
+pub fn wanted_integrals(doc: &mut Document) -> Vec<(u64, crate::integrals::IntegralKey)> {
+    let ranges = doc.view_box.as_array();
+    let mut out = Vec::new();
+    for r in &mut doc.rows {
+        let id = r.id;
+        if let Some(Plot::Integral {
+            integrand,
+            bounds,
+            double,
+        }) = r.analysis().plot()
+        {
+            out.push((
+                id,
+                crate::integrals::IntegralKey {
+                    integrand: integrand.clone(),
+                    levels: bounds.iter().map(|b| b.level.clone()).collect(),
+                    double: *double,
+                    ranges,
+                },
+            ));
+        }
+    }
+    out
+}
 
 /// -y and -z contours for implicit surfaces.
 pub fn mesh_settings(view_box: &ViewBox, plot: &Plot) -> Option<MeshSettings> {
@@ -146,6 +227,27 @@ pub fn resolve_ranges(
                 })
                 .collect::<Result<_, String>>()?,
         },
+        Plot::Integral {
+            integrand,
+            bounds,
+            double,
+        } => {
+            let Plot::Region { bounds } = resolve_ranges(
+                &Plot::Region {
+                    bounds: bounds.clone(),
+                },
+                &Default::default(),
+                view_box,
+            )?
+            else {
+                unreachable!("a region resolves to a region")
+            };
+            Plot::Integral {
+                integrand: integrand.clone(),
+                bounds,
+                double: *double,
+            }
+        }
         other => other.clone(),
     })
 }
@@ -195,19 +297,38 @@ pub fn wanted(doc: &mut Document) -> Vec<(u64, MeshKey)> {
     doc.rows
         .iter_mut()
         .filter(|r| r.visible)
-        .filter_map(|r| {
+        .flat_map(|r| {
             let id = r.id;
-            let plot = r.analysis().plot()?.clone();
-            let plot = resolve_ranges(&plot, &r.bounds, &view_box).ok()?;
-            let settings = mesh_settings(&view_box, &plot)?;
-            Some((
-                id,
-                MeshKey {
-                    plot,
-                    domain,
-                    settings,
-                },
-            ))
+            let Some(plot) = r.analysis().plot().cloned() else {
+                return Vec::new();
+            };
+            let Ok(plot) = resolve_ranges(&plot, &r.bounds, &view_box) else {
+                return Vec::new();
+            };
+            let plots = match &plot {
+                Plot::Integral {
+                    integrand,
+                    bounds,
+                    double,
+                } => integral_solids(integrand, bounds, *double),
+                _ => vec![plot],
+            };
+            plots
+                .into_iter()
+                .enumerate()
+                .filter_map(|(i, plot)| {
+                    let settings = mesh_settings(&view_box, &plot)?;
+                    let id = if i == 0 { id } else { id | NEGATIVE_PART_BIT };
+                    Some((
+                        id,
+                        MeshKey {
+                            plot,
+                            domain,
+                            settings,
+                        },
+                    ))
+                })
+                .collect()
         })
         .collect()
 }
@@ -325,7 +446,8 @@ pub fn overlay(
 pub fn objects(doc: &mut Document, jobs: &MeshJobs) -> Vec<SceneObject> {
     let view_box = doc.view_box;
     let lit = doc.display.lit;
-    doc.rows
+    let mut out = doc
+        .rows
         .iter_mut()
         .filter(|r| r.visible)
         .filter_map(|r| {
@@ -385,7 +507,36 @@ pub fn objects(doc: &mut Document, jobs: &MeshJobs) -> Vec<SceneObject> {
                 x_ray: false,
             })
         })
-        .collect()
+        .collect::<Vec<_>>();
+    // The part of a double integral's solid below z = 0, in the opposite colour (D-80).
+    for r in doc.rows.iter_mut().filter(|r| r.visible) {
+        if !matches!(
+            r.analysis().plot(),
+            Some(Plot::Integral { double: true, .. })
+        ) {
+            continue;
+        }
+        let id = r.id | NEGATIVE_PART_BIT;
+        let Some(ready) = jobs.ready(id).filter(|m| !m.mesh.is_empty()) else {
+            continue;
+        };
+        let color = negative_color(r.color);
+        let (scale, offset) = view_box.frame_to_box(&ready.key.domain.ranges);
+        out.push(SceneObject {
+            id,
+            generation: ready.generation,
+            mesh: ready.mesh.clone(),
+            scale: scale.map(|v| v as f32),
+            offset: offset.map(|v| v as f32),
+            fill: straight(color, (REGION_OPACITY * r.opacity).clamp(0.0, 1.0)),
+            line: line_color(color),
+            line_width: 1.0,
+            lit: r.lit(true),
+            show_lines: r.show_lines,
+            x_ray: false,
+        });
+    }
+    out
 }
 
 #[cfg(test)]
@@ -535,5 +686,43 @@ mod tests {
                 + (f64::from(q[k]) + 1.0) * 0.5 * doc.view_box.ranges[k].width()
         });
         assert!((world[0] - 1.0).abs() < 1e-5 && (world[2] - 3.0).abs() < 1e-5);
+    }
+
+    #[test]
+    fn integral_rows_draw_their_solid_and_get_a_value() {
+        // REQ: D-80 — ∬ x y over a square: the solid above z = 0 in the row colour and the one below in the
+        // opposite hue; the value (0) is computed in the background. A triple integral draws its region only.
+        let mut doc = Document::default();
+        doc.rows[0].text = "integrate x y over -2 <= x <= 2, 0 <= y <= 2".into();
+        let triple = doc.push_row("integrate z over x^2 + y^2 + z^2 <= 9 {z >= 0}");
+        doc.sync_env();
+        let id = doc.rows[0].id;
+        let w = wanted(&mut doc);
+        let ids: Vec<u64> = w.iter().map(|(i, _)| *i).collect();
+        assert_eq!(ids, [id, id | NEGATIVE_PART_BIT, triple]);
+        assert!(w.iter().all(|(_, k)| matches!(k.plot, Plot::Region { .. })));
+        let mut jobs = MeshJobs::default();
+        let ints = wanted_integrals(&mut doc);
+        assert_eq!(ints.len(), 2);
+        assert!(ints[0].1.double && !ints[1].1.double);
+        jobs.integrals.update(&ints, &|| {});
+        jobs.update(&w, &|| {});
+        jobs.wait_all(&|| {});
+        let value = |id| match jobs.integrals.value(id) {
+            (Some(crate::integrals::Value::Done(e)), false) => e.value,
+            other => panic!("{other:?}"),
+        };
+        assert!(value(id).abs() < 1e-9);
+        assert!((value(triple) - 81.0 * std::f64::consts::PI / 4.0).abs() < 1e-6);
+        let objs = objects(&mut doc, &jobs);
+        let neg = objs
+            .iter()
+            .find(|o| o.id == id | NEGATIVE_PART_BIT)
+            .expect("the part below z = 0");
+        let pos = objs.iter().find(|o| o.id == id).expect("the part above");
+        assert_ne!(neg.fill[..3], pos.fill[..3]);
+        // Below z = 0 means x y < 0: x < 0 here.
+        let below = neg.mesh.world_triangles().flatten().all(|p| p[2] <= 1e-9);
+        assert!(below);
     }
 }

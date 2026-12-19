@@ -43,6 +43,8 @@ pub fn text_edit_id(row: u64) -> Id {
 
 enum Action {
     InsertAfter(usize),
+    /// A new integral row over this region text, after row `usize` (D-80).
+    Integrate(usize, String),
     Remove(u64, usize),
     Move(usize, isize),
     /// Add sliders for these names below the row (D-57); `then_new_row`: Enter was pressed.
@@ -67,6 +69,16 @@ pub fn show(
             {
                 let id = doc.push_row("");
                 st.edit(id);
+            }
+            if ui
+                .button("∬ Integrate")
+                .on_hover_text(
+                    "Add an integral over a region: integrate f over x^2 + y^2 <= 4 (or right-click a \
+                     region's dot: Integrate over this region)",
+                )
+                .clicked()
+            {
+                crate::ui::toolbar::new_integral(ui.ctx(), doc, st, None, "");
             }
         });
     });
@@ -103,6 +115,9 @@ pub fn show(
         Some(Action::InsertAfter(i)) => {
             let id = doc.insert_row(i + 1, "");
             st.edit(id);
+        }
+        Some(Action::Integrate(i, region)) => {
+            crate::ui::toolbar::new_integral(ui.ctx(), doc, st, Some(i), &region);
         }
         Some(Action::Remove(id, i)) => {
             doc.remove_row(id);
@@ -244,6 +259,17 @@ fn row_ui(
                 if explicit {
                     tools_menu(ui, &mut row.tools, &candidates);
                 }
+                if matches!(row.analysis().plot(), Some(nablab_math::Plot::Region { .. })) {
+                    ui.separator();
+                    if ui
+                        .button("∬ Integrate over this region")
+                        .on_hover_text("Adds a row: integrate 1 over this region (type the function in place of 1)")
+                        .clicked()
+                    {
+                        action = Some(Action::Integrate(i, row.text.trim().to_owned()));
+                        ui.close();
+                    }
+                }
                 // Copy the expression (REQ: IN-7, D-17).
                 if let Analysis::Parsed { statement, .. } = row.analysis() {
                     let latex = statement_to_latex(statement);
@@ -347,6 +373,7 @@ fn row_ui(
                             display, statement, ..
                         } => {
                             let text = statement_to_text(statement);
+                            let value = integral_value(jobs, id, statement);
                             // Long expressions scroll sideways instead of widening the panel.
                             egui::ScrollArea::horizontal()
                                 .id_salt(("row_math", id))
@@ -357,6 +384,11 @@ fn row_ui(
                                     resp.widget_info(|| {
                                         egui::WidgetInfo::labeled(egui::Role::Label, true, &text)
                                     });
+                                    // An integral's value follows it (D-80).
+                                    if let Some((v, fresh)) = value {
+                                        let t = RichText::new(format!("= {v}")).size(17.0);
+                                        ui.add(egui::Label::new(if fresh { t } else { t.weak() }));
+                                    }
                                     resp.on_hover_cursor(egui::CursorIcon::Text).clicked()
                                 })
                                 .inner
@@ -774,6 +806,36 @@ fn bounds_editor(ui: &mut Ui, id: u64, plot: &nablab_math::Plot, bounds: &mut [[
     }
 }
 
+/// The value of an integral row as shown after it, to 7 significant digits ("…" until the first one is ready), and
+/// whether it is up to date.
+fn integral_value(
+    jobs: &MeshJobs,
+    id: u64,
+    statement: &nablab_math::Statement,
+) -> Option<(String, bool)> {
+    use crate::integrals::Value;
+    if !matches!(statement, nablab_math::Statement::Integrate { .. }) {
+        return None;
+    }
+    let (value, busy) = jobs.integrals.value(id);
+    Some(match value {
+        Some(Value::Done(e)) if e.value.is_finite() => {
+            (crate::state::format_value(round_sig(e.value, 7)), !busy)
+        }
+        Some(Value::Done(_)) => ("undefined".into(), !busy),
+        _ => ("…".into(), false),
+    })
+}
+
+/// `v` rounded to `digits` significant digits.
+pub fn round_sig(v: f64, digits: i32) -> f64 {
+    if v == 0.0 || !v.is_finite() {
+        return v;
+    }
+    let scale = 10f64.powi(digits - 1 - v.abs().log10().floor() as i32);
+    (v * scale).round() / scale
+}
+
 /// Backspace deletes a row only if it was already empty before the key press (so deleting the last character
 /// doesn't also delete the row).
 fn resp_was_empty(ui: &Ui, id: u64) -> bool {
@@ -822,6 +884,25 @@ pub fn status_text(p: &nablab_math::Plot, jobs: &MeshJobs, id: u64) -> (String, 
             None if jobs.busy(id) => Some("meshing…"),
             _ => None,
         },
+        Plot::Integral { .. } => {
+            use crate::integrals::Value;
+            match jobs.integrals.value(id) {
+                (_, true) => Some("computing…"),
+                (Some(Value::Done(e)), false) if e.value.is_nan() => {
+                    return (
+                        format!("⚠ {kind}: the function is undefined somewhere in the region"),
+                        true,
+                    );
+                }
+                (Some(Value::Done(e)), false) if e.reaches_box => {
+                    Some("the region reaches the edge of the box: this is the part inside")
+                }
+                (Some(Value::Failed(e)), false) => {
+                    return (format!("⚠ {e}"), true);
+                }
+                _ => None,
+            }
+        }
         Plot::Point(_) => None,
         Plot::Line { .. } => None,
         Plot::Slice { .. } => None,

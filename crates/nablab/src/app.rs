@@ -356,6 +356,12 @@ impl NablabApp {
         self.jobs.finish_outdated = animating || self.list.sliding;
         let wanted = scene::wanted(&mut self.doc);
         let ctx = ui.ctx().clone();
+        let integrals = scene::wanted_integrals(&mut self.doc);
+        let repaint = {
+            let ctx = ctx.clone();
+            move || ctx.request_repaint()
+        };
+        self.jobs.integrals.update(&integrals, &repaint);
         self.jobs.update(&wanted, &move || ctx.request_repaint());
         self.inspector.update(&mut self.doc, &self.jobs);
         self.slicer.update(&mut self.doc, &self.jobs);

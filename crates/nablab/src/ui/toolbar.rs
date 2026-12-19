@@ -100,6 +100,36 @@ pub const TEMPLATES: [Template; 10] = [
     },
 ];
 
+/// Starts an integral row (D-80): `integrate 1 over <region>` after row `after` (or in a new/empty row at the
+/// end), with the `1` selected so typing replaces it with the function.
+pub fn new_integral(
+    ctx: &egui::Context,
+    doc: &mut Document,
+    st: &mut ListState,
+    after: Option<usize>,
+    region: &str,
+) {
+    let text = format!("integrate 1 over {region}");
+    let id = match after {
+        Some(i) => doc.insert_row(i + 1, &text),
+        None => match doc.rows.last_mut() {
+            Some(last) if last.text.trim().is_empty() => {
+                last.text = text;
+                last.id
+            }
+            _ => doc.push_row(&text),
+        },
+    };
+    let start = "integrate ".chars().count();
+    let range = CCursorRange::two(CCursor::new(start), CCursor::new(start + 1));
+    let edit_id = text_edit_id(id);
+    let mut state = TextEditState::load(ctx, edit_id).unwrap_or_default();
+    state.cursor.set_char_range(Some(range));
+    state.store(ctx, edit_id);
+    st.edit(id);
+    st.pending_selection = Some((id, range, 2));
+}
+
 /// The toolbar row.
 pub fn show(ui: &mut Ui, doc: &mut Document, st: &mut ListState) {
     ui.horizontal_wrapped(|ui| {

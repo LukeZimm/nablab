@@ -118,6 +118,8 @@ const FRAME_BUDGET_MS: f64 = 10.0;
 #[derive(Default)]
 pub struct MeshJobs {
     slots: HashMap<u64, Slot>,
+    /// Values of integral rows (D-80), computed the same way.
+    pub integrals: crate::integrals::IntegralJobs,
     /// While a slider moves (D-60): let a job for outdated inputs finish before starting one for the latest, so
     /// slow surfaces still update now and then instead of restarting every frame.
     pub finish_outdated: bool,
@@ -317,11 +319,12 @@ impl MeshJobs {
     #[cfg(not(target_arch = "wasm32"))]
     pub fn wait_all(&mut self, repaint: &(impl Fn() + Send + Sync + Clone + 'static)) {
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
-        while self.slots.values().any(|s| s.running.is_some())
+        while (self.slots.values().any(|s| s.running.is_some()) || self.integrals.busy())
             && std::time::Instant::now() < deadline
         {
             std::thread::sleep(std::time::Duration::from_millis(2));
             self.poll(repaint);
+            self.integrals.poll_now();
         }
     }
 }

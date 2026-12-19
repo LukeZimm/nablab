@@ -32,6 +32,17 @@ pub fn statement_to_text(s: &Statement) -> String {
             .collect::<Vec<_>>()
             .join(", "),
         Statement::Slice(c) => format!("slice {}", chain_to_text(c)),
+        Statement::Integrate { integrand, region } => {
+            format!(
+                "integrate {} over {}",
+                to_text(integrand),
+                region
+                    .iter()
+                    .map(chain_to_text)
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            )
+        }
     }
 }
 
@@ -200,6 +211,15 @@ pub fn statement_to_latex(s: &Statement) -> String {
             .collect::<Vec<_>>()
             .join(", "),
         Statement::Slice(c) => format!("\\operatorname{{slice}} {}", chain_to_latex(c)),
+        Statement::Integrate { integrand, region } => format!(
+            "\\int_{{{}}} {}",
+            region
+                .iter()
+                .map(chain_to_latex)
+                .collect::<Vec<_>>()
+                .join(", "),
+            to_latex(integrand)
+        ),
     }
 }
 

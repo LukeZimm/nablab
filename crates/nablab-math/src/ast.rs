@@ -139,6 +139,9 @@ pub enum Statement {
     Relations(Vec<Chain>),
     /// `slice <plane>`
     Slice(Chain),
+    /// `integrate <f> over <region>` (D-80): the integral of `f` over the region where every chain (comma-separated
+    /// inequalities) holds.
+    Integrate { integrand: Expr, region: Vec<Chain> },
 }
 
 // Builder functions named after the operation they build (not operator overloads).

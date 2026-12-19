@@ -55,6 +55,9 @@ pub enum BigSym {
     Sum,
     Prod,
     Int,
+    /// ∬ and ∭ over a region (D-80): the region goes under the sign.
+    Iint,
+    Iiint,
 }
 
 impl BigSym {
@@ -63,6 +66,8 @@ impl BigSym {
             BigSym::Sum => '∑',
             BigSym::Prod => '∏',
             BigSym::Int => '∫',
+            BigSym::Iint => '∬',
+            BigSym::Iiint => '∭',
         }
     }
 }
@@ -493,7 +498,40 @@ pub fn statement_node(s: &Statement) -> Node {
             row(items)
         }
         Statement::Slice(c) => row(vec![upright("slice"), Node::Space(0.4), chain_node(c)]),
+        Statement::Integrate { integrand, region } => {
+            let triple = integral_is_triple(integrand, region);
+            let mut lower = Vec::new();
+            for (i, c) in region.iter().enumerate() {
+                if i > 0 {
+                    lower.push(text(",", TextKind::Punct));
+                    lower.push(Node::Space(0.2));
+                }
+                lower.push(chain_node(c));
+            }
+            row(vec![
+                Node::BigOp {
+                    sym: if triple { BigSym::Iiint } else { BigSym::Iint },
+                    lower: Some(Box::new(row(lower))),
+                    upper: None,
+                },
+                Node::Space(0.1),
+                at(integrand, P_MUL),
+                Node::Space(0.17),
+                upright("d"),
+                var_node(if triple { "V" } else { "A" }),
+            ])
+        }
     }
+}
+
+/// Whether `integrate f over …` is a triple integral as written: z (or spherical ρ, φ) appears anywhere. (The
+/// classifier decides the same way after definitions are written out.)
+pub fn integral_is_triple(integrand: &Expr, region: &[Chain]) -> bool {
+    let three = |e: &Expr| {
+        let v = e.free_vars();
+        ["z", "rho", "phi"].iter().any(|n| v.contains(*n))
+    };
+    three(integrand) || region.iter().flat_map(Chain::exprs).any(three)
 }
 
 #[cfg(test)]

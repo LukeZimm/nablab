@@ -52,6 +52,10 @@ pub fn statement_has_derivatives(s: &Statement) -> bool {
     let chains: Vec<&Chain> = match s {
         Statement::Relations(cs) => cs.iter().collect(),
         Statement::Slice(c) => vec![c],
+        Statement::Integrate { integrand, region } => {
+            return has_derivatives(integrand)
+                || region.iter().any(|c| c.exprs().any(has_derivatives));
+        }
     };
     chains.iter().any(|c| c.exprs().any(has_derivatives))
 }
@@ -88,6 +92,10 @@ pub fn expand_statement(s: &Statement) -> Result<Statement, DiffError> {
             Statement::Relations(cs.iter().map(chain).collect::<Result<_, _>>()?)
         }
         Statement::Slice(c) => Statement::Slice(chain(c)?),
+        Statement::Integrate { integrand, region } => Statement::Integrate {
+            integrand: expand_derivatives(integrand)?,
+            region: region.iter().map(chain).collect::<Result<_, _>>()?,
+        },
     })
 }
 

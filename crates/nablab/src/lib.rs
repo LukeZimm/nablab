@@ -6,6 +6,7 @@ pub mod examples;
 pub mod export;
 pub mod file;
 pub mod inspect;
+pub mod integrals;
 pub mod intersections;
 pub mod jobs;
 pub mod learn;

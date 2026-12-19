@@ -355,7 +355,7 @@ impl<M: Measurer> Layout<'_, M> {
         s: f32,
     ) -> LBox<M::Text> {
         let scale = match sym {
-            BigSym::Int => k::BIG_INT,
+            BigSym::Int | BigSym::Iint | BigSym::Iiint => k::BIG_INT,
             _ => k::BIG_SUM,
         };
         let mut glyph = self.text(&sym.char().to_string(), s * scale);

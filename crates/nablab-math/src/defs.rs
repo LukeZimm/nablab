@@ -559,6 +559,13 @@ pub fn resolve(s: &Statement, env: &Env) -> Result<Resolved, ResolveError> {
     };
     let statement = match s {
         Statement::Slice(c) => Statement::Slice(map(c, &step)?),
+        Statement::Integrate { integrand, region } => Statement::Integrate {
+            integrand: step(integrand)?,
+            region: region
+                .iter()
+                .map(|c| map(c, &step))
+                .collect::<Result<_, _>>()?,
+        },
         Statement::Relations(cs) => {
             Statement::Relations(cs.iter().map(|c| map(c, &step)).collect::<Result<_, _>>()?)
         }
@@ -566,6 +573,13 @@ pub fn resolve(s: &Statement, env: &Env) -> Result<Resolved, ResolveError> {
     let mut names = BTreeSet::new();
     match &statement {
         Statement::Slice(c) => c.exprs().for_each(|e| names.extend(e.free_vars())),
+        Statement::Integrate { integrand, region } => {
+            names.extend(integrand.free_vars());
+            region
+                .iter()
+                .flat_map(Chain::exprs)
+                .for_each(|e| names.extend(e.free_vars()));
+        }
         Statement::Relations(cs) => cs
             .iter()
             .flat_map(Chain::exprs)

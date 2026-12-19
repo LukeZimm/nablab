@@ -24,6 +24,7 @@ fn kind(src: &str) -> String {
         Ok(Plot::Slice { .. }) => "slice".into(),
         Ok(Plot::Value(_)) => "value".into(),
         Ok(Plot::Region { bounds }) => format!("region-{}", bounds.len()),
+        Ok(Plot::Integral { double, .. }) => format!("integral-{}", if double { 2 } else { 3 }),
         Err(d) => format!("error: {d:?}"),
     }
 }
@@ -246,4 +247,45 @@ fn inequalities_are_regions() {
     let b = region("z <= 4 - x^2 - y^2 {x^2 = 1}");
     assert_eq!(b.len(), 1);
     assert!(level_at(&b[0], [0.0, 0.0, 0.0]).is_nan());
+}
+
+#[test]
+fn integrals_over_regions() {
+    // REQ: D-80 — `integrate f over <region>`: comma-separated inequalities make the region; no z anywhere → a
+    // double integral, else triple; polar forms are made Cartesian; the text form reads back the same.
+    let integral = |src: &str| match plot(src) {
+        Ok(Plot::Integral {
+            integrand,
+            bounds,
+            double,
+        }) => (integrand, bounds, double),
+        other => panic!("{src}: {other:?}"),
+    };
+    let (_, b, double) = integral("integrate x^2 + y^2 over x^2 + y^2 <= 4");
+    assert!(double && b.len() == 1);
+    let (_, b, double) = integral("integrate x y over 0 <= x <= 1, 0 <= y <= x");
+    assert!(double && b.len() == 4);
+    let (_, b, double) = integral("integrate 1 over 0 <= z <= 4 - x^2 - y^2");
+    assert!(!double && b.len() == 2);
+    let (_, _, double) = integral("integrate z over x^2 + y^2 + z^2 <= 9 {z >= 0}");
+    assert!(!double);
+    let (f, _, double) = integral("integrate r^2 over r <= 2");
+    assert!(double);
+    assert!(!f.free_vars().contains("r"), "{f:?}");
+    for src in [
+        "integrate x^2 + y^2 over x^2 + y^2 <= 4",
+        "integrate x * y over 0 <= x <= 1, 0 <= y <= x",
+    ] {
+        let s = parse_statement(src).unwrap();
+        assert_eq!(nablab_math::print::statement_to_text(&s), src);
+    }
+    // Errors: a region needs inequalities; 'over' is required; parameters t, u, v aren't allowed.
+    assert_eq!(plot("integrate x over x = 1"), Err(Diagnostic::NotARegion));
+    assert_eq!(plot("integrate x over x"), Err(Diagnostic::NotARegion));
+    assert!(parse_statement("integrate x y").is_err());
+    assert!(parse_statement("z = integrate x").is_err());
+    assert!(matches!(
+        plot("integrate t over x <= 1"),
+        Err(Diagnostic::ParameterOutsideTuple(_))
+    ));
 }

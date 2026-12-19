@@ -195,6 +195,13 @@ fn inline_functions(s: &Statement, is_definition: bool, env: &Env) -> Option<Sta
     };
     Some(match s {
         Statement::Slice(c) => Statement::Slice(chain(c, false)?),
+        Statement::Integrate { integrand, region } => Statement::Integrate {
+            integrand: inline(integrand, env).ok()?,
+            region: region
+                .iter()
+                .map(|c| chain(c, false))
+                .collect::<Option<_>>()?,
+        },
         Statement::Relations(cs) => Statement::Relations(
             cs.iter()
                 .map(|c| chain(c, is_definition))
@@ -220,6 +227,8 @@ pub fn plot_kind(p: &Plot) -> String {
         Plot::Slice { .. } => "slice plane".into(),
         Plot::Value(v) => format!("= {}", format_value(*v)),
         Plot::Region { .. } => "region".into(),
+        Plot::Integral { double: true, .. } => "double integral".into(),
+        Plot::Integral { double: false, .. } => "triple integral".into(),
     }
 }
 

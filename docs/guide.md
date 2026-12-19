@@ -367,6 +367,34 @@ z = sum_{n=1}^{5} sin(n x)/n
 
 Use **∫**, **Σ** and **Π** in the toolbar to insert these. Sums and products need whole-number limits.
 
+### Double and triple integrals
+
+To integrate over a region, you don't need to work out the limits. Write the function, the word `over`, and the
+region as inequalities, the same way as a [region](#regions-inequalities):
+
+```nablab
+integrate x^2 + y^2 over x^2 + y^2 <= 4
+```
+
+The row shows the integral (∬ or ∭, with the region under the sign) and its value, here 25.13274 (that's 8π).
+
+- **Double or triple:** if neither the function nor the region uses z, it's a double integral ∬ f dA over a
+  region of the xy-plane. Nablab draws the solid between the floor (z = 0) and the surface z = f, so the value
+  is its volume. Where f is negative, the solid hangs below the floor in a second colour and counts as negative.
+- Otherwise it's a triple integral ∭ f dV, and Nablab draws the region. `integrate 1 over …` gives its volume.
+- **Several conditions:** separate them with commas, for example a triangle:
+
+```nablab
+integrate x y over 0 <= x <= 1, 0 <= y <= x
+```
+
+- **Easier ways to start one:** the **∬ Integrate** button at the top of the list adds `integrate 1 over`, ready for
+  you to type the function in place of the 1. Or right-click a region's coloured dot and choose **∬ Integrate
+  over this region**: the region is filled in for you.
+- Cylindrical and spherical letters work too: `integrate z over rho <= 3 {z >= 0}` (half a ball).
+- If the region goes past the edge of the box, the value is for the part inside the box, and the row says so.
+  Make the box bigger (Alt+scroll, or type the axis ranges) to include all of it.
+
 ## Learning tools
 
 ### At a point

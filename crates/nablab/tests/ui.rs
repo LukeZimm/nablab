@@ -1650,3 +1650,57 @@ fn typing_an_inequality_draws_a_region() {
     type_expr(&mut h, "0 <= z = 1");
     h.get_by_label_contains("not =");
 }
+
+#[test]
+fn integrals_show_their_value_and_start_from_buttons() {
+    // REQ: D-80 — a typed integral shows ∬ … = value; the ∬ Integrate button starts a row with the function
+    // selected; a region's menu starts one over that region.
+    let mut h = harness();
+    type_expr(&mut h, "integrate x^2 + y^2 over x^2 + y^2 <= 4");
+    h.key_press(Key::Escape);
+    h.run();
+    h.get_by_label_contains("double integral");
+    h.state_mut().jobs.wait_all(&|| {});
+    h.run();
+    h.get_by_label("= 25.13274");
+
+    // The button: a new row "integrate 1 over " with the 1 selected, so typing replaces it.
+    h.get_by_label("∬ Integrate").click();
+    h.run();
+    h.run();
+    let st = h.state();
+    let row = st.doc.rows.last().unwrap();
+    assert_eq!(st.list.editing, Some(row.id));
+    assert!(row.text.starts_with("integrate 1 over"), "{}", row.text);
+    type_expr(&mut h, "x");
+    assert!(
+        h.state()
+            .doc
+            .rows
+            .last()
+            .unwrap()
+            .text
+            .starts_with("integrate x over"),
+        "{}",
+        h.state().doc.rows.last().unwrap().text
+    );
+
+    // A region's menu.
+    let mut h = harness();
+    type_expr(&mut h, "x^2 + y^2 + z^2 <= 9");
+    h.key_press(Key::Escape);
+    h.run();
+    h.get_by_label("Show expression 1").click_secondary();
+    h.run();
+    h.get_by_label("∬ Integrate over this region").click();
+    h.run();
+    h.run();
+    let texts: Vec<String> = h.state().doc.rows.iter().map(|r| r.text.clone()).collect();
+    assert_eq!(
+        texts,
+        [
+            "x^2 + y^2 + z^2 <= 9",
+            "integrate 1 over x^2 + y^2 + z^2 <= 9"
+        ]
+    );
+}

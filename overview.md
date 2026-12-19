@@ -7,7 +7,7 @@
 > decisions, structure, or status. The owner (Luke) has final say on all design decisions — agents
 > **propose** (options + pros/cons + ★ recommendation) and record the owner's choice in §12 before implementing.
 
-Last updated: 2026-12-18 · Phase: **owner feedback on intersections and rows (D-77), inequality regions (D-75, D-76), intersections (D-71, D-72) and 3D zoom (D-69, D-70) done, not yet deployed; v0.1.0 released (D-68): M10 done; sliders & user functions (D-55…D-60); accessibility pass (D-56, D-62); owner review of the defaults (D-66, D-67)**
+Last updated: 2026-12-18 · Phase: **double & triple integrals over regions (D-80, D-81), owner feedback on intersections and rows (D-77), inequality regions (D-75, D-76), intersections (D-71, D-72) and 3D zoom (D-69, D-70) done, not yet deployed; v0.1.0 released (D-68): M10 done; sliders & user functions (D-55…D-60); accessibility pass (D-56, D-62); owner review of the defaults (D-66, D-67)**
 
 ---
 
@@ -73,13 +73,14 @@ Non-goals (for now, unless owner changes them)
 | Slices & docking (M7) | ✅ `slice <plane>` rows: translucent plane + darker slice curves in 3D, offset slider (↺ reset), 2D slice view (pan/zoom/double-click fit, grid, real axis names when axis-aligned) with projection modes *slice only* / *shadow* (projected triangles + silhouette; curves projected) / *contours* (~10 parallel slices, fainter with distance). Marching squares on an interval-pruned 2D lattice; parametric surfaces contoured in (u, v); curve–plane crossings as points. Docking (egui_dock, D-37): views are tabs that can be split, re-arranged or dragged out into floating windows; View menu: *New 3D view* (own camera) and presets *Side by side / Stacked / Grid (2×2) / All in tabs*; the layout and extra cameras are saved in the graph file. 208 tests |
 | Intersections (D-71, D-72) | ✅ automatic: curves where every pair of visible surfaces meets, points where curves meet surfaces or each other; near-white/near-black, faded where hidden; hover readout + click to pin (card names both rows, follows sliders); switch in graph settings. `nablab-mesh` intersect tests (7) + app/UI tests |
 | Inequality regions (IN-10, D-75, D-76) | ✅ `<`, `≤`, `>`, `≥` (and chains `a ≤ … ≤ b`): each link a bound `g ≤ 0` with its boundary surface; drawn as a lit, see-through shell (each boundary cut to where the other bounds hold, via restriction factors) + caps on the box faces (interval-pruned quadtree fill, edge cells clipped per condition); inequality restrictions `{x ≥ 0}` become bounds (closed cuts); boundaries pickable; 2D slices show a filled cross-section. `region.rs` tests (5) + classify, jobs, slicing, picking, UI tests |
+| Integrals over regions (IN-11, D-80, D-81) | ✅ `integrate f over <inequalities>` (∬ button, or a region's menu): value computed in the background by iterated adaptive Gauss–Kronrod with exact interval ends, breakpoints where the cross-section changes and interval-arithmetic checks; ∭ draws the region, ∬ the solid between z = 0 and z = f (above in the row colour, below in the opposite hue). |
 | Files & theme (M9, partial) | ✅ File menu (Open… Ctrl+O, Save Ctrl+S, Save as… Ctrl+Shift+S) + drag-and-drop: versioned JSON graph files (rows with colours/options/bounds/slice settings, ranges, camera, display toggles); native system dialogs (rfd), web download / browser file picker (verified in Chromium); clear messages for bad/newer files. Theme System/Light/Dark in Graph settings (D-16). Row menu *Copy as LaTeX* / *Copy as text* (IN-7). PNG export at a chosen size (D-48): File → *Export view as PNG…* (Ctrl+Shift+E, the 3D view last used) or a tab's right-click menu → size dialog (width × height, presets) → the view is drawn again offscreen at that size and shape with its labels (verified natively and as a download in Chromium/WebGL). 211 tests |
 | Accessibility (D-56, D-62) | ✅ Keyboard: Tab reaches every control including the views (focus outline); 3D view: arrows rotate, Shift+arrows pan, + / − zoom the ranges, Alt + / − camera, X/Y/Z look along an axis (Shift: opposite side), Home resets; 2D view: arrows pan, + / − zoom, Home fits; Shift+F10 / Menu key opens a row's menu. ⚙ > Appearance: theme, text size (75–200 %, also Ctrl + / −), high contrast (black/white text, stronger outlines and box/grid/labels, row notes in text colour), colour-blind-safe colours (Okabe–Ito rows and axes; palette colours swap, hand-picked ones stay). Preferences remembered (eframe persistence). Screen-reader names checked by kittest's accessibility check. 257 tests |
 | Sliders & functions (IN-9, D-55…D-60) | ✅ `a = 2` defines a parameter: a slider under the row (editable ends, step, ▶ animation back and forth with a speed, all saved except playing); `b = 2a` shows its value; `f(x, y) = …` defines a function used as `f(…)` in any row and drawn as z = f(x, y) (functions of other inputs only define). Definitions work in any order (`nablab-math/src/defs.rs`: duplicates, cycles, undefined names and parameters that use x/y/z reported on their rows); rows using undefined letters show "add slider" buttons and Enter adds them all (D-57). Rows re-classify only when the definitions change (`Document::sync_env`); while a slider moves, slow meshes finish before the next starts (D-60). Guide section + 3 gallery examples. 249 tests |
 | Docs (M10, D-52) | ✅ Beginner's guide `docs/guide.md` (built into the app: Help > Guide / F1, contents sidebar, ` ```nablab ` examples typeset with *Add to graph*; generated into the website's `guide.html`); examples gallery (Help > Examples: 18 example graphs in `docs/examples/` with a manifest and thumbnails drawn by the PNG export; website `examples.html`; `?example=<id>` opens one on the web); README expanded (links, what to know before launching, docs layout). Tests: every guide example parses and plots without errors, every internal link has a heading, every example opens cleanly. 234 tests |
 | Calculus operators + learning tools (M8) | ✅ symbolic `d/dx`, `∂`, `∇` (diff.rs: all built-in functions, piecewise/restrictions, Leibniz rule for ∫, Σ/Π; polar bodies differentiated in Cartesian form) + simplifier (like terms/factors, small fractions); rows show the worked-out result (`z = d/dx(x²y)/5` → `z = 2xy/5`); ∇ rows show the vector and say vector fields aren't plotted yet; numeric definite ∫ (composite Gauss–Legendre unrolled into the tape — works on f64/interval/dual, nested, variable limits); math toolbar (√ ∛ \|x\| d/dx ∂/∂y ∇ ∫ Σ Π piecewise) inserting templates at the cursor with the sample selected or wrapping the selection. Learning tools (D-41; calculus.rs engine + learn.rs): the pinned point's card toggles tangent plane (any surface), traces with tangent lines, gradient arrow and directional derivative (slider or drag the arrow's tip), each with its formula and numbers (`tangent plane: z = 9 + 2(x − 1) + 8(y − 2)`); an explicit surface's row menu adds level curves on the box floor, a gradient field, critical points (max/min/saddle/inconclusive via the Hessian, critical curves detected) and extrema on another row's curve (Lagrange, bordered Hessian); row tools are saved in the graph file (verified in Chromium). 219 tests |
 
-Next action: (D-77 fixes approved by the owner) the owner tries inequality regions (D-75; details D-76), intersections (D-71/D-72) and the 3D zoom (D-69/D-70), then picks the next Later item: integration & vector tools, share links + STL/OBJ, or smoother web (Web Workers) + mobile. Not deployed: these wait for the next larger milestone (D-74). v0.1.0 is tagged and released (D-68).
+Next action: the owner tries the integrals (D-80; details D-81) — the next stages of D-79 are vector fields (with flow lines) and curve tools — and also tries inequality regions (D-75; details D-76), intersections (D-71/D-72) and the 3D zoom (D-69/D-70), then picks the next Later item: integration & vector tools, share links + STL/OBJ, or smoother web (Web Workers) + mobile. Not deployed: these wait for the next larger milestone (D-74). v0.1.0 is tagged and released (D-68).
 
 ---
 
@@ -100,6 +101,7 @@ Scope tags: **v1** = first full version, **later** = planned after v1.
 | IN-7 | LaTeX math subset accepted as input (paste from Desmos/papers) and "Copy as LaTeX" output (D-17). | v1 | Round-trip tests: natural ⇄ LaTeX ⇄ AST. |
 | IN-8 | Equations missing a variable are extruded surfaces in 3D (`x²+y²=1` → cylinder), curves in 2D views (D-05). | v1 | Classification test; cylinder mesh test. |
 | IN-9 | Parameters/sliders (`a = 2`) and user functions (`f(x,y)=…`) — Desmos-style (D-12, D-55). | ✅ | defs.rs tests, state.rs tests, UI tests (sliders, add slider, Enter) |
+| IN-11 | Double and triple integrals over a typed region, shown as the region (∭) or the solid under the function (∬) with the value (D-79, D-80). | ✅ | `integrate x^2 + y^2 over x^2 + y^2 <= 4` = 8π; ball volume, paraboloid solid, ∭ z² over a ball exact to ~1e-9; small regions between samples found (integrate.rs tests). |
 | IN-10 | Inequalities as shaded solid regions (D-11, D-75). | ✅ | `0 ≤ z ≤ 4 − x² − y²` → shell + base disk + top cap; ball, half-space and spherical-shell areas exact to mesh accuracy. |
 
 ### 3.2 Interface (UI)
@@ -176,6 +178,8 @@ nablab/
 │  │   ├─ curve.rs            # parametric curves r(t): adaptive subdivision, breaks, clipping (line segments)
 │  │   ├─ query.rs            # BVH ray/line casts on meshes; roots of F along a line (interval isolation + Newton)
 │  │   ├─ intersect.rs        # where plots meet (D-71): surface × surface curves, curve × surface/curve points
+│  │   ├─ integrate.rs        # ∬/∭ over regions (D-80): iterated adaptive Gauss–Kronrod, exact interval ends,
+│  │   │                      #   cross-section breakpoints, smoothstep-mapped pieces; stepped for time-slicing
 │  │   ├─ region.rs           # inequality regions (D-75): boundary pieces (restricted meshers) + box caps;
 │  │   │                      #   fill_region (interval quadtree + per-condition clipping) for caps and 2D slices
 │  │   ├─ tests/              # explicit.rs / implicit.rs / parametric.rs: accuracy, cracks/watertightness, area, walls, rims,
@@ -223,6 +227,7 @@ nablab/
 │      ├─ slicing.rs          # slice rows → SliceView (cached per plane/mode/view/meshes) + 3D plane/curve overlays
 │      ├─ intersections.rs    # every pair of visible plots → intersection curves/points (cached per pair),
 │      │                      #   drawing, hover/pin lookup, pinned point following its intersection
+│      ├─ integrals.rs        # integral rows' values (D-80), computed like meshes (thread / time-sliced)
 │      └─ jobs.rs             # meshing jobs per row (D-07): native threads + cancel flag, web time-slicing
 ├─ tools/subset-math-font.sh  # regenerates the bundled math font subset (pyftsubset)
 └─ .github/workflows/         # ci.yml (fmt, clippy, deny, tests on Linux/Windows/macOS, web build),
@@ -422,7 +427,7 @@ polar angle from +z (Desmos 3D / math-textbook convention).
   tangency visualised).
 
 **Later:**
-- **Integration:** shaded double/triple-integral regions, Riemann boxes with adjustable n (needs D-11 regions).
+- **Integration:** ✅ double/triple integrals over typed regions (D-80); Riemann boxes declined (D-80).
 - **Vector calculus:** vector fields, flow lines, div/curl, line & surface integrals, TNB frame, curvature, arc length.
 
 ---
@@ -593,6 +598,10 @@ Never silently change a decided item; if it must change, ask the owner and recor
 | D-74 | Releases (2026-12-18) | **No release or site deploy for each feature: keep pushing to `main` on GitHub, and tag only at a larger milestone** (owner's go). The zoom (D-69) and intersections (D-71) wait for it. | Owner's own answer to "release v0.1.1 now / website only / not yet". Refines D-25. |
 | D-75 | Inequality regions (2026-12-18) | **Shell + caps**: a region is drawn as its boundary surface(s) plus flat caps where the box cuts it, all translucent in the row's colour (a block of see-through material). **Forms:** single inequalities (`z ≤ f(x, y)`, `F(x, y, z) < 0`, `x² + y² ≤ 1`, cylindrical/spherical like `ρ ≤ 2`), chains between two surfaces (`0 ≤ z ≤ 4 − x² − y²`, `1 ≤ ρ ≤ 2`), and both cut further by restrictions in braces. **2D slice views:** the cross-section is a filled area with its outline. | Alternatives: a fog-like ray-marched volume, or the boundary only with hatching; outline only in 2D. Details: D-76. |
 | D-77 | Feedback on intersections and rows (2026-12-18) | Owner asked: **regions show intersection curves**; the **pinned point gets a new colour/shape and is drawn on top** of intersection curves; **clicking the empty part of a row's line edits it**; **text is trimmed** when editing ends; the **slice offset slider runs over round numbers** (−10 to 10, not −9.269 to 10.731). | Details chosen by the agent: D-77 notes. |
+| D-78 | Next feature (2026-12-18) | **Integration & vector tools** come next, in stages. Details and stage order to be decided before implementing. | Alternatives: share links + STL/OBJ, smoother web (Web Workers) + mobile. |
+| D-79 | Integration & vector stages (2026-12-18) | **First stage: double & triple integrals** (details to be decided). For the vector-field stage: a field is typed **`F(x,y,z) = (P, Q, R)`** (named, usable later in div/curl/integrals), and **flow lines come with the arrows** in that stage. | Alternatives for the first stage: vector fields, curve tools (TNB, curvature, arc length). Field input: a `field (…)` keyword, or both. Flow lines: a later stage, or not at all. |
+| D-80 | Integrals: look (2026-12-18) | A double integral ∬_D f dA is drawn as **D shaded on the floor plus the solid between z = 0 and z = f over D** (parts with f < 0 in a second colour), so the value reads as a signed volume. **No Riemann sums.** Polar/cylindrical/spherical pieces: owner chose curved wedges, moot without Riemann sums. **Entering (owner, 2026-12-18): a ∫ Integrate button + a plain row** `integrate f over <region>` (button in the + menu and on a region row's ⋯ menu; the row can also be typed), shown typeset as ∬_D f dA = value / ∭_E f dV = value, dA or dV chosen automatically. **Region (owner, 2026-12-18): the row holds its own copy** of the region's inequalities after `over` (typed, or filled in by the ∫ button on a region row); it doesn't follow later edits of that row. | Region on the floor only; Riemann boxes with n slider (and sample point choice). |
+| D-81 | Integrals: details (2026-12-18) | Chosen by the agent, implemented, owner to review: see the D-81 notes (syntax with comma-separated pieces, ∬/∭ rule, value display and warnings, box clipping, colours, ∬ Integrate button next to +, numerics). | — |
 
 ### Agent defaults (reviewed)
 All of the agent's defaults below were reviewed with the owner on 2026-12-12 (D-66) and kept, with the changes listed
@@ -612,6 +621,27 @@ in D-66; D-67 records the details the agent chose for those changes (owner to re
   arithmetic (and the corners, for restrictions) prove the region holds.
 - Messages: `0 ≤ z = 1` → "A region uses only <, ≤, >, ≥ … not ="; `slice z < 1` and lines with `<` → "Only an
   equation (=) works here"; a region empty in the box → "region · empty in view".
+
+**D-81 — Details of D-80 (integrals) chosen by the agent (implemented; owner to review, change on request)**
+- Typing: `integrate f over <region>`; the region is one or more comma-separated inequality chains
+  (`0 <= x <= 1, 0 <= y <= x`), with brace cuts as for regions. `integrate` and `over` are keywords.
+- ∬ or ∭: a double integral when neither the function nor the region uses z (as written, also ρ or φ), over a
+  region D of the xy-plane; otherwise triple. Polar, cylindrical and spherical forms are made Cartesian.
+- Row: typeset as ∬ (or ∭) with the region under the sign, the function, dA (dV), then "= value" to 7 significant
+  digits (faded while a newer value is computed; "…" before the first). The line under it says "double integral"
+  / "triple integral", "computing…", or "the region reaches the edge of the box: this is the part inside";
+  a function undefined somewhere in the region is a ⚠ warning. Values smaller than 1e-12 of ∫|f| show as 0.
+- The value is for the part of the region inside the box (the box clips it, like the drawing).
+- Drawing: a triple integral draws its region like a region row; a double integral the solid between z = 0 and
+  z = f over D: where f ≥ 0 in the row colour, where f ≤ 0 in the opposite hue, both see-through like regions.
+  Clicking the solid's surface pins a point as usual. Slices and intersections leave integral rows out.
+- Buttons: the header has no "+" menu, so **∬ Integrate** is a button next to "+"; a region's dot menu has **∬
+  Integrate over this region**. Both add `integrate 1 over …` with the 1 selected, so typing replaces it.
+- Numerics: iterated integration, innermost z (y for ∬). Interval ends found exactly (sign changes refined;
+  interval arithmetic rules out zeros between samples, so thin pieces aren't missed); on outer axes, breakpoints
+  where the cross-section changes shape (bisected), smoothstep-mapped Gauss–Kronrod 15 between them (square-root
+  edges become smooth); gaps proven empty by interval arithmetic or halved down to 1/4096 of the axis. Relative
+  accuracy 1e-7 asked (typically ~1e-9 reached); runs like meshing (a thread natively, time-sliced on the web).
 
 **D-77 — Owner feedback on intersections and rows (2026-12-18; owner asked for each item, details by the agent; owner tried them and approved, 2026-12-18)**
 - Regions take part in intersections: each boundary surface is intersected on its own and the result kept where

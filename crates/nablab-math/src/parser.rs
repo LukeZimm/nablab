@@ -15,6 +15,17 @@ pub fn parse_statement(src: &str) -> Result<Statement, ParseError> {
     let mut p = Parser::new(src)?;
     let stmt = if p.eat(&Tok::Kw(Keyword::Slice)) {
         Statement::Slice(p.chain()?)
+    } else if p.eat(&Tok::Kw(Keyword::Integrate)) {
+        let integrand = p.expr(0)?;
+        p.expect(
+            &Tok::Kw(Keyword::Over),
+            "'over' and the region, e.g. integrate x y over 0 <= x <= 1",
+        )?;
+        let mut region = vec![p.chain()?];
+        while p.eat(&Tok::Comma) {
+            region.push(p.chain()?);
+        }
+        Statement::Integrate { integrand, region }
     } else {
         let mut chains = vec![p.chain()?];
         while p.eat(&Tok::Comma) {
@@ -34,7 +45,7 @@ pub fn parse_statement(src: &str) -> Result<Statement, ParseError> {
 fn hoist_trailing_restriction(stmt: &mut Statement) {
     let chain = match stmt {
         Statement::Slice(c) => c,
-        Statement::Relations(cs) => match cs.last_mut() {
+        Statement::Relations(cs) | Statement::Integrate { region: cs, .. } => match cs.last_mut() {
             Some(c) => c,
             None => return,
         },
@@ -276,7 +287,7 @@ impl Parser {
             Some(Tok::Num { .. } | Tok::Const(_) | Tok::Func(_) | Tok::LParen | Tok::LBrace) => {
                 true
             }
-            Some(Tok::Kw(k)) => !matches!(k, Keyword::Slice),
+            Some(Tok::Kw(k)) => !matches!(k, Keyword::Slice | Keyword::Integrate | Keyword::Over),
             Some(Tok::Pipe) => self.abs_depth == 0,
             Some(Tok::Ident(name)) => {
                 !(self.int_depth > 0
@@ -410,6 +421,17 @@ impl Parser {
                 self.pos += 1;
                 Ok(Expr::Grad(Box::new(self.fn_arg()?)))
             }
+            Tok::Kw(Keyword::Integrate | Keyword::Over) => Err(ParseError::new(
+                K::UnexpectedToken {
+                    found: if matches!(tok, Tok::Kw(Keyword::Over)) {
+                        "over".into()
+                    } else {
+                        "integrate".into()
+                    },
+                    expected: "'integrate' only at the start, e.g. integrate x y over 0 <= x <= 1",
+                },
+                start,
+            )),
             Tok::Kw(Keyword::Slice) => Err(ParseError::new(
                 K::UnexpectedToken {
                     found: "slice".into(),
