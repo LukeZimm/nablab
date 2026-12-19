@@ -7,7 +7,7 @@
 > decisions, structure, or status. The owner (Luke) has final say on all design decisions — agents
 > **propose** (options + pros/cons + ★ recommendation) and record the owner's choice in §12 before implementing.
 
-Last updated: 2026-12-18 · Phase: **vector fields with flow lines, div and curl (D-83…D-85), double & triple integrals over regions (D-80, D-81), owner feedback on intersections and rows (D-77), inequality regions (D-75, D-76), intersections (D-71, D-72) and 3D zoom (D-69, D-70) done, not yet deployed; v0.1.0 released (D-68): M10 done; sliders & user functions (D-55…D-60); accessibility pass (D-56, D-62); owner review of the defaults (D-66, D-67)**
+Last updated: 2026-12-19 · Phase: **line integrals with Green's/Stokes' check (D-86, D-87), vector fields with flow lines, div and curl (D-83…D-85), double & triple integrals over regions (D-80, D-81), owner feedback on intersections and rows (D-77), inequality regions (D-75, D-76), intersections (D-71, D-72) and 3D zoom (D-69, D-70) done, not yet deployed; v0.1.0 released (D-68): M10 done; sliders & user functions (D-55…D-60); accessibility pass (D-56, D-62); owner review of the defaults (D-66, D-67)**
 
 ---
 
@@ -73,6 +73,7 @@ Non-goals (for now, unless owner changes them)
 | Slices & docking (M7) | ✅ `slice <plane>` rows: translucent plane + darker slice curves in 3D, offset slider (↺ reset), 2D slice view (pan/zoom/double-click fit, grid, real axis names when axis-aligned) with projection modes *slice only* / *shadow* (projected triangles + silhouette; curves projected) / *contours* (~10 parallel slices, fainter with distance). Marching squares on an interval-pruned 2D lattice; parametric surfaces contoured in (u, v); curve–plane crossings as points. Docking (egui_dock, D-37): views are tabs that can be split, re-arranged or dragged out into floating windows; View menu: *New 3D view* (own camera) and presets *Side by side / Stacked / Grid (2×2) / All in tabs*; the layout and extra cameras are saved in the graph file. 208 tests |
 | Intersections (D-71, D-72) | ✅ automatic: curves where every pair of visible surfaces meets, points where curves meet surfaces or each other; near-white/near-black, faded where hidden; hover readout + click to pin (card names both rows, follows sliders); switch in graph settings. `nablab-mesh` intersect tests (7) + app/UI tests |
 | Inequality regions (IN-10, D-75, D-76) | ✅ `<`, `≤`, `>`, `≥` (and chains `a ≤ … ≤ b`): each link a bound `g ≤ 0` with its boundary surface; drawn as a lit, see-through shell (each boundary cut to where the other bounds hold, via restriction factors) + caps on the box faces (interval-pruned quadtree fill, edge cells clipped per condition); inequality restrictions `{x ≥ 0}` become bounds (closed cuts); boundaries pickable; 2D slices show a filled cross-section. `region.rs` tests (5) + classify, jobs, slicing, picking, UI tests |
+| Line integrals (IN-13, D-86, D-87) | ✅ `integrate f along <curve>`: ∫ F·dr for a vector (a tuple, ∇f, curl(F) or a field's name), ∫ f ds for a function; curves `(x(t), y(t), z(t)), a <= t <= b` (default 0..1; two components lie in z = 0) or `from P to Q to …`. `line_integrals.rs`: adaptive Gauss–Kronrod (`nablab-mesh` `adaptive_1d`) with symbolic r′(t); the row shows ∫_C / ∮_C F · dr = value then `C: …`; the curve drawn 4 pt in 9 colours blue–grey–red by F·T (or f) with a key, direction cones, 16 F arrows; closed plane curves get Green's (z = c) or Stokes' (tilted plane) double integral of curl F · n̂ over the enclosed region (winding-weighted, computed as ∮ P dτ with P = ∫₀ˢ curl F · n̂ dσ, Gauss–Legendre inside); a curve row's menu adds one. ∮ added to the math font subset. line_integrals.rs tests (3), adaptive_1d test, classify test, UI test |
 | Vector fields (IN-12, D-83…D-85) | ✅ `F(x, y, z) = (P, Q, R)` (or two components), `∇f` and `curl(F)` rows are fields; `div(F)`, `curl(F)`, `∇·F`, `∇×F` usable anywhere (diff.rs). `fields.rs`: a 3D grid of arrows (density 3–16 per side) laid out in box space, length ∝ |F| (95th percentile fits 85 % of a cell, longer ones cut), lit cone heads, 8 colour buckets blue→red with a key in the 3D view; *Only on slices*; slice views draw the in-plane parts; flow lines (RK4 in box space, both ways, stop at the wall / a zero / closing up) from the pinned point's card; the card shows F, div F, curl F and can draw F and curl F at the point. Options saved in the graph file. fields.rs tests (5), defs/classify/parse/LaTeX tests, file round trip, UI test |
 | Integrals over regions (IN-11, D-80, D-81) | ✅ `integrate f over <inequalities>` (∬ button, or a region's menu): value computed in the background by iterated adaptive Gauss–Kronrod with exact interval ends, breakpoints where the cross-section changes and interval-arithmetic checks; ∭ draws the region, ∬ the solid between z = 0 and z = f (above in the row colour, below in the opposite hue). |
 | Files & theme (M9, partial) | ✅ File menu (Open… Ctrl+O, Save Ctrl+S, Save as… Ctrl+Shift+S) + drag-and-drop: versioned JSON graph files (rows with colours/options/bounds/slice settings, ranges, camera, display toggles); native system dialogs (rfd), web download / browser file picker (verified in Chromium); clear messages for bad/newer files. Theme System/Light/Dark in Graph settings (D-16). Row menu *Copy as LaTeX* / *Copy as text* (IN-7). PNG export at a chosen size (D-48): File → *Export view as PNG…* (Ctrl+Shift+E, the 3D view last used) or a tab's right-click menu → size dialog (width × height, presets) → the view is drawn again offscreen at that size and shape with its labels (verified natively and as a download in Chromium/WebGL). 211 tests |
@@ -81,7 +82,7 @@ Non-goals (for now, unless owner changes them)
 | Docs (M10, D-52) | ✅ Beginner's guide `docs/guide.md` (built into the app: Help > Guide / F1, contents sidebar, ` ```nablab ` examples typeset with *Add to graph*; generated into the website's `guide.html`); examples gallery (Help > Examples: 18 example graphs in `docs/examples/` with a manifest and thumbnails drawn by the PNG export; website `examples.html`; `?example=<id>` opens one on the web); README expanded (links, what to know before launching, docs layout). Tests: every guide example parses and plots without errors, every internal link has a heading, every example opens cleanly. 234 tests |
 | Calculus operators + learning tools (M8) | ✅ symbolic `d/dx`, `∂`, `∇` (diff.rs: all built-in functions, piecewise/restrictions, Leibniz rule for ∫, Σ/Π; polar bodies differentiated in Cartesian form) + simplifier (like terms/factors, small fractions); rows show the worked-out result (`z = d/dx(x²y)/5` → `z = 2xy/5`); ∇ rows show the vector and draw it as a vector field (D-83); numeric definite ∫ (composite Gauss–Legendre unrolled into the tape — works on f64/interval/dual, nested, variable limits); math toolbar (√ ∛ \|x\| d/dx ∂/∂y ∇ ∫ Σ Π piecewise) inserting templates at the cursor with the sample selected or wrapping the selection. Learning tools (D-41; calculus.rs engine + learn.rs): the pinned point's card toggles tangent plane (any surface), traces with tangent lines, gradient arrow and directional derivative (slider or drag the arrow's tip), each with its formula and numbers (`tangent plane: z = 9 + 2(x − 1) + 8(y − 2)`); an explicit surface's row menu adds level curves on the box floor, a gradient field, critical points (max/min/saddle/inconclusive via the Hessian, critical curves detected) and extrema on another row's curve (Lagrange, bordered Hessian); row tools are saved in the graph file (verified in Chromium). 219 tests |
 
-Next action: the owner tries vector fields (D-83, D-84; details D-85) and the integrals (D-80; details D-81) — next in D-82 are line integrals (after them surface/flux integrals, then curve tools) — and also tries inequality regions (D-75; details D-76), intersections (D-71/D-72) and the 3D zoom (D-69/D-70), then picks the next Later item: integration & vector tools, share links + STL/OBJ, or smoother web (Web Workers) + mobile. Not deployed: these wait for the next larger milestone (D-74). v0.1.0 is tagged and released (D-68).
+Next action: the owner tries line integrals (D-86; details D-87), vector fields (D-83, D-84; details D-85) and the integrals (D-80; details D-81) — next are surface (flux) integrals and the textbook line-integral notation (D-86), then curve tools — and also tries inequality regions (D-75; details D-76), intersections (D-71/D-72) and the 3D zoom (D-69/D-70), then picks the next Later item: integration & vector tools, share links + STL/OBJ, or smoother web (Web Workers) + mobile. Not deployed: these wait for the next larger milestone (D-74). v0.1.0 is tagged and released (D-68).
 
 ---
 
@@ -103,6 +104,7 @@ Scope tags: **v1** = first full version, **later** = planned after v1.
 | IN-8 | Equations missing a variable are extruded surfaces in 3D (`x²+y²=1` → cylinder), curves in 2D views (D-05). | v1 | Classification test; cylinder mesh test. |
 | IN-9 | Parameters/sliders (`a = 2`) and user functions (`f(x,y)=…`) — Desmos-style (D-12, D-55). | ✅ | defs.rs tests, state.rs tests, UI tests (sliders, add slider, Enter) |
 | IN-11 | Double and triple integrals over a typed region, shown as the region (∭) or the solid under the function (∬) with the value (D-79, D-80). | ✅ | `integrate x^2 + y^2 over x^2 + y^2 <= 4` = 8π; ball volume, paraboloid solid, ∭ z² over a ball exact to ~1e-9; small regions between samples found (integrate.rs tests). |
+| IN-13 | Line integrals ∫ F·dr and ∫ f ds along parametric curves and chains of segments, with ∮ and a Green's/Stokes' check for closed plane curves (D-86). | ✅ | ∮ (−y, x)·dr = 2π = Green's ∬ 2 dA; helix length 2π√2; ∇(xyz) gives 6 along a chain and a curve; tilted-circle Stokes check matches to 1e-7 (line_integrals.rs tests). |
 | IN-12 | Vector fields `F(x,y,z) = (P, Q, R)`: arrows coloured by |F| with a key, arrows only on slices, flow lines, div F and curl F at a point (D-82…D-84). | ✅ | curl(y, −x, z) = (0, 0, −2), div = 1; arrows fit their cells; flow line of (−y, x, 0) is a closed circle to 1e-3; options saved (fields.rs, defs.rs, file.rs tests; UI test). |
 | IN-10 | Inequalities as shaded solid regions (D-11, D-75). | ✅ | `0 ≤ z ≤ 4 − x² − y²` → shell + base disk + top cap; ball, half-space and spherical-shell areas exact to mesh accuracy. |
 
@@ -230,6 +232,7 @@ nablab/
 │      ├─ intersections.rs    # every pair of visible plots → intersection curves/points (cached per pair),
 │      │                      #   drawing, hover/pin lookup, pinned point following its intersection
 │      ├─ integrals.rs        # integral rows' values (D-80), computed like meshes (thread / time-sliced)
+│      ├─ line_integrals.rs   # line integral rows (D-86): value, Green/Stokes check, coloured curve + arrows
 │      ├─ fields.rs           # vector-field rows (D-83): arrow grid / slice arrows, colour key, flow lines,
 │      │                      #   F / div F / curl F at the pinned point
 │      └─ jobs.rs             # meshing jobs per row (D-07): native threads + cancel flag, web time-slicing
@@ -432,7 +435,7 @@ polar angle from +z (Desmos 3D / math-textbook convention).
 
 **Later:**
 - **Integration:** ✅ double/triple integrals over typed regions (D-80); Riemann boxes declined (D-80).
-- **Vector calculus:** ✅ vector fields, flow lines, div/curl (D-83…D-85); next line integrals (D-82), then surface (flux) integrals, TNB frame, curvature, arc length.
+- **Vector calculus:** ✅ vector fields, flow lines, div/curl (D-83…D-85); ✅ line integrals with Green/Stokes check (D-86); next surface (flux) integrals, textbook line-integral notation (D-86), TNB frame, curvature.
 
 ---
 
@@ -532,7 +535,7 @@ guide and pulldown-cmark), within the 6 MB budget.
 | M9 ◐ | Save/load JSON, PNG export, theme, polish | ✅ save→open round trip, bad files refused with reasons, theme, PNG; polish ongoing |
 | M10 ◐ | Release packaging, performance tuning, docs | Binaries + website published · ✅ release workflow (dry run 2026-12-04: Linux/Windows/macOS-universal archives built, 5.8–10 MB) + notices in CI and at `notices.html` on the site (m8), About window linking them; ✅ first `v*` tag v0.1.0 released 2026-12-12 (D-49, D-54, D-68); ✅ PNG at a chosen size (D-48); ✅ docs: guide + examples (D-52); ✅ deployed at m10 (2026-12-04) |
 | M11 ✅ | Sliders & user functions (D-55…D-60); accessibility pass (D-56) | Parameters with animated sliders, user functions, add-slider buttons; keyboard control of views and menus, text size, high contrast, colour-blind-safe colours; guide + examples updated |
-| Later | ✅ inequality regions (D-75), integrals over regions (D-80), vector fields (D-83); line & surface integrals, curve tools; WYSIWYG editor (D-01); share links, STL/OBJ (D-15); Web Workers (D-07); full mobile layout (D-18); optional GPU ray-marched "exact" render mode (Appendix B) | |
+| Later | ✅ inequality regions (D-75), integrals over regions (D-80), vector fields (D-83), line integrals (D-86); surface integrals, textbook notation, curve tools; WYSIWYG editor (D-01); share links, STL/OBJ (D-15); Web Workers (D-07); full mobile layout (D-18); optional GPU ray-marched "exact" render mode (Appendix B) | |
 
 ---
 
@@ -610,6 +613,8 @@ Never silently change a decided item; if it must change, ask the owner and recor
 | D-83 | Vector fields (2026-12-18) | Arrows: **3D grid with a density slider by default, plus a toggle for arrows only on a plane**. Strength: **length ∝ |F| scaled so the longest fits its cell, coloured cool→warm by |F| with a legend**. Flow lines: **started by clicking** (forwards and backwards). **div F and curl F at a point** (curl drawn as an arrow), and `div(F)`, `curl(F)` usable in rows. Further details to be decided. | Arrows only on a plane; equal-length or true-length arrows; automatic flow-line sets and animated particles (not now); div/curl later. |
 | D-84 | Vector fields: interaction (2026-12-18) | Flow lines **start from the pinned point**: its card gets a 'Flow line from here' button (no new click rules). The plane-only arrows go **on the slice planes** (toggle 'only on slices'; the slice's 2D view shows the in-plane part). **F, div F and curl F appear on the pinned-point card** when a field row exists, with a toggle to draw F and curl F as arrows there. | Shift+click or a flow-line mode; the field's own plane; a draggable probe. |
 | D-85 | Vector fields: details (2026-12-18) | Chosen by the agent, implemented, owner to review: see the D-85 notes (arrow sizing and colour key, heads, flow-line rules, point arrows, slice views, card wording, where a field can be pinned). | — |
+| D-86 | Line integrals (2026-12-19) | Typed **`integrate … along <curve>`** (∫ F·dr when the function is a vector field, ∫ f ds when it's a plain function); the row keeps its own copy of the curve, and a curve row's menu fills it in. Textbook notation (`int_C F · dr` with C picked from a list) **later**. Curves: **parametric curves** (with a t range), **straight segments** `from P to Q`, and **chains** `from P to Q to R …`. Picture: the curve drawn thick and **coloured by how much each bit adds** (warm positive, cool negative), F's arrows along it for ∫ F·dr, arrowheads for the curve's direction. Closed curves show **∮**, plus a **Green's/Stokes' check** for closed plane curves: the matching double integral of curl F over the flat region the curve encloses, shown next to the value. | Separate keywords (`work F along …`); textbook notation now; curtain picture for ∫ f ds; curve only; ∮ only or nothing extra. |
+| D-87 | Line integrals: details (2026-12-19) | Chosen by the agent, implemented, owner to review: see the D-87 notes (row layout ∮_C … = value, C: …; colours and key; arrows; when a curve counts as closed and flat; how the theorem check is computed and worded). | — |
 
 ### Agent defaults (reviewed)
 All of the agent's defaults below were reviewed with the owner on 2026-12-12 (D-66) and kept, with the changes listed
@@ -629,6 +634,35 @@ in D-66; D-67 records the details the agent chose for those changes (owner to re
   arithmetic (and the corners, for restrictions) prove the region holds.
 - Messages: `0 ≤ z = 1` → "A region uses only <, ≤, >, ≥ … not ="; `slice z < 1` and lines with `<` → "Only an
   equation (=) works here"; a region empty in the box → "region · empty in view".
+
+**D-87 — Details of D-86 (line integrals) chosen by the agent (implemented; owner to review, change on request)**
+- Typing: `integrate f along <curve>`. The curve is a tuple in one parameter (t, u or v) with an optional
+  `, a <= t <= b` (also `b >= t >= a`; numbers or sliders at the ends; default 0 ≤ t ≤ 1 like curve rows), or
+  `from P to Q [to R …]` with numeric points. Two components mean a curve (or field) in the xy-plane. `along`,
+  `from` and `to` are keywords (so `to` is no longer t·o). A vector integrand (tuple, ∇f, curl(F), or the bare name
+  of a field defined in another row) gives ∫ F·dr; anything else ∫ f ds.
+- Row: typeset `∫_C F · dr` (or `∫_C f ds`, `∮_C` when closed), then `= value` (7 significant digits), then the curve
+  as `C: (…), 0 ≤ t ≤ 2π` or `C: P → Q → R` — the curve comes last so the value stays in view when it is long
+  (putting the curve under the sign made rows too wide). The line under it says "line integral of a field (work)"
+  or "line integral (by arc length)", "closed", and the theorem check.
+- Value: adaptive Gauss–Kronrod per piece (relative accuracy 1e-10, ≤ 200 000 evaluations), r′(t) symbolic (central
+  differences if a derivative can't be taken). Computed right away on the UI thread (no background job): it takes
+  well under a millisecond for ordinary curves.
+- Closed: start and end within 1e-9 of the coordinates' size. Flat: all of 256 sample points per piece within 1e-7 of the
+  curve's size from the best plane (Newell's normal; a curve enclosing no net area falls back to the plane of its
+  spread). The check is the double integral of curl F · n̂ over the enclosed region counted with the curve's winding
+  number (so figure-eights work), computed as ∮ P dτ with P(s, t) = ∫₀ˢ curl F · n̂ dσ (8-point Gauss–Legendre
+  panels inside, adaptive outside) — a genuinely separate computation, so agreement is a real check. Shown as
+  "Green's theorem: ∬ (∂Q/∂x − ∂P/∂y) dA = …" in a plane z = c, else "Stokes' theorem: ∬ curl F · n dS over the
+  flat region inside = …"; a closed curve that isn't flat says Stokes' check needs a surface (comes with surface
+  integrals); closed ∫ f ds just says "closed".
+- Picture: the curve 4 pt wide (clipped to the box), 9 colours on a blue (negative) – grey (zero) – red (positive)
+  ramp, symmetric about 0 up to the largest |F·T| (or |f|) inside the box; key "F·T" / "f" under any field keys.
+  Six direction cones and, for ∫ F·dr, 16 arrows of F along the curve in the row colour (longest 0.22 box units),
+  spread evenly by sample (inside the box).
+- Curve rows typed as a tuple get "∫ Integrate along this curve" in their menu: `integrate 1 along <curve>, a <=
+  t <= b` using the row's t range (0 and 1 when empty), with the 1 selected. Line integrals take no part in
+  slices, intersections or picking.
 
 **D-85 — Details of D-83/D-84 (vector fields) chosen by the agent (implemented; owner to review, change on request)**
 - Typing: `F(x, y, z) = (P, Q, R)` — a function of x, y and/or z whose value is a vector — is a field (two

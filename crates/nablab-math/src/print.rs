@@ -1,7 +1,7 @@
 //! AST → canonical plain text and → LaTeX. Both outputs re-parse to the same AST
 //! (checked by property tests), which makes them usable for copy/paste and saving.
 
-use crate::ast::{BigOpKind, BinOp, Chain, Expr, Statement};
+use crate::ast::{BigOpKind, BinOp, Chain, Expr, Path, Statement};
 use crate::names::{Func, greek_char};
 
 /// Precedence levels used to decide parentheses.
@@ -37,6 +37,13 @@ pub fn statement_to_text(s: &Statement) -> String {
             .collect::<Vec<_>>()
             .join(", "),
         Statement::Slice(c) => format!("slice {}", chain_to_text(c)),
+        Statement::LineIntegral { integrand, path } => {
+            format!(
+                "integrate {} along {}",
+                to_text(integrand),
+                path_to_text(path)
+            )
+        }
         Statement::Integrate { integrand, region } => {
             format!(
                 "integrate {} over {}",
@@ -48,6 +55,20 @@ pub fn statement_to_text(s: &Statement) -> String {
                     .join(", ")
             )
         }
+    }
+}
+
+/// A line integral's path as typed: `(cos t, sin t, 0), 0 <= t <= 2pi` or `from (0, 0, 0) to (1, 1, 1)`.
+pub fn path_to_text(p: &Path) -> String {
+    match p {
+        Path::Curve { curve, range } => match range {
+            Some(c) => format!("{}, {}", to_text(curve), chain_to_text(c)),
+            None => to_text(curve),
+        },
+        Path::Points(points) => format!(
+            "from {}",
+            points.iter().map(to_text).collect::<Vec<_>>().join(" to ")
+        ),
     }
 }
 
@@ -226,6 +247,20 @@ pub fn statement_to_latex(s: &Statement) -> String {
             .collect::<Vec<_>>()
             .join(", "),
         Statement::Slice(c) => format!("\\operatorname{{slice}} {}", chain_to_latex(c)),
+        Statement::LineIntegral { integrand, path } => {
+            let curve = match path {
+                Path::Curve { curve, range } => match range {
+                    Some(c) => format!("{}, {}", to_latex(curve), chain_to_latex(c)),
+                    None => to_latex(curve),
+                },
+                Path::Points(points) => points
+                    .iter()
+                    .map(to_latex)
+                    .collect::<Vec<_>>()
+                    .join(" \\to "),
+            };
+            format!("\\int_{{{curve}}} {}", to_latex(integrand))
+        }
         Statement::Integrate { integrand, region } => format!(
             "\\int_{{{}}} {}",
             region

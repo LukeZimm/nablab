@@ -1750,3 +1750,47 @@ fn vector_fields_draw_arrows_and_flow_lines_from_the_pinned_point() {
     h.run();
     assert!(h.state().doc.rows[0].field.flows.is_empty());
 }
+
+#[test]
+fn line_integrals_show_their_value_and_the_theorem_check() {
+    // REQ: D-86, D-87 — `integrate F along <curve>` shows ∮ … = value and, for a closed plane curve, Green's
+    // theorem's double integral; a field defined in another row works by name; a curve's menu starts one along it.
+    let mut h = harness();
+    type_expr(&mut h, "F(x, y, z) = (-y, x, 0)");
+    h.key_press(Key::Enter);
+    h.run();
+    type_expr(&mut h, "integrate F along (cos t, sin t, 0), 0 <= t <= 2pi");
+    h.key_press(Key::Escape);
+    h.run();
+    h.run();
+    h.get_by_label("= 6.283185");
+    h.get_by_label_contains("Green's theorem: ∬ (∂Q/∂x − ∂P/∂y) dA = 6.283185");
+    let row = h.state().doc.rows[1].id;
+    let r = h.state().jobs.lines.result(row).expect("computed");
+    assert!(r.closed && r.work && !r.objects.is_empty());
+
+    // A curve's menu.
+    let mut h = harness();
+    type_expr(&mut h, "(cos t, sin t, t/5)");
+    h.key_press(Key::Escape);
+    h.run();
+    h.state_mut().doc.rows[0].bounds[0] = ["0".into(), "4pi".into()];
+    h.run();
+    h.get_by_label("Show expression 1").click_secondary();
+    h.run();
+    h.get_by_label("∫ Integrate along this curve").click();
+    h.run();
+    h.run();
+    let texts: Vec<String> = h.state().doc.rows.iter().map(|r| r.text.clone()).collect();
+    assert_eq!(
+        texts[1],
+        "integrate 1 along (cos t, sin t, t/5), 0 <= t <= 4pi"
+    );
+    // Its value: the length of two turns, 4π √(1 + 1/25).
+    h.key_press(Key::Escape);
+    h.run();
+    h.run();
+    let id = h.state().doc.rows[1].id;
+    let v = h.state().jobs.lines.result(id).expect("computed").value;
+    assert!((v - 4.0 * std::f64::consts::PI * (1.0f64 + 1.0 / 25.0).sqrt()).abs() < 1e-9);
+}

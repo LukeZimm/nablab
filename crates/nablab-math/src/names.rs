@@ -198,6 +198,11 @@ pub enum Keyword {
     Curl,
     /// the `over` of `integrate … over …`
     Over,
+    /// the `along` of `integrate … along …` (D-86)
+    Along,
+    /// `from P to Q` in a line integral's path
+    From,
+    To,
     /// LaTeX `\frac`
     Frac,
     /// `∂`, LaTeX `\partial`
@@ -311,6 +316,9 @@ pub fn lookup_word(word: &str) -> Option<Word> {
         "div" => Some(Word::Keyword(Keyword::Div)),
         "curl" => Some(Word::Keyword(Keyword::Curl)),
         "over" => Some(Word::Keyword(Keyword::Over)),
+        "along" => Some(Word::Keyword(Keyword::Along)),
+        "from" => Some(Word::Keyword(Keyword::From)),
+        "to" => Some(Word::Keyword(Keyword::To)),
         _ => GREEK
             .iter()
             .find(|(n, _)| *n == word)
@@ -380,6 +388,9 @@ pub fn splittable_words() -> Vec<&'static str> {
         "slice",
         "integrate",
         "over",
+        "along",
+        "from",
+        "to",
         "div",
         "curl",
     ];

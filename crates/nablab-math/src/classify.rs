@@ -8,7 +8,7 @@ use std::collections::BTreeSet;
 use std::f64::consts::{PI, TAU};
 use std::fmt;
 
-use crate::ast::{BinOp, Chain, Expr, Rel, Statement};
+use crate::ast::{BinOp, Chain, Expr, Path, Rel, Statement};
 use crate::defs::{Definition, Env, ResolveError, UserFn, definition, resolve};
 use crate::diff::{DiffError, expand_derivatives, expand_statement, statement_has_derivatives};
 use crate::names::Func;
@@ -98,6 +98,65 @@ pub enum Plot {
         bounds: Vec<Bound>,
         double: bool,
     },
+    /// `integrate f along <path>` (D-86): ∫ F·dr for a vector field, ∫ f ds for a function (Cartesian).
+    LineIntegral {
+        integrand: LineIntegrand,
+        path: CurvePath,
+    },
+}
+
+/// What a line integral adds up (D-86).
+#[derive(Debug, Clone, PartialEq)]
+pub enum LineIntegrand {
+    /// ∫ F·dr: the work (circulation) of the field F.
+    Work([Expr; 3]),
+    /// ∫ f ds: f along the curve, by arc length.
+    Scalar(Expr),
+}
+
+impl CurvePath {
+    /// The start and end points (`None` if the curve can't be evaluated there).
+    pub fn ends(&self) -> Option<([f64; 3], [f64; 3])> {
+        match self {
+            CurvePath::Polyline(p) => Some((*p.first()?, *p.last()?)),
+            CurvePath::Curve {
+                param,
+                comps,
+                range,
+            } => {
+                let tapes: Vec<Tape> = comps
+                    .iter()
+                    .map(|c| Tape::compile(c, &[param.as_str()]).ok())
+                    .collect::<Option<_>>()?;
+                let at =
+                    |t: f64| -> [f64; 3] { std::array::from_fn(|k| tapes[k].eval::<f64>(&[t])) };
+                Some((at(range[0]), at(range[1])))
+            }
+        }
+    }
+
+    /// Whether the curve ends where it starts (∮, D-86).
+    pub fn is_closed(&self) -> bool {
+        let Some((a, b)) = self.ends() else {
+            return false;
+        };
+        let scale = a.iter().chain(&b).fold(1.0f64, |m, v| m.max(v.abs()));
+        let gap = (0..3).map(|k| (a[k] - b[k]).powi(2)).sum::<f64>().sqrt();
+        gap.is_finite() && gap <= 1e-9 * scale
+    }
+}
+
+/// The curve of a line integral (D-86), oriented from its start to its end.
+#[derive(Debug, Clone, PartialEq)]
+pub enum CurvePath {
+    /// `(x(t), y(t), z(t))` for `range[0] ≤ t ≤ range[1]`.
+    Curve {
+        param: String,
+        comps: [Expr; 3],
+        range: [f64; 2],
+    },
+    /// Straight segments through the points.
+    Polyline(Vec<[f64; 3]>),
 }
 
 /// One inequality of a region: `level(x, y, z) ≤ 0` (Cartesian), and the surface `level = 0` as a plot (explicit,
@@ -146,6 +205,12 @@ pub enum Diagnostic {
     VectorField,
     /// `integrate … over` something that isn't a region of inequalities.
     NotARegion,
+    /// `integrate … along` something that isn't a curve (D-86).
+    NotACurve,
+    /// A line integral's parameter range that isn't `a <= t <= b` with numbers.
+    BadParameterRange(String),
+    /// `from P to Q` with a P or Q that isn't a point.
+    NotAPoint,
 }
 
 impl fmt::Display for Diagnostic {
@@ -188,6 +253,18 @@ impl fmt::Display for Diagnostic {
             NotARegion => write!(
                 f,
                 "After 'over', give the region with <, ≤, >, ≥, e.g. x^2 + y^2 <= 4"
+            ),
+            NotACurve => write!(
+                f,
+                "After 'along', give a curve, e.g. (cos t, sin t, 0), 0 <= t <= 2pi, or from (0, 0, 0) to (1, 2, 3)"
+            ),
+            BadParameterRange(p) => write!(
+                f,
+                "Give the range of {p} with numbers at both ends, e.g. 0 <= {p} <= 2pi"
+            ),
+            NotAPoint => write!(
+                f,
+                "After 'from' and 'to', give points with numbers, e.g. from (0, 0, 0) to (1, 2, 3)"
             ),
         }
     }
@@ -359,6 +436,7 @@ fn classify_expanded(stmt: &Statement) -> Result<Plot, Diagnostic> {
             Ok(Plot::Slice { normal, offset })
         }
         Statement::Integrate { integrand, region } => classify_integral(integrand, region),
+        Statement::LineIntegral { integrand, path } => classify_line_integral(integrand, path),
         Statement::Relations(chains) => match chains.as_slice() {
             [one] => classify_chain(one),
             [a, b] => line_of(a, b),
@@ -517,6 +595,133 @@ fn classify_integral(integrand: &Expr, region: &[Chain]) -> Result<Plot, Diagnos
         bounds,
         double,
     })
+}
+
+fn classify_line_integral(integrand: &Expr, path: &Path) -> Result<Plot, Diagnostic> {
+    // What is integrated: a vector (∫ F·dr) or a function (∫ f ds), in x, y, z.
+    let integrand = to_cartesian(integrand);
+    let vars = integrand.free_vars();
+    check_vars(&vars, false)?;
+    let integrand = match &integrand {
+        Expr::Tuple(items) => {
+            let [p, q, r] = match items.as_slice() {
+                [p, q] => [p.clone(), q.clone(), Expr::num(0.0)],
+                [p, q, r] => [p.clone(), q.clone(), r.clone()],
+                _ => return Err(Diagnostic::WrongTupleSize(items.len())),
+            };
+            for c in [&p, &q, &r] {
+                if c.contains_nested_tuple() || matches!(c, Expr::Tuple(_)) {
+                    return Err(Diagnostic::VectorArithmetic);
+                }
+                Tape::compile(c, &["x", "y", "z"])?;
+            }
+            LineIntegrand::Work([p, q, r])
+        }
+        e if e.contains_nested_tuple() => return Err(Diagnostic::VectorArithmetic),
+        e => {
+            Tape::compile(e, &["x", "y", "z"])?;
+            LineIntegrand::Scalar(e.clone())
+        }
+    };
+    let constant = |e: &Expr| -> Result<f64, Diagnostic> {
+        let v = Tape::compile(e, &[])?.eval::<f64>(&[]);
+        Ok(v)
+    };
+    // Two coordinates: a curve in the xy-plane.
+    let three = |items: &[Expr]| -> Option<[Expr; 3]> {
+        match items {
+            [a, b] => Some([a.clone(), b.clone(), Expr::num(0.0)]),
+            [a, b, c] => Some([a.clone(), b.clone(), c.clone()]),
+            _ => None,
+        }
+    };
+    let path = match path {
+        Path::Points(points) => {
+            let mut out = Vec::new();
+            for p in points {
+                let Some(items) = restricted_tuple(p).and_then(|i| three(&i)) else {
+                    return Err(Diagnostic::NotAPoint);
+                };
+                let mut q = [0.0; 3];
+                for (k, c) in items.iter().enumerate() {
+                    if !c.free_vars().is_empty() {
+                        return Err(Diagnostic::NotAPoint);
+                    }
+                    q[k] = constant(c)?;
+                }
+                if !q.iter().all(|v| v.is_finite()) {
+                    return Err(Diagnostic::NotAPoint);
+                }
+                out.push(q);
+            }
+            CurvePath::Polyline(out)
+        }
+        Path::Curve { curve, range } => {
+            let Some(comps) = restricted_tuple(curve).and_then(|i| three(&i)) else {
+                return Err(Diagnostic::NotACurve);
+            };
+            let mut vars = BTreeSet::new();
+            for c in &comps {
+                if c.contains_nested_tuple() {
+                    return Err(Diagnostic::VectorArithmetic);
+                }
+                vars.extend(c.free_vars());
+            }
+            if let Some(v) = vars.iter().find(|v| !is_param(v)) {
+                return Err(if is_cart(v) || is_coord(v) {
+                    Diagnostic::BadTuple(format!(
+                        "A curve is written with a parameter like t, not '{v}': e.g. (cos t, sin t, 0)"
+                    ))
+                } else {
+                    Diagnostic::UnknownVariable(v.clone())
+                });
+            }
+            let param = match vars.len() {
+                0 => return Err(Diagnostic::NotACurve),
+                1 => vars.into_iter().next().unwrap_or_default(),
+                _ => {
+                    return Err(Diagnostic::BadTuple(
+                        "A curve has one parameter (like t): two make a surface".into(),
+                    ));
+                }
+            };
+            let range = match range {
+                None => [0.0, 1.0],
+                Some(c) => {
+                    let bad = || Diagnostic::BadParameterRange(param.clone());
+                    let [(r1, b), (r2, _)] = c.rest.as_slice() else {
+                        return Err(bad());
+                    };
+                    let (lo, hi) = match (r1, r2, b) {
+                        (Rel::Le | Rel::Lt, Rel::Le | Rel::Lt, Expr::Var(v)) if *v == param => {
+                            (&c.first, &c.rest[1].1)
+                        }
+                        (Rel::Ge | Rel::Gt, Rel::Ge | Rel::Gt, Expr::Var(v)) if *v == param => {
+                            (&c.rest[1].1, &c.first)
+                        }
+                        _ => return Err(bad()),
+                    };
+                    if !lo.free_vars().is_empty() || !hi.free_vars().is_empty() {
+                        return Err(bad());
+                    }
+                    let (a, b) = (constant(lo)?, constant(hi)?);
+                    if !(a.is_finite() && b.is_finite() && a < b) {
+                        return Err(bad());
+                    }
+                    [a, b]
+                }
+            };
+            for c in &comps {
+                Tape::compile(c, &[param.as_str()])?;
+            }
+            CurvePath::Curve {
+                param,
+                comps,
+                range,
+            }
+        }
+    };
+    Ok(Plot::LineIntegral { integrand, path })
 }
 
 /// `(…, …, …) {cond}…`: a tuple followed by restrictions, with the restrictions moved into each component (so a

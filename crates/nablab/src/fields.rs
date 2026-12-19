@@ -148,6 +148,9 @@ impl Legend {
     }
 }
 
+/// A colour key: its label, range and colour ramp (fields' |F|, line integrals' F·T or f).
+pub type Key = (String, Legend, fn(f64) -> Color32);
+
 /// One arrow: where it starts and its vector, in box space.
 #[derive(Clone, Copy, Debug)]
 struct Arrow {
@@ -689,6 +692,22 @@ fn quantile(v: &mut [f64], q: f64) -> Option<f64> {
     v.sort_by(f64::total_cmp);
     let last = v.len().checked_sub(1)?;
     Some(v[((last as f64) * q).round() as usize])
+}
+
+/// Arrows given as (start, vector) in box space as one scene object (line integrals' arrows, D-87).
+pub fn arrow_object(
+    id: u64,
+    arrows: &[([f64; 3], [f64; 3])],
+    head: f64,
+    color: Color32,
+    width_pt: f32,
+    vb: &ViewBox,
+) -> SceneObject {
+    let arrows: Vec<Arrow> = arrows
+        .iter()
+        .map(|&(from, vec)| Arrow { from, vec })
+        .collect();
+    arrows_object(id, &arrows, head, color, width_pt, vb)
 }
 
 /// Arrows (box space) as one scene object: shafts as lines, heads as lit cones of length `head` (box units, at most

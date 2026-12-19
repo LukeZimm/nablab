@@ -101,3 +101,28 @@ fn bounds_constant_along_a_line_finish() {
         1e-7,
     );
 }
+
+#[test]
+fn one_dimensional_adaptive_quadrature() {
+    // REQ: D-86 (line integrals use it): smooth, square-root ends, oscillating, and a kink.
+    use nablab_mesh::integrate::adaptive_1d;
+    type Case = (fn(f64) -> f64, f64, f64, f64);
+    let cases: [Case; 4] = [
+        (|x| x.sin(), 0.0, std::f64::consts::PI, 2.0),
+        (
+            |x| (1.0 - x * x).max(0.0).sqrt(),
+            -1.0,
+            1.0,
+            std::f64::consts::FRAC_PI_2,
+        ),
+        (|x| (20.0 * x).cos(), 0.0, 1.0, 20f64.sin() / 20.0),
+        (|x| (x - 0.3).abs(), 0.0, 1.0, 0.29),
+    ];
+    for (f, a, b, exact) in cases {
+        let mut g = f;
+        let (v, e) = adaptive_1d(&mut g, a, b, 1e-11, 1e-14, 200_000);
+        assert!((v - exact).abs() < 1e-9, "{v} vs {exact} (error {e})");
+    }
+    let (v, _) = adaptive_1d(&mut |x: f64| (x - 2.0).sqrt(), 0.0, 1.0, 1e-10, 0.0, 10_000);
+    assert!(v.is_nan());
+}

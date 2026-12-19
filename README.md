@@ -8,7 +8,7 @@ It runs in the browser and as a desktop app for Windows, macOS and Linux. Built 
 **[Examples](https://lukezimm.github.io/nablab/examples.html)**
 
 > **Status:** in development, first release v0.1.0 is out. Working: explicit, implicit, parametric and polar
-> surfaces; curves and points; picking; inequality regions; double and triple integrals over regions; vector fields with flow lines, divergence and curl; automatic intersections (curves where surfaces meet); slices with shadow/contour projections and a 2D view;
+> surfaces; curves and points; picking; inequality regions; double and triple integrals over regions; line integrals; vector fields with flow lines, divergence and curl; automatic intersections (curves where surfaces meet); slices with shadow/contour projections and a 2D view;
 > docked views; symbolic derivatives and numeric integrals; learning tools (tangent plane, traces, gradient,
 > directional derivative, level curves, critical points, Lagrange multipliers); sliders (with animation) and your
 > own functions; keyboard access, high contrast and colour-blind-safe colours; open/save; PNG export at any size;
@@ -55,6 +55,7 @@ It runs in the browser and as a desktop app for Windows, macOS and Linux. Built 
 | Restriction | `z = x y {x > 0}`, piecewise `{x > 0: x, -x}` |
 | Region (inequality) | `x^2 + y^2 + z^2 <= 16`, `0 <= z <= 9 - x^2 - y^2`, `1 <= rho <= 2`, `z < x {y > 0}` (see-through solids) |
 | Vector field | `F(x, y, z) = (-y, x, z/3)`, `∇(x^2 + y^2 + z^2)`, `curl(F)`, `div(F)` (arrows coloured by size; flow lines and div/curl from a pinned point) |
+| Line integral | `integrate (-y, x, 0) along (cos t, sin t, 0), 0 <= t <= 2pi`, `integrate x y along from (0, 0, 0) to (2, 0, 0) to (2, 3, 1)` (work or arc length, coloured curve, Green/Stokes check for closed plane curves) |
 | Double / triple integral | `integrate x^2 + y^2 over x^2 + y^2 <= 4`, `integrate z over rho <= 3 {z >= 0}` (value + the solid or region) |
 | Calculus | `z = d/dx (x^2 y)`, `∇(x^2 + y^2)`, `int_0^x sin(t) dt`, `sum_{n=1}^{10} 1/n^2` |
 | Slider | `a = 2` (any letter that isn't x, y, z, r, θ, φ, ρ, t, u, v); then `z = a x^2`. Enter in a row that uses an undefined letter adds its slider; ▶ animates it |

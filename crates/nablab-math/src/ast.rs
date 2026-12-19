@@ -146,6 +146,50 @@ pub enum Statement {
     /// `integrate <f> over <region>` (D-80): the integral of `f` over the region where every chain (comma-separated
     /// inequalities) holds.
     Integrate { integrand: Expr, region: Vec<Chain> },
+    /// `integrate <f> along <path>` (D-86): ∫ F·dr when `f` is a vector field, ∫ f ds otherwise.
+    LineIntegral { integrand: Expr, path: Path },
+}
+
+/// The curve of a line integral (D-86).
+#[derive(Debug, Clone, PartialEq)]
+pub enum Path {
+    /// `(x(t), y(t), z(t))`, optionally followed by `, a <= t <= b` (else 0 ≤ t ≤ 1, as for curve rows).
+    Curve { curve: Expr, range: Option<Chain> },
+    /// `from P to Q to R …`: straight segments through the points.
+    Points(Vec<Expr>),
+}
+
+impl Path {
+    /// Every expression in the path.
+    pub fn exprs(&self) -> Vec<&Expr> {
+        match self {
+            Path::Curve { curve, range } => std::iter::once(curve)
+                .chain(range.iter().flat_map(Chain::exprs))
+                .collect(),
+            Path::Points(points) => points.iter().collect(),
+        }
+    }
+
+    /// The path with `f` applied to every expression.
+    pub fn try_map<E>(&self, f: &mut dyn FnMut(&Expr) -> Result<Expr, E>) -> Result<Path, E> {
+        Ok(match self {
+            Path::Curve { curve, range } => Path::Curve {
+                curve: f(curve)?,
+                range: match range {
+                    Some(c) => Some(Chain {
+                        first: f(&c.first)?,
+                        rest: c
+                            .rest
+                            .iter()
+                            .map(|(r, e)| Ok((*r, f(e)?)))
+                            .collect::<Result<_, E>>()?,
+                    }),
+                    None => None,
+                },
+            },
+            Path::Points(points) => Path::Points(points.iter().map(f).collect::<Result<_, E>>()?),
+        })
+    }
 }
 
 // Builder functions named after the operation they build (not operator overloads).

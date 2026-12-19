@@ -591,6 +591,14 @@ pub fn resolve(s: &Statement, env: &Env) -> Result<Resolved, ResolveError> {
         Statement::Relations(cs) => {
             Statement::Relations(cs.iter().map(|c| map(c, &step)).collect::<Result<_, _>>()?)
         }
+        Statement::LineIntegral { integrand, path } => Statement::LineIntegral {
+            // A field's (or function's) bare name stands for its formula: `integrate F along …` (D-86).
+            integrand: match field_body(integrand, env) {
+                Some(body) => step(&body)?,
+                None => step(integrand)?,
+            },
+            path: path.try_map(&mut |e| step(e))?,
+        },
     };
     let mut names = BTreeSet::new();
     match &statement {
@@ -606,6 +614,12 @@ pub fn resolve(s: &Statement, env: &Env) -> Result<Resolved, ResolveError> {
             .iter()
             .flat_map(Chain::exprs)
             .for_each(|e| names.extend(e.free_vars())),
+        Statement::LineIntegral { integrand, path } => {
+            names.extend(integrand.free_vars());
+            path.exprs()
+                .into_iter()
+                .for_each(|e| names.extend(e.free_vars()));
+        }
     }
     let undefined = names
         .into_iter()

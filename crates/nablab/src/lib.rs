@@ -11,6 +11,7 @@ pub mod integrals;
 pub mod intersections;
 pub mod jobs;
 pub mod learn;
+pub mod line_integrals;
 pub mod mathview;
 pub mod ranges;
 pub mod render;

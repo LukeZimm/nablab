@@ -107,9 +107,10 @@ pub fn new_integral(
     doc: &mut Document,
     st: &mut ListState,
     after: Option<usize>,
+    word: &str,
     region: &str,
 ) {
-    let text = format!("integrate 1 over {region}");
+    let text = format!("integrate 1 {word} {region}");
     let id = match after {
         Some(i) => doc.insert_row(i + 1, &text),
         None => match doc.rows.last_mut() {

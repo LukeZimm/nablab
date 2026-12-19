@@ -59,6 +59,9 @@ pub fn statement_has_derivatives(s: &Statement) -> bool {
             return has_derivatives(integrand)
                 || region.iter().any(|c| c.exprs().any(has_derivatives));
         }
+        Statement::LineIntegral { integrand, path } => {
+            return has_derivatives(integrand) || path.exprs().into_iter().any(has_derivatives);
+        }
     };
     chains.iter().any(|c| c.exprs().any(has_derivatives))
 }
@@ -100,6 +103,10 @@ pub fn expand_statement(s: &Statement) -> Result<Statement, DiffError> {
         Statement::Integrate { integrand, region } => Statement::Integrate {
             integrand: expand_derivatives(integrand)?,
             region: region.iter().map(chain).collect::<Result<_, _>>()?,
+        },
+        Statement::LineIntegral { integrand, path } => Statement::LineIntegral {
+            integrand: expand_derivatives(integrand)?,
+            path: path.try_map(&mut |e| expand_derivatives(e))?,
         },
     })
 }

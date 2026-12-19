@@ -45,6 +45,8 @@ enum Action {
     InsertAfter(usize),
     /// A new integral row over this region text, after row `usize` (D-80).
     Integrate(usize, String),
+    /// A new line integral row along this curve text, after row `usize` (D-86).
+    IntegrateAlong(usize, String),
     Remove(u64, usize),
     Move(usize, isize),
     /// Add sliders for these names below the row (D-57); `then_new_row`: Enter was pressed.
@@ -78,7 +80,7 @@ pub fn show(
                 )
                 .clicked()
             {
-                crate::ui::toolbar::new_integral(ui.ctx(), doc, st, None, "");
+                crate::ui::toolbar::new_integral(ui.ctx(), doc, st, None, "over", "");
             }
         });
     });
@@ -117,7 +119,10 @@ pub fn show(
             st.edit(id);
         }
         Some(Action::Integrate(i, region)) => {
-            crate::ui::toolbar::new_integral(ui.ctx(), doc, st, Some(i), &region);
+            crate::ui::toolbar::new_integral(ui.ctx(), doc, st, Some(i), "over", &region);
+        }
+        Some(Action::IntegrateAlong(i, curve)) => {
+            crate::ui::toolbar::new_integral(ui.ctx(), doc, st, Some(i), "along", &curve);
         }
         Some(Action::Remove(id, i)) => {
             doc.remove_row(id);
@@ -283,6 +288,38 @@ fn row_ui(
                 if explicit {
                     tools_menu(ui, &mut row.tools, &candidates);
                 }
+                // Curves typed as a tuple (polar forms have no tuple to copy).
+                let tuple = matches!(
+                    row.analysis().statement(),
+                    Some(nablab_math::Statement::Relations(cs))
+                        if cs.len() == 1 && !cs[0].is_relation() && matches!(cs[0].first, nablab_math::Expr::Tuple(_))
+                );
+                if let Some(nablab_math::Plot::ParametricCurve { param, .. }) = row.analysis().plot()
+                    && tuple
+                {
+                    let param = param.clone();
+                    ui.separator();
+                    if ui
+                        .button("∫ Integrate along this curve")
+                        .on_hover_text(
+                            "Adds a row: integrate 1 along this curve (type a function or a field in place of 1)",
+                        )
+                        .clicked()
+                    {
+                        let bound = |k: usize, default: &str| {
+                            let b = row.bounds[0][k].trim();
+                            if b.is_empty() { default.to_owned() } else { b.to_owned() }
+                        };
+                        let curve = format!(
+                            "{}, {} <= {param} <= {}",
+                            row.text.trim(),
+                            bound(0, "0"),
+                            bound(1, "1")
+                        );
+                        action = Some(Action::IntegrateAlong(i, curve));
+                        ui.close();
+                    }
+                }
                 if matches!(row.analysis().plot(), Some(nablab_math::Plot::Region { .. })) {
                     ui.separator();
                     if ui
@@ -412,6 +449,11 @@ fn row_ui(
                                     if let Some((v, fresh)) = value {
                                         let t = RichText::new(format!("= {v}")).size(17.0);
                                         ui.add(egui::Label::new(if fresh { t } else { t.weak() }));
+                                    }
+                                    // A line integral's curve follows its value (D-87).
+                                    if let nablab_math::Statement::LineIntegral { path, .. } = &**statement {
+                                        ui.add_space(6.0);
+                                        ui.add(MathLabel::new(&crate::mathview::curve_node(path)).size(15.0));
                                     }
                                     resp.on_hover_cursor(egui::CursorIcon::Text).clicked()
                                 })
@@ -838,6 +880,14 @@ fn integral_value(
     statement: &nablab_math::Statement,
 ) -> Option<(String, bool)> {
     use crate::integrals::Value;
+    if matches!(statement, nablab_math::Statement::LineIntegral { .. }) {
+        let r = jobs.lines.result(id)?;
+        return Some(if r.value.is_finite() {
+            (crate::state::format_value(round_sig(r.value, 7)), true)
+        } else {
+            ("undefined".into(), true)
+        });
+    }
     if !matches!(statement, nablab_math::Statement::Integrate { .. }) {
         return None;
     }
@@ -932,6 +982,42 @@ pub fn status_text(p: &nablab_math::Plot, jobs: &MeshJobs, id: u64) -> (String, 
         Plot::Slice { .. } => None,
         Plot::Value(_) => None,
         Plot::VectorField { .. } => None,
+        Plot::LineIntegral { .. } => {
+            use crate::line_integrals::Check;
+            let fmt = |v: f64| crate::state::format_value(round_sig(v, 7));
+            match jobs.lines.result(id) {
+                Some(r) if r.value.is_nan() => {
+                    return (
+                        format!("⚠ {kind}: the function is undefined somewhere on the curve"),
+                        true,
+                    );
+                }
+                Some(r) => match r.check {
+                    Check::Green(v) => {
+                        return (
+                            format!(
+                                "{kind} · closed · Green's theorem: ∬ (∂Q/∂x − ∂P/∂y) dA = {}",
+                                fmt(v)
+                            ),
+                            false,
+                        );
+                    }
+                    Check::Stokes(v) => {
+                        return (
+                            format!(
+                                "{kind} · closed · Stokes' theorem: ∬ curl F · n dS over the flat region inside = {}",
+                                fmt(v)
+                            ),
+                            false,
+                        );
+                    }
+                    Check::NotFlat => Some("closed, not flat (Stokes' check needs a surface)"),
+                    Check::None if r.closed => Some("closed"),
+                    Check::None => None,
+                },
+                None => None,
+            }
+        }
     };
     let text = match note {
         Some(n) => format!("{kind} · {n}"),

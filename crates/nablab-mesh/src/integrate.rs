@@ -709,3 +709,83 @@ pub fn integrate(
         }
     }
 }
+
+/// A 1D integral by globally adaptive 15-point Gauss–Kronrod (QUADPACK-style error estimate): the piece with the
+/// largest error is halved until the total error is below `rel_tol` × ∫|f| (or `abs_tol`), or `max_evals` is
+/// reached. Square-root ends are handled by the smoothstep map. Returns the value and its error estimate; a NaN
+/// anywhere makes the value NaN. (Line integrals, D-86.)
+pub fn adaptive_1d(
+    f: &mut dyn FnMut(f64) -> f64,
+    a: f64,
+    b: f64,
+    rel_tol: f64,
+    abs_tol: f64,
+    max_evals: usize,
+) -> (f64, f64) {
+    struct Piece {
+        a: f64,
+        b: f64,
+        value: f64,
+        abs: f64,
+        error: f64,
+    }
+    let evals = std::cell::Cell::new(0usize);
+    let piece = |a: f64, b: f64, f: &mut dyn FnMut(f64) -> f64| -> Piece {
+        let (mut k, mut g, mut abs) = (0.0, 0.0, 0.0);
+        for (x, wk, wg) in mapped_nodes(a, b, true) {
+            let v = f(x);
+            k += wk * v;
+            g += wg * v;
+            abs += wk * v.abs();
+        }
+        evals.set(evals.get() + 15);
+        Piece {
+            a,
+            b,
+            value: k,
+            abs,
+            error: error_estimate(k, g, abs),
+        }
+    };
+    if !(a.is_finite() && b.is_finite()) || a == b {
+        return (0.0, 0.0);
+    }
+    // Start from a few pieces so features between the first nodes are seen.
+    let n0 = 8;
+    let mut pieces: Vec<Piece> = (0..n0)
+        .map(|i| {
+            let (x0, x1) = (
+                a + (b - a) * i as f64 / n0 as f64,
+                a + (b - a) * (i + 1) as f64 / n0 as f64,
+            );
+            piece(x0, x1, f)
+        })
+        .collect();
+    loop {
+        let value: f64 = pieces.iter().map(|p| p.value).sum();
+        let error: f64 = pieces.iter().map(|p| p.error).sum();
+        let abs: f64 = pieces.iter().map(|p| p.abs).sum();
+        if value.is_nan() {
+            return (f64::NAN, f64::NAN);
+        }
+        if error <= (rel_tol * abs).max(abs_tol) || evals.get() >= max_evals {
+            return (value, error);
+        }
+        let Some((i, _)) = pieces
+            .iter()
+            .enumerate()
+            .max_by(|x, y| x.1.error.total_cmp(&y.1.error))
+        else {
+            return (value, error);
+        };
+        let p = pieces.swap_remove(i);
+        let m = 0.5 * (p.a + p.b);
+        if !(m > p.a && m < p.b) {
+            // Can't split further: keep it as it is.
+            pieces.push(Piece { error: 0.0, ..p });
+            continue;
+        }
+        pieces.push(piece(p.a, m, f));
+        pieces.push(piece(m, p.b, f));
+    }
+}

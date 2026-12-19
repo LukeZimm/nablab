@@ -10,7 +10,7 @@ pub mod widget;
 use std::fmt;
 
 use nablab_math::names::{Constant, Func, greek_char};
-use nablab_math::{BigOpKind, BinOp, Chain, Expr, Rel, Statement};
+use nablab_math::{BigOpKind, BinOp, Chain, Expr, Path, Rel, Statement};
 
 pub use widget::{MathLabel, install_fonts, math_family};
 
@@ -58,6 +58,9 @@ pub enum BigSym {
     /// ∬ and ∭ over a region (D-80): the region goes under the sign.
     Iint,
     Iiint,
+    /// A line integral (D-86): ∫ or ∮ with the curve under the sign.
+    CurveInt,
+    Oint,
 }
 
 impl BigSym {
@@ -68,6 +71,8 @@ impl BigSym {
             BigSym::Int => '∫',
             BigSym::Iint => '∬',
             BigSym::Iiint => '∭',
+            BigSym::CurveInt => '∫',
+            BigSym::Oint => '∮',
         }
     }
 }
@@ -509,6 +514,11 @@ pub fn statement_node(s: &Statement) -> Node {
             row(items)
         }
         Statement::Slice(c) => row(vec![upright("slice"), Node::Space(0.4), chain_node(c)]),
+        Statement::LineIntegral { integrand, path } => {
+            // As written: a vector is ∫ F·dr; the classifier's verdict replaces this (see `line_integral_node`).
+            let work = matches!(integrand, Expr::Tuple(_) | Expr::Grad(_) | Expr::Curl(_));
+            line_integral_node(integrand, path, work, false)
+        }
         Statement::Integrate { integrand, region } => {
             let triple = integral_is_triple(integrand, region);
             let mut lower = Vec::new();
@@ -533,6 +543,74 @@ pub fn statement_node(s: &Statement) -> Node {
             ])
         }
     }
+}
+
+/// A line integral (D-86, D-87): ∫_C (∮_C when `closed`) then `F · dr` (`work`) or `f ds`. The curve C itself is
+/// shown after the value ([`curve_node`]), so the value stays in view when the curve is long.
+pub fn line_integral_node(integrand: &Expr, _path: &Path, work: bool, closed: bool) -> Node {
+    let mut items = vec![
+        Node::BigOp {
+            sym: if closed {
+                BigSym::Oint
+            } else {
+                BigSym::CurveInt
+            },
+            lower: Some(Box::new(var_node("C"))),
+            upper: None,
+        },
+        Node::Space(0.1),
+    ];
+    if work {
+        items.extend([
+            at(integrand, P_MUL),
+            Node::Space(0.17),
+            text("·", TextKind::Op),
+            Node::Space(0.17),
+            upright("d"),
+            var_node("r"),
+        ]);
+    } else {
+        items.extend([
+            at(integrand, P_MUL),
+            Node::Space(0.17),
+            upright("d"),
+            var_node("s"),
+        ]);
+    }
+    row(items)
+}
+
+/// A line integral's curve as shown after its value: `C: (cos t, sin t, 0), 0 ≤ t ≤ 2π` or `C: P → Q → R`.
+pub fn curve_node(path: &Path) -> Node {
+    let curve = match path {
+        Path::Curve { curve, range } => {
+            let mut items = vec![expr_node(curve)];
+            if let Some(c) = range {
+                items.push(text(",", TextKind::Punct));
+                items.push(Node::Space(0.2));
+                items.push(chain_node(c));
+            }
+            row(items)
+        }
+        Path::Points(points) => {
+            let mut items = Vec::new();
+            for (i, p) in points.iter().enumerate() {
+                if i > 0 {
+                    items.push(Node::Space(0.15));
+                    items.push(text("→", TextKind::Rel));
+                    items.push(Node::Space(0.15));
+                }
+                items.push(expr_node(p));
+            }
+            row(items)
+        }
+    };
+    row(vec![
+        var_node("C"),
+        text(":", TextKind::Punct),
+        Node::Space(0.3),
+        curve,
+    ])
 }
 
 /// Whether `integrate f over …` is a triple integral as written: z (or spherical ρ, φ) appears anywhere. (The

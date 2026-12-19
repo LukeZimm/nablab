@@ -395,6 +395,36 @@ integrate x y over 0 <= x <= 1, 0 <= y <= x
 - If the region goes past the edge of the box, the value is for the part inside the box, and the row says so.
   Make the box bigger (Alt+scroll, or type the axis ranges) to include all of it.
 
+### Line integrals
+
+A line integral adds something up along a curve. Write the function (or field), the word `along`, and the curve:
+
+```nablab
+integrate (-y, x, 0) along (cos t, sin t, 0), 0 <= t <= 2pi
+```
+
+The row shows ∮_C F · dr = 6.283185 (that's 2π), followed by the curve C.
+
+- **Work or arc length:** when you integrate a vector field, it's the work ∫ F · dr. When you integrate a plain
+  function, it's ∫ f ds, adding f up by length along the curve; `integrate 1 along …` gives the curve's length.
+- **The curve:** a parametric curve with its range after a comma (`0 <= t <= 1` if you leave it out), or straight
+  segments from point to point:
+
+```nablab
+integrate x y along from (0, 0, 0) to (2, 0, 0) to (2, 3, 1)
+```
+
+- A field defined in another row works by name: `F(x, y, z) = (-y, x, 0)`, then `integrate F along …`. So does
+  `∇f`, which gives the same answer along any path between the same two points.
+- **The picture:** the curve is drawn thick and coloured by how much each bit adds: red where F points along the
+  curve (or f is positive), blue where it points against it, grey where it adds nothing. Small arrowheads show the
+  curve's direction, and for a field, arrows show F along the curve. The key in the corner gives the range of F·T
+  (or f).
+- **Closed curves** (ending where they start) show ∮. If the curve also lies flat in a plane, the line under the
+  row shows the double integral of curl F over the region it encloses, worked out separately, so you can check
+  Green's theorem (in a plane z = c) or Stokes' theorem (in a tilted plane): the two numbers agree.
+- **From a curve:** right-click a curve's coloured dot and choose **∫ Integrate along this curve**.
+
 ### Vector fields
 
 A vector field gives an arrow at every point. Name it and give its three components in brackets:

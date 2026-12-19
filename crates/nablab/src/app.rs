@@ -234,6 +234,7 @@ impl NablabApp {
         objects.extend(self.intersections.objects(&self.doc.view_box, meet_color));
         objects.extend(self.learn.objects(&self.doc));
         objects.extend(self.fields.objects().cloned());
+        objects.extend(self.jobs.lines.objects().cloned());
         let point_view = self
             .inspector
             .pinned
@@ -382,6 +383,7 @@ impl NablabApp {
             .update(&mut self.doc, &self.jobs, &mut self.inspector);
         self.learn.update(&mut self.doc);
         self.fields.update(&mut self.doc);
+        self.jobs.lines.update(&mut self.doc);
     }
 
     /// The graph as saved JSON (rows, ranges, main camera, layout).
@@ -914,7 +916,32 @@ impl Viewer<'_> {
             }
         }
 
-        field_legends(ui, rect, &self.fields.legends(self.doc));
+        let mut keys: Vec<crate::fields::Key> = self
+            .fields
+            .legends(self.doc)
+            .into_iter()
+            .map(|(name, l)| {
+                (
+                    format!("|{name}|"),
+                    l,
+                    crate::fields::ramp as fn(f64) -> egui::Color32,
+                )
+            })
+            .collect();
+        keys.extend(
+            self.jobs
+                .lines
+                .keys(self.doc)
+                .into_iter()
+                .map(|(label, l)| {
+                    (
+                        label,
+                        l,
+                        crate::line_integrals::diverging as fn(f64) -> egui::Color32,
+                    )
+                }),
+        );
+        field_legends(ui, rect, &keys);
 
         if !capture {
             overlay_buttons(ui, rect, self.settings, &mut self.doc.view_box, view);
@@ -925,14 +952,14 @@ impl Viewer<'_> {
     }
 }
 
-/// The vector fields' colour keys (D-83) in a 3D view's bottom-right corner: |F| from blue to red.
-fn field_legends(ui: &egui::Ui, rect: Rect, legends: &[(String, crate::fields::Legend)]) {
+/// Colour keys in a 3D view's bottom-right corner: vector fields' |F| (D-83) and line integrals' F·T or f (D-87).
+fn field_legends(ui: &egui::Ui, rect: Rect, legends: &[crate::fields::Key]) {
     const BAR: Vec2 = Vec2::new(110.0, 8.0);
     let painter = ui.painter_at(rect);
     let text = ui.visuals().text_color();
     let font = egui::FontId::proportional(11.0);
     let mut bottom = rect.bottom() - 16.0;
-    for (name, l) in legends.iter().rev() {
+    for (name, l, ramp) in legends.iter().rev() {
         let right = rect.right() - 12.0;
         let bar = Rect::from_min_size(egui::pos2(right - BAR.x, bottom - BAR.y), BAR);
         const STEPS: usize = 22;
@@ -942,7 +969,7 @@ fn field_legends(ui: &egui::Ui, rect: Rect, legends: &[(String, crate::fields::L
             painter.rect_filled(
                 Rect::from_min_max(egui::pos2(a, bar.top()), egui::pos2(b + 0.5, bar.bottom())),
                 0.0,
-                crate::fields::ramp((i as f64 + 0.5) / STEPS as f64),
+                ramp((i as f64 + 0.5) / STEPS as f64),
             );
         }
         let short = crate::inspect::short;
@@ -969,7 +996,7 @@ fn field_legends(ui: &egui::Ui, rect: Rect, legends: &[(String, crate::fields::L
         painter.text(
             egui::pos2(bar.left() - 6.0, bar.center().y),
             Align2::RIGHT_CENTER,
-            format!("|{name}|"),
+            name.clone(),
             font.clone(),
             text,
         );

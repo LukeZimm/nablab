@@ -5,7 +5,7 @@
 //! `1/2x` = 1/(2x) (as typed in Desmos). A function without parentheses takes the following
 //! implicit product: `sin 2x` = sin(2x), `sin x cos y` = sin(x)·cos(y), `sin(x)y` = sin(x)·y.
 
-use crate::ast::{BigOpKind, BinOp, Chain, Expr, Rel, Statement};
+use crate::ast::{BigOpKind, BinOp, Chain, Expr, Path, Rel, Statement};
 use crate::error::{ParseError, ParseErrorKind as K, Span};
 use crate::lexer::{Tok, Token, lex};
 use crate::names::{Arity, Func, Keyword};
@@ -17,15 +17,40 @@ pub fn parse_statement(src: &str) -> Result<Statement, ParseError> {
         Statement::Slice(p.chain()?)
     } else if p.eat(&Tok::Kw(Keyword::Integrate)) {
         let integrand = p.expr(0)?;
-        p.expect(
-            &Tok::Kw(Keyword::Over),
-            "'over' and the region, e.g. integrate x y over 0 <= x <= 1",
-        )?;
-        let mut region = vec![p.chain()?];
-        while p.eat(&Tok::Comma) {
-            region.push(p.chain()?);
+        if p.eat(&Tok::Kw(Keyword::Along)) {
+            // A line integral (D-86): `from P to Q to …`, or a curve with an optional parameter range.
+            let path = if p.eat(&Tok::Kw(Keyword::From)) {
+                let mut points = vec![p.expr(0)?];
+                p.expect(
+                    &Tok::Kw(Keyword::To),
+                    "'to' and the next point, e.g. from (0, 0, 0) to (1, 2, 3)",
+                )?;
+                points.push(p.expr(0)?);
+                while p.eat(&Tok::Kw(Keyword::To)) {
+                    points.push(p.expr(0)?);
+                }
+                Path::Points(points)
+            } else {
+                let curve = p.expr(0)?;
+                let range = if p.eat(&Tok::Comma) {
+                    Some(p.chain()?)
+                } else {
+                    None
+                };
+                Path::Curve { curve, range }
+            };
+            Statement::LineIntegral { integrand, path }
+        } else {
+            p.expect(
+                &Tok::Kw(Keyword::Over),
+                "'over' and the region, e.g. integrate x y over 0 <= x <= 1, or 'along' and a curve",
+            )?;
+            let mut region = vec![p.chain()?];
+            while p.eat(&Tok::Comma) {
+                region.push(p.chain()?);
+            }
+            Statement::Integrate { integrand, region }
         }
-        Statement::Integrate { integrand, region }
     } else {
         let mut chains = vec![p.chain()?];
         while p.eat(&Tok::Comma) {
@@ -49,6 +74,7 @@ fn hoist_trailing_restriction(stmt: &mut Statement) {
             Some(c) => c,
             None => return,
         },
+        Statement::LineIntegral { .. } => return,
     };
     let last = match chain.rest.last_mut() {
         Some((_, e)) => e,
@@ -287,7 +313,15 @@ impl Parser {
             Some(Tok::Num { .. } | Tok::Const(_) | Tok::Func(_) | Tok::LParen | Tok::LBrace) => {
                 true
             }
-            Some(Tok::Kw(k)) => !matches!(k, Keyword::Slice | Keyword::Integrate | Keyword::Over),
+            Some(Tok::Kw(k)) => !matches!(
+                k,
+                Keyword::Slice
+                    | Keyword::Integrate
+                    | Keyword::Over
+                    | Keyword::Along
+                    | Keyword::From
+                    | Keyword::To
+            ),
             Some(Tok::Pipe) => self.abs_depth == 0,
             Some(Tok::Ident(name)) => {
                 !(self.int_depth > 0
@@ -437,6 +471,18 @@ impl Parser {
                         "integrate".into()
                     },
                     expected: "'integrate' only at the start, e.g. integrate x y over 0 <= x <= 1",
+                },
+                start,
+            )),
+            Tok::Kw(Keyword::Along | Keyword::From | Keyword::To) => Err(ParseError::new(
+                K::UnexpectedToken {
+                    found: match tok {
+                        Tok::Kw(Keyword::Along) => "along",
+                        Tok::Kw(Keyword::From) => "from",
+                        _ => "to",
+                    }
+                    .into(),
+                    expected: "'along', 'from' and 'to' only in a line integral, e.g. integrate x along from (0, 0, 0) to (1, 1, 1)",
                 },
                 start,
             )),

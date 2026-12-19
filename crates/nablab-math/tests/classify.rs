@@ -26,6 +26,7 @@ fn kind(src: &str) -> String {
         Ok(Plot::Region { bounds }) => format!("region-{}", bounds.len()),
         Ok(Plot::Integral { double, .. }) => format!("integral-{}", if double { 2 } else { 3 }),
         Ok(Plot::VectorField { .. }) => "field".into(),
+        Ok(Plot::LineIntegral { .. }) => "line-integral".into(),
         Err(d) => format!("error: {d:?}"),
     }
 }
@@ -290,4 +291,80 @@ fn integrals_over_regions() {
         plot("integrate t over x <= 1"),
         Err(Diagnostic::ParameterOutsideTuple(_))
     ));
+}
+
+#[test]
+fn line_integrals_along_curves_and_segments() {
+    // REQ: D-86 — `integrate f along <curve>`: a vector gives ∫ F·dr, a function ∫ f ds; curves with a parameter
+    // range (default 0 ≤ t ≤ 1), segments `from P to Q`, chains `from P to Q to R`; the text form reads back the
+    // same.
+    use nablab_math::{CurvePath, LineIntegrand};
+    let line = |src: &str| match plot(src) {
+        Ok(Plot::LineIntegral { integrand, path }) => (integrand, path),
+        other => panic!("{src}: {other:?}"),
+    };
+    let (f, p) = line("integrate (-y, x, 0) along (cos t, sin t, 0), 0 <= t <= 2pi");
+    assert!(matches!(f, LineIntegrand::Work(_)));
+    let CurvePath::Curve { param, range, .. } = p else {
+        panic!()
+    };
+    assert_eq!(param, "t");
+    assert!((range[1] - std::f64::consts::TAU).abs() < 1e-12);
+    // Default range, two-component curves and fields lie in the xy-plane; a function is ∫ f ds.
+    let (f, p) = line("integrate x y along (t, t^2)");
+    assert!(matches!(f, LineIntegrand::Scalar(_)));
+    assert!(matches!(
+        p,
+        CurvePath::Curve {
+            range: [0.0, 1.0],
+            ..
+        }
+    ));
+    let (f, _) = line("integrate (y, x) along (t, t^2)");
+    assert!(matches!(f, LineIntegrand::Work([_, _, ref r]) if *r == nablab_math::Expr::num(0.0)));
+    // ∇f is a field; the range can be written either way round.
+    let (f, _) = line("integrate ∇(x y z) along (t, 2t, 3t), 1 >= t >= 0");
+    assert!(matches!(f, LineIntegrand::Work(_)));
+    let (_, p) = line("integrate x along from (0, 0, 0) to (1, 2, 3) to (1, 1 + 1, 0)");
+    assert_eq!(
+        p,
+        CurvePath::Polyline(vec![[0.0, 0.0, 0.0], [1.0, 2.0, 3.0], [1.0, 2.0, 0.0]])
+    );
+    for src in [
+        "integrate (-y, x, 0) along (cos(t), sin(t), 0), 0 <= t <= 2 * pi",
+        "integrate x along from (0, 0, 0) to (1, 2, 3) to (1, 2, 0)",
+    ] {
+        let s = parse_statement(src).unwrap();
+        assert_eq!(nablab_math::print::statement_to_text(&s), src);
+    }
+    // Errors.
+    let err = |src: &str| plot(src).unwrap_err();
+    assert!(
+        err("integrate x along (x, y, 0)")
+            .to_string()
+            .contains("parameter like t")
+    );
+    assert!(matches!(
+        err("integrate x along (t, u, 0)"),
+        Diagnostic::BadTuple(_)
+    ));
+    assert!(matches!(
+        err("integrate x along (t, t, t), 0 <= t <= x"),
+        Diagnostic::BadParameterRange(_)
+    ));
+    assert!(matches!(
+        err("integrate x along (t, t, t), 2 <= t <= 1"),
+        Diagnostic::BadParameterRange(_)
+    ));
+    assert_eq!(
+        err("integrate x along from (t, 0, 0) to (1, 1, 1)"),
+        Diagnostic::NotAPoint
+    );
+    assert_eq!(err("integrate x along 5"), Diagnostic::NotACurve);
+    assert!(matches!(
+        err("integrate t along (t, t, t)"),
+        Diagnostic::ParameterOutsideTuple(_)
+    ));
+    assert!(parse_statement("integrate x along from (0, 0, 0)").is_err());
+    assert!(parse_statement("z = x to y").is_err());
 }

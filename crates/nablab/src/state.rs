@@ -82,10 +82,10 @@ impl Analysis {
     pub fn reclassify(&mut self, env: &Env, key: u64) {
         if let Analysis::Parsed {
             statement,
+            display,
             expanded,
             plot,
             def,
-            ..
         } = self
         {
             let d = definition(statement);
@@ -95,6 +95,23 @@ impl Analysis {
                 status: env.row(key).cloned(),
             });
             **plot = classify_with(statement, env);
+            // A line integral is typeset once it's known whether it's ∫ F·dr or ∫ f ds and whether the curve
+            // closes up (∮, D-86).
+            if let (
+                Statement::LineIntegral { integrand, path },
+                Ok(Plot::LineIntegral {
+                    integrand: kind,
+                    path: curve,
+                }),
+            ) = (&**statement, &**plot)
+            {
+                *display = crate::mathview::line_integral_node(
+                    integrand,
+                    path,
+                    matches!(kind, nablab_math::LineIntegrand::Work(_)),
+                    curve.is_closed(),
+                );
+            }
             *expanded = derivative_result(statement, d.is_some(), env);
         }
     }
@@ -207,6 +224,10 @@ fn inline_functions(s: &Statement, is_definition: bool, env: &Env) -> Option<Sta
                 .map(|c| chain(c, is_definition))
                 .collect::<Option<_>>()?,
         ),
+        Statement::LineIntegral { integrand, path } => Statement::LineIntegral {
+            integrand: inline(integrand, env).ok()?,
+            path: path.try_map(&mut |e| inline(e, env)).ok()?,
+        },
     })
 }
 
@@ -230,6 +251,11 @@ pub fn plot_kind(p: &Plot) -> String {
         Plot::Integral { double: true, .. } => "double integral".into(),
         Plot::Integral { double: false, .. } => "triple integral".into(),
         Plot::VectorField { .. } => "vector field".into(),
+        Plot::LineIntegral {
+            integrand: nablab_math::LineIntegrand::Work(_),
+            ..
+        } => "line integral of a field (work)".into(),
+        Plot::LineIntegral { .. } => "line integral (by arc length)".into(),
     }
 }
 
