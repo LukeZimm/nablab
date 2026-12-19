@@ -985,6 +985,7 @@ mod tests {
                 dep: Axis::Z,
                 partials: [2.0, 8.0],
             },
+            meets: None,
         };
         let tools = PointTools {
             tangent_plane: true,
@@ -1032,6 +1033,7 @@ mod tests {
                 f: 0.0,
                 grad: [2.0, 4.0, 6.0],
             },
+            meets: None,
         };
         let tools = PointTools {
             tangent_plane: true,

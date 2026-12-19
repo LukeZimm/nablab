@@ -205,6 +205,10 @@ fn contents(
     ui.checkbox(&mut doc.display.show_axes, "Axes through the origin");
     ui.checkbox(&mut doc.display.show_grid, "Grid on the xy-plane");
     ui.checkbox(
+        &mut doc.display.show_intersections,
+        "Intersections (where plots meet)",
+    );
+    ui.checkbox(
         &mut doc.display.lit,
         "Lit shading (surfaces set to Default)",
     );

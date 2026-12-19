@@ -7,8 +7,8 @@ It runs in the browser and as a desktop app for Windows, macOS and Linux. Built 
 **[Guide](https://lukezimm.github.io/nablab/guide.html)** ·
 **[Examples](https://lukezimm.github.io/nablab/examples.html)**
 
-> **Status:** in development, first release (v0.1.0) coming soon. Working: explicit, implicit, parametric and polar
-> surfaces; curves and points; picking and intersections; slices with shadow/contour projections and a 2D view;
+> **Status:** in development, first release v0.1.0 is out. Working: explicit, implicit, parametric and polar
+> surfaces; curves and points; picking; automatic intersections (curves where surfaces meet); slices with shadow/contour projections and a 2D view;
 > docked views; symbolic derivatives and numeric integrals; learning tools (tangent plane, traces, gradient,
 > directional derivative, level curves, critical points, Lagrange multipliers); sliders (with animation) and your
 > own functions; keyboard access, high contrast and colour-blind-safe colours; open/save; PNG export at any size;

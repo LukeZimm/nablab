@@ -164,7 +164,7 @@ impl Default for SliceSettings {
 }
 
 /// A scalar field on a 2D domain, with an interval enclosure and a map of the domain to plane coordinates.
-trait Field {
+pub(crate) trait Field {
     fn value(&mut self, a: f64, b: f64) -> f64;
     fn bound(&mut self, a: Interval, b: Interval) -> Interval;
     fn map(&mut self, a: f64, b: f64) -> Option<P2>;
@@ -239,7 +239,11 @@ impl Field for ParamField<'_> {
 }
 
 /// Marching squares on the finest cells of an interval-pruned grid over `rect`.
-fn contour(field: &mut dyn Field, rect: [[f64; 2]; 2], settings: SliceSettings) -> Vec<[P2; 2]> {
+pub(crate) fn contour(
+    field: &mut dyn Field,
+    rect: [[f64; 2]; 2],
+    settings: SliceSettings,
+) -> Vec<[P2; 2]> {
     let base = settings.base.max(1);
     let depth = settings.depth.min(10);
     let n = base << depth;

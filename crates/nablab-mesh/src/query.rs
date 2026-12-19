@@ -185,6 +185,32 @@ impl Bvh {
         hits
     }
 
+    /// Calls `found` with every triangle whose bounding box overlaps the box `[lo, hi]` (normalised frame).
+    pub fn overlapping(&self, lo: [f64; 3], hi: [f64; 3], found: &mut dyn FnMut(u32)) {
+        if self.nodes.is_empty() {
+            return;
+        }
+        let mut stack = vec![0u32];
+        while let Some(i) = stack.pop() {
+            let node = &self.nodes[i as usize];
+            let b = node.bounds();
+            if (0..3).any(|k| b.hi[k] < lo[k] || b.lo[k] > hi[k]) {
+                continue;
+            }
+            match node {
+                Node::Inner { left, right, .. } => {
+                    stack.push(*left);
+                    stack.push(*right);
+                }
+                Node::Leaf { first, count, .. } => {
+                    for &tri in &self.tris[*first as usize..(*first + *count) as usize] {
+                        found(tri);
+                    }
+                }
+            }
+        }
+    }
+
     /// Calls `found` for each hit with `t ≥ t_min`; `found` returns the largest `t` still of interest.
     fn visit(
         &self,

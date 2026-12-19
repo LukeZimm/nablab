@@ -209,6 +209,7 @@ pub struct DisplayFile {
     pub labels: bool,
     pub axes: bool,
     pub grid: bool,
+    pub intersections: bool,
     pub lit: bool,
 }
 
@@ -225,6 +226,7 @@ impl From<&Display> for DisplayFile {
             labels: d.show_labels,
             axes: d.show_axes,
             grid: d.show_grid,
+            intersections: d.show_intersections,
             lit: d.lit,
         }
     }
@@ -399,6 +401,7 @@ pub fn from_file(file: &GraphFile) -> Result<Loaded, LoadError> {
         show_labels: d.labels,
         show_axes: d.axes,
         show_grid: d.grid,
+        show_intersections: d.intersections,
         lit: d.lit,
         ..Display::default()
     };

@@ -11,6 +11,7 @@ use egui_dock::{DockArea, Style, TabViewer};
 use crate::export::{self, Exporter};
 use crate::file;
 use crate::inspect::{Inspector, world_ray};
+use crate::intersections::{Intersections, Meet};
 use crate::jobs::MeshJobs;
 use crate::learn::{Graph, Label3d, Learn, PointTools, PointView, point_tools};
 use crate::mathview::install_fonts;
@@ -40,6 +41,8 @@ pub struct NablabApp {
     pub pinned_view: Tab,
     /// Slice rows' results and 3D overlays (M7).
     pub slicer: Slicer,
+    /// Where plots meet (D-71).
+    pub intersections: Intersections,
     /// Row learning tools' results (M8, D-41).
     pub learn: Learn,
     /// Point tools shown at the pinned point (D-41).
@@ -83,6 +86,7 @@ impl Default for NablabApp {
             inspector: Inspector::default(),
             pinned_view: Tab::View3d(0),
             slicer: Slicer::default(),
+            intersections: Intersections::default(),
             learn: Learn::default(),
             point_tools: PointTools::default(),
             layout: Layout::default(),
@@ -217,6 +221,13 @@ impl NablabApp {
         let mut objects = scene::objects(&mut self.doc, &self.jobs);
         objects.extend(self.inspector.markers(&self.doc));
         objects.extend(self.slicer.objects(&self.doc));
+        // Intersections (D-71, D-72): near-white on a dark theme, near-black on a light one.
+        let meet_color = if ui.visuals().dark_mode {
+            egui::Color32::from_gray(240)
+        } else {
+            egui::Color32::from_gray(20)
+        };
+        objects.extend(self.intersections.objects(&self.doc.view_box, meet_color));
         objects.extend(self.learn.objects(&self.doc));
         let point_view = self
             .inspector
@@ -270,6 +281,7 @@ impl NablabApp {
                     pinned_view: &mut self.pinned_view,
                     jobs: &self.jobs,
                     slicer: &self.slicer,
+                    intersections: &self.intersections,
                     settings: &mut self.settings,
                     active3d,
                     last_interaction: &mut self.last_interaction,
@@ -347,6 +359,8 @@ impl NablabApp {
         self.jobs.update(&wanted, &move || ctx.request_repaint());
         self.inspector.update(&mut self.doc, &self.jobs);
         self.slicer.update(&mut self.doc, &self.jobs);
+        self.intersections
+            .update(&mut self.doc, &self.jobs, &mut self.inspector);
         self.learn.update(&mut self.doc);
     }
 
@@ -528,6 +542,9 @@ fn view_menu(ui: &mut egui::Ui, tabs: usize) -> Option<ViewRequest> {
     request
 }
 
+/// How close to an intersection curve or point the pointer must be to hover or pick it, in points (D-72).
+const MEET_REACH_PT: f64 = 8.0;
+
 /// Draws the dock's tabs.
 struct Viewer<'a> {
     doc: &'a mut Document,
@@ -539,6 +556,7 @@ struct Viewer<'a> {
     pinned_view: &'a mut Tab,
     jobs: &'a MeshJobs,
     slicer: &'a Slicer,
+    intersections: &'a Intersections,
     settings: &'a mut SettingsState,
     active3d: &'a mut u64,
     last_interaction: &'a mut viewport3d::Interaction,
@@ -663,16 +681,81 @@ impl Viewer<'_> {
             let (o, d) = frame.ray(glam::DVec2::new(f64::from(p.x), f64::from(p.y)));
             world_ray(&view_box, o.to_array(), d.to_array())
         };
+        // Intersections take precedence within a few points of the pointer, where no surface hides them (D-71).
+        let (meets, jobs) = (self.intersections, self.jobs);
+        let meet_at = |insp: &mut Inspector,
+                       doc: &mut Document,
+                       at: egui::Pos2|
+         -> Option<(std::sync::Arc<Meet>, [f64; 3])> {
+            let project = |w: [f64; 3]| {
+                frame
+                    .project(glam::DVec3::from_array(view_box.to_box(w)))
+                    .map(|(p, _)| [p.x, p.y])
+            };
+            let (meet, w) = meets.nearest_on_screen(
+                project,
+                [f64::from(at.x), f64::from(at.y)],
+                MEET_REACH_PT,
+            )?;
+            let (o, d) = ray(at);
+            let along = |p: [f64; 3]| {
+                (0..3).map(|k| (p[k] - o[k]) * d[k]).sum::<f64>()
+                    / (0..3).map(|k| d[k] * d[k]).sum::<f64>()
+            };
+            let len = (0..3).map(|k| d[k] * d[k]).sum::<f64>().sqrt();
+            let slack = 0.01
+                * view_box
+                    .ranges
+                    .iter()
+                    .map(|r| r.width())
+                    .fold(0.0, f64::max)
+                / len;
+            if let Some(front) = insp.pick(doc, jobs, o, d)
+                && along(front.world) < along(w) - slack
+            {
+                return None;
+            }
+            Some((meet, w))
+        };
         if let Some(p) = act.click {
-            let (o, d) = ray(p);
-            self.inspector.pinned = self.inspector.pick(self.doc, self.jobs, o, d);
+            self.inspector.pinned = match meet_at(self.inspector, self.doc, p) {
+                // A point on an intersection is pinned on one of its surfaces and remembers the other row.
+                Some((meet, w)) => {
+                    let [a, b] = meet.rows;
+                    let on = |insp: &mut Inspector, doc: &mut Document, row: u64, other: u64| {
+                        insp.probe_at(doc, jobs, row, w)
+                            .map(|q| crate::inspect::Probe {
+                                meets: Some(other),
+                                ..q
+                            })
+                    };
+                    on(self.inspector, self.doc, a, b)
+                        .or_else(|| on(self.inspector, self.doc, b, a))
+                }
+                None => {
+                    let (o, d) = ray(p);
+                    self.inspector.pick(self.doc, self.jobs, o, d)
+                }
+            };
             *self.pinned_view = Tab::View3d(id);
         }
         if let Some(at) = act.hover.filter(|_| !capture) {
-            let (o, d) = ray(at);
-            self.inspector.hover = self.inspector.pick(self.doc, self.jobs, o, d);
-            if let Some(probe) = &self.inspector.hover {
-                inspector::hover_tip(ui, rect, at, probe);
+            if let Some((_, w)) = meet_at(self.inspector, self.doc, at) {
+                if let Some(s) = frame.project(glam::DVec3::from_array(view_box.to_box(w))) {
+                    let c = rect.min + Vec2::new(s.0.x as f32, s.0.y as f32);
+                    ui.painter_at(rect).circle_stroke(
+                        c,
+                        6.0,
+                        egui::Stroke::new(1.5, ui.visuals().text_color()),
+                    );
+                }
+                inspector::hover_text(ui, rect, at, &crate::inspect::short3(w));
+            } else {
+                let (o, d) = ray(at);
+                self.inspector.hover = self.inspector.pick(self.doc, self.jobs, o, d);
+                if let Some(probe) = &self.inspector.hover {
+                    inspector::hover_tip(ui, rect, at, probe);
+                }
             }
         }
         // Labels of critical points etc.

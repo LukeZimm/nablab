@@ -48,6 +48,9 @@ pub struct Probe {
     /// Unit normal, if defined.
     pub normal: Option<[f64; 3]>,
     pub detail: Detail,
+    /// A point on an intersection (D-71): the other row it lies on. The point follows the intersection when
+    /// either row changes ([`crate::intersections::Intersections::update`]).
+    pub meets: Option<u64>,
 }
 
 /// A mesh hit: ray parameter, row, hit, the row's mesh and plot, and the row's text.
@@ -185,6 +188,7 @@ fn refollow(p: &Probe, plot: Plot, view_box: &ViewBox) -> Option<Probe> {
         world,
         normal,
         detail,
+        meets: p.meets,
     })
 }
 
@@ -320,6 +324,36 @@ impl Inspector {
         self.refine(doc, o, dir, c)
     }
 
+    /// The point of row `row`'s surface nearest to `at` (a point on or very near it), found by short line casts
+    /// through `at` along each axis; `None` if the row has no surface there.
+    pub fn probe_at(
+        &mut self,
+        doc: &mut Document,
+        jobs: &MeshJobs,
+        row: u64,
+        at: [f64; 3],
+    ) -> Option<Probe> {
+        let reach = 0.02
+            * doc
+                .view_box
+                .ranges
+                .iter()
+                .map(|r| r.width())
+                .fold(0.0, f64::max);
+        let mut best: Option<(f64, Probe)> = None;
+        for k in 0..3 {
+            let mut d = [0.0; 3];
+            d[k] = 1.0;
+            if let Some(p) = self.pick_near(doc, jobs, row, at, d, reach) {
+                let gap = dist(p.world, at);
+                if best.as_ref().is_none_or(|b| gap < b.0) {
+                    best = Some((gap, p));
+                }
+            }
+        }
+        best.map(|(_, p)| p)
+    }
+
     /// The hit of a row's mesh by the ray `o + t·d` (t ≥ 0, inside the view box) that minimises `score(t)`.
     fn row_hit(
         &mut self,
@@ -417,6 +451,7 @@ impl Inspector {
             world,
             normal,
             detail,
+            meets: None,
         })
     }
 

@@ -33,7 +33,19 @@ pub fn card(
                 ui.horizontal(|ui| {
                     let (dot, _) = ui.allocate_exact_size(Vec2::splat(12.0), egui::Sense::hover());
                     ui.painter().circle_filled(dot.center(), 5.0, color);
-                    ui.strong(format!("Expression {number}"));
+                    // A point on an intersection names both rows (D-71).
+                    let other = probe.meets.and_then(|m| {
+                        let i = doc.rows.iter().position(|r| r.id == m)?;
+                        Some((i + 1, doc.rows[i].color))
+                    });
+                    if let Some((m, mcolor)) = other {
+                        ui.strong(format!("Expressions {number} and {m}"));
+                        let (dot, _) =
+                            ui.allocate_exact_size(Vec2::splat(12.0), egui::Sense::hover());
+                        ui.painter().circle_filled(dot.center(), 5.0, mcolor);
+                    } else {
+                        ui.strong(format!("Expression {number}"));
+                    }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         if ui.small_button("×").on_hover_text("Unpin (Esc)").clicked() {
                             closed = true;
@@ -114,7 +126,12 @@ pub fn card(
 
 /// The readout next to the cursor while hovering a surface.
 pub fn hover_tip(ui: &Ui, view: Rect, at: Pos2, probe: &Probe) {
-    let text = short3(probe.world);
+    hover_text(ui, view, at, &short3(probe.world));
+}
+
+/// A small readout next to the cursor.
+pub fn hover_text(ui: &Ui, view: Rect, at: Pos2, text: &str) {
+    let text = text.to_owned();
     let painter = ui.painter_at(view);
     let font = egui::FontId::proportional(12.0);
     let galley = painter.layout_no_wrap(text, font, ui.visuals().text_color());

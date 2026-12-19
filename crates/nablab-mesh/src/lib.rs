@@ -7,6 +7,7 @@ pub mod calculus;
 pub mod curve;
 mod fxhash;
 pub mod implicit;
+pub mod intersect;
 pub mod mesh;
 pub mod quadtree;
 pub mod query;

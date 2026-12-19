@@ -1549,3 +1549,65 @@ fn points_can_be_picked_in_a_2d_view() {
     h.run();
     assert!(h.state().inspector.pinned.is_none());
 }
+
+#[test]
+fn points_on_an_intersection_can_be_picked() {
+    // REQ: D-71, D-72 — the curve where two surfaces meet is found automatically; a click near it pins a point on
+    // it, and the card names both rows.
+    let mut h = harness();
+    type_expr(&mut h, "z = x^2 + y^2");
+    h.key_press(Key::Enter);
+    h.run();
+    type_expr(&mut h, "z = 4");
+    h.key_press(Key::Escape);
+    h.run();
+    h.state_mut().jobs.wait_all(&|| {});
+    h.run();
+    h.run();
+    let ids: Vec<u64> = h.state().doc.rows.iter().map(|r| r.id).collect();
+    assert!(
+        h.state()
+            .intersections
+            .between(ids[0], ids[1])
+            .is_some_and(|m| m.is_curve()),
+        "the circle is found"
+    );
+    let rect = h.get_by_label("3D view").rect();
+    let vb = h.state().doc.view_box;
+    let frame = h
+        .state()
+        .view
+        .camera
+        .frame(vb.box_radius(), [rect.width(), rect.height()]);
+    // Near the front of the circle x² + y² = 4 at height 4.
+    let w: [f64; 3] = [2.0, 0.3, 4.0];
+    let w = [
+        2.0 * w[0] / w[0].hypot(w[1]),
+        2.0 * w[1] / w[0].hypot(w[1]),
+        4.0,
+    ];
+    let (s, _) = frame
+        .project(glam::DVec3::from_array(vb.to_box(w)))
+        .unwrap();
+    let at = rect.min + Vec2::new(s.x as f32 + 3.0, s.y as f32 - 2.0);
+    click_at(&mut h, at);
+    h.run();
+    let p = h
+        .state()
+        .inspector
+        .pinned
+        .clone()
+        .expect("pinned on the circle");
+    assert_eq!((p.row, p.meets), (ids[0], Some(ids[1])));
+    assert!((p.world[2] - 4.0).abs() < 1e-3, "{:?}", p.world);
+    assert!(
+        (p.world[0].hypot(p.world[1]) - 2.0).abs() < 1e-3,
+        "{:?}",
+        p.world
+    );
+    h.get_by_label("Expressions 1 and 2");
+    // Turning intersections off in the settings removes them.
+    h.state_mut().doc.display.show_intersections = false;
+    h.run();
+    assert!(h.state().intersections.between(ids[0], ids[1]).is_none());
+}

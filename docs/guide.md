@@ -257,7 +257,7 @@ Click a row's dot to hide or show it without deleting it.
 
 The graph settings (**⚙**) control the whole graph: axis ranges, **Lock aspect ratio** (draw the axes to
 the same scale instead of always as a cube), **Perspective** or **Orthographic** projection, the bounding
-box, tick labels, axes, the grid and lit shading. Under **Appearance** are your own preferences, which Nablab
+box, tick labels, axes, the grid, intersections and lit shading. Under **Appearance** are your own preferences, which Nablab
 remembers next time: the **Theme** (system, light or dark), **Text size**, **High contrast** and
 **Colours** (see [Accessibility](#accessibility)).
 
@@ -272,6 +272,23 @@ remembers next time: the **Theme** (system, light or dark), **Text size**, **Hig
   x and y and goes up or down to stay on the surface.
 
 The card can also show the [learning tools at a point](#at-a-point).
+
+## Where graphs meet
+
+Nablab finds intersections by itself. Where two surfaces meet, the curve is drawn as a thick white line (black
+on the light theme). Where a curve crosses a surface or another curve, the point is marked with a dot. Parts
+hidden behind a surface are drawn faded.
+
+```nablab
+z = (x^2 + y^2)/8 - 4
+x^2 + y^2 + z^2 = 49
+```
+
+- **Hover** near an intersection to see its coordinates; **click** to pin that point. The card names both
+  expressions, and if a [slider](#sliders-and-your-own-functions) moves either of them, the point slides
+  along to stay where they meet.
+- Where a typed line crosses a surface, the line's own row lists the points (see [Points and lines](#points-and-lines)).
+- To hide all intersections, turn off **Intersections** in the graph settings (**⚙**).
 
 ## Slices and 2D views
 

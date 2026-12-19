@@ -471,6 +471,8 @@ pub struct Display {
     pub show_labels: bool,
     pub show_axes: bool,
     pub show_grid: bool,
+    /// Curves and points where plots meet (D-71: on by default).
+    pub show_intersections: bool,
     /// Lit shading for surfaces whose row says "Auto" (D-34: off by default).
     pub lit: bool,
     /// Row and axis colours (a preference of the viewer, set by the app each frame).
@@ -486,6 +488,7 @@ impl Default for Display {
             show_labels: true,
             show_axes: true,
             show_grid: true,
+            show_intersections: true,
             lit: false,
             scheme: ColorScheme::Standard,
             high_contrast: false,
