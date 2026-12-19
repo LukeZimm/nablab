@@ -19,6 +19,7 @@ pub mod names;
 pub mod num;
 pub mod parser;
 pub mod print;
+pub mod quad;
 pub mod simplify;
 pub mod special;
 pub mod tape;

@@ -360,6 +360,8 @@ impl Builder<'_> {
         if e.contains_nested_tuple() || matches!(e, Expr::Tuple(_)) {
             return Err(DefError::Other("A parameter is a single number".into()));
         }
+        // A number: integrals with number limits are computed adaptively (D-92).
+        let e = crate::quad::evaluate_constant_integrals(&e);
         let tape = Tape::compile(&e, &[]).map_err(|err| DefError::Other(err.to_string()))?;
         Ok(tape.eval::<f64>(&[]))
     }

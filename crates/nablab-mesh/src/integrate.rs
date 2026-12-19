@@ -11,6 +11,8 @@
 //!
 //! The work is split into steps (one outer node at a time) so it can run time-sliced on the web.
 
+pub use nablab_math::quad::adaptive_1d;
+use nablab_math::quad::{error_estimate, mapped_nodes};
 use nablab_math::tape::{CompileError, Tape};
 use nablab_math::{Expr, Interval};
 
@@ -24,17 +26,6 @@ pub struct Estimate {
     pub magnitude: f64,
     /// The region reaches the edge of the box, so the value is only for the part inside it.
     pub reaches_box: bool,
-}
-
-/// QUADPACK's error estimate from the Kronrod and Gauss results: `|K − G|` overstates the error of the (much
-/// more accurate) Kronrod result, so it is scaled down when small.
-fn error_estimate(k: f64, g: f64, size: f64) -> f64 {
-    let d = (k - g).abs();
-    if size > 0.0 && d > 0.0 {
-        size * (200.0 * d / size).powf(1.5).min(1.0)
-    } else {
-        d
-    }
 }
 
 /// Whether a signature has any interval in it.
@@ -72,63 +63,6 @@ fn tol(depth_of_axis: usize) -> f64 {
 const BOX_END: u32 = u32::MAX;
 /// Separates the cross-sections in a signature.
 const SEPARATOR: u32 = u32::MAX - 1;
-
-// 15-point Gauss–Kronrod nodes on [-1, 1] (non-negative half) and weights; every other node is also a 7-point
-// Gauss node.
-const XGK: [f64; 8] = [
-    0.991_455_371_120_812_6,
-    0.949_107_912_342_758_5,
-    0.864_864_423_359_769_1,
-    0.741_531_185_599_394_4,
-    0.586_087_235_467_691_1,
-    0.405_845_151_377_397_2,
-    0.207_784_955_007_898_5,
-    0.0,
-];
-const WGK: [f64; 8] = [
-    0.022_935_322_010_529_22,
-    0.063_092_092_629_978_55,
-    0.104_790_010_322_250_2,
-    0.140_653_259_715_525_9,
-    0.169_004_726_639_267_9,
-    0.190_350_578_064_785_4,
-    0.204_432_940_075_298_9,
-    0.209_482_141_084_727_8,
-];
-const WG: [f64; 4] = [
-    0.129_484_966_168_869_7,
-    0.279_705_391_489_276_7,
-    0.381_830_050_505_118_9,
-    0.417_959_183_673_469_4,
-];
-
-/// The 15 nodes of `[a, b]` mapped by smoothstep `a + (b − a)(3s² − 2s³)`, with their Kronrod and Gauss weights
-/// (times the map's derivative). Square-root behaviour at either end becomes smooth.
-fn mapped_nodes(a: f64, b: f64, map: bool) -> [(f64, f64, f64); 15] {
-    let mut out = [(0.0, 0.0, 0.0); 15];
-    let h = b - a;
-    for (i, slot) in out.iter_mut().enumerate() {
-        let (k, sign) = if i < 8 { (i, -1.0) } else { (14 - i, 1.0) };
-        let t = sign * XGK[k];
-        let s = 0.5 * (t + 1.0);
-        let (u, du) = if map {
-            (s * s * (3.0 - 2.0 * s), 6.0 * s * (1.0 - s))
-        } else {
-            (s, 1.0)
-        };
-        let wk = WGK[k];
-        let wg = if k % 2 == 1 {
-            WG[k / 2]
-        } else if k == 7 {
-            WG[3]
-        } else {
-            0.0
-        };
-        let j = 0.5 * h * du;
-        *slot = (a + h * u, wk * j, wg * j);
-    }
-    out
-}
 
 struct Integrator {
     f: Tape,
@@ -718,85 +652,5 @@ pub fn integrate(
         if let Some(e) = job.step(usize::MAX / 2) {
             return Ok(e);
         }
-    }
-}
-
-/// A 1D integral by globally adaptive 15-point Gauss–Kronrod (QUADPACK-style error estimate): the piece with the
-/// largest error is halved until the total error is below `rel_tol` × ∫|f| (or `abs_tol`), or `max_evals` is
-/// reached. Square-root ends are handled by the smoothstep map. Returns the value and its error estimate; a NaN
-/// anywhere makes the value NaN. (Line integrals, D-86.)
-pub fn adaptive_1d(
-    f: &mut dyn FnMut(f64) -> f64,
-    a: f64,
-    b: f64,
-    rel_tol: f64,
-    abs_tol: f64,
-    max_evals: usize,
-) -> (f64, f64) {
-    struct Piece {
-        a: f64,
-        b: f64,
-        value: f64,
-        abs: f64,
-        error: f64,
-    }
-    let evals = std::cell::Cell::new(0usize);
-    let piece = |a: f64, b: f64, f: &mut dyn FnMut(f64) -> f64| -> Piece {
-        let (mut k, mut g, mut abs) = (0.0, 0.0, 0.0);
-        for (x, wk, wg) in mapped_nodes(a, b, true) {
-            let v = f(x);
-            k += wk * v;
-            g += wg * v;
-            abs += wk * v.abs();
-        }
-        evals.set(evals.get() + 15);
-        Piece {
-            a,
-            b,
-            value: k,
-            abs,
-            error: error_estimate(k, g, abs),
-        }
-    };
-    if !(a.is_finite() && b.is_finite()) || a == b {
-        return (0.0, 0.0);
-    }
-    // Start from a few pieces so features between the first nodes are seen.
-    let n0 = 8;
-    let mut pieces: Vec<Piece> = (0..n0)
-        .map(|i| {
-            let (x0, x1) = (
-                a + (b - a) * i as f64 / n0 as f64,
-                a + (b - a) * (i + 1) as f64 / n0 as f64,
-            );
-            piece(x0, x1, f)
-        })
-        .collect();
-    loop {
-        let value: f64 = pieces.iter().map(|p| p.value).sum();
-        let error: f64 = pieces.iter().map(|p| p.error).sum();
-        let abs: f64 = pieces.iter().map(|p| p.abs).sum();
-        if value.is_nan() {
-            return (f64::NAN, f64::NAN);
-        }
-        if error <= (rel_tol * abs).max(abs_tol) || evals.get() >= max_evals {
-            return (value, error);
-        }
-        let Some((i, _)) = pieces
-            .iter()
-            .enumerate()
-            .max_by(|x, y| x.1.error.total_cmp(&y.1.error))
-        else {
-            return (value, error);
-        };
-        let p = pieces.swap_remove(i);
-        let m = 0.5 * (p.a + p.b);
-        if !(m > p.a && m < p.b) {
-            // Can't split further: keep it as it is.
-            pieces.push(Piece { error: 0.0, ..p });
-            continue;
-        }
-        pieces.push(piece(p.a, m, f));
-        pieces.push(piece(m, p.b, f));
     }
 }

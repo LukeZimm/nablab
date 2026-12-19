@@ -79,9 +79,8 @@ fn check(cases: &[(&[&str], f64, &str)], tol: f64) {
 }
 
 #[test]
-#[ignore = "known: the fixed 64-point rule for ∫ (D-08) is off by 1e-8 to 2e-3 on these; fix awaiting the owner's choice"]
 fn single_integrals() {
-    // REQ: IN-2, D-08 — numeric definite integrals.
+    // REQ: IN-2, D-08, D-92 — numeric definite integrals, computed adaptively when their value is shown.
     check(
         &[
             (&["int_0^pi sin(x) dx"], 2.0, "∫₀^π sin x dx = [−cos x] = 2"),
@@ -116,17 +115,16 @@ fn single_integrals() {
 }
 
 #[test]
-#[ignore = "known: the fixed 64-point rule for ∫ (D-08) is off by 1e-8 to 2e-3 on these; fix awaiting the owner's choice"]
 fn single_integrals_with_an_endpoint_singularity() {
-    // REQ: IN-2, D-08 — ∫₀^{π/2} ln(sin x) dx = −(π/2) ln 2 (Euler); the logarithmic singularity at 0 limits the
-    // accuracy of the fixed Gauss–Legendre rule, so this one is held to 1e-4.
+    // REQ: IN-2, D-92 — ∫₀^{π/2} ln(sin x) dx = −(π/2) ln 2 (Euler): a logarithmic singularity at 0, which the
+    // fixed rule (D-08) got wrong in the 3rd digit; shown values are computed adaptively.
     check(
         &[(
             &["int_0^{pi/2} ln(sin(x)) dx"],
             -PI / 2.0 * 2f64.ln(),
             "Euler: ∫₀^{π/2} ln sin x dx = −(π/2) ln 2",
         )],
-        1e-4,
+        1e-9,
     );
 }
 
@@ -316,5 +314,31 @@ fn surface_integrals() {
             ),
         ],
         1e-6,
+    );
+}
+
+#[test]
+fn single_integrals_inside_values_and_definitions() {
+    // REQ: IN-9, D-92 — a parameter defined by an integral, a value using one, and a nested integral whose inner
+    // limit depends on the outer variable (the inner one keeps the fixed rule inside the adaptive outer one).
+    check(
+        &[
+            (
+                &["a = int_0^1 x^x dx", "2a"],
+                2.0 * 0.783_430_510_712_134_4,
+                "Twice the sophomore's dream, through a parameter",
+            ),
+            (
+                &["int_0^{pi/2} ln(sin(x)) dx + int_0^{pi/2} ln(cos(x)) dx"],
+                -PI * 2f64.ln(),
+                "Euler: each is −(π/2) ln 2",
+            ),
+            (
+                &["int_0^1 int_0^x x y dy dx"],
+                1.0 / 8.0,
+                "∫₀¹ ∫₀ˣ xy dy dx = ∫₀¹ x³/2 dx = 1/8",
+            ),
+        ],
+        1e-9,
     );
 }

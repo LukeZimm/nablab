@@ -910,7 +910,8 @@ fn classify_bare(e: &Expr) -> Result<Plot, Diagnostic> {
     let vars = e.free_vars();
     check_vars(&vars, false)?;
     if vars.is_empty() {
-        let tape = Tape::compile(e, &[])?;
+        // Shown as a number: integrals with number limits are computed adaptively (D-92).
+        let tape = Tape::compile(&crate::quad::evaluate_constant_integrals(e), &[])?;
         return Ok(Plot::Value(tape.eval::<f64>(&[])));
     }
     // Desmos convention: an expression in x, y (or r, θ) means z = expression.
