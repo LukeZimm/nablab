@@ -22,7 +22,6 @@ use crate::state::Document;
 pub const MARKER_PT: f32 = 8.0;
 /// Bit set in the scene-object id of a row's markers (the row's own object uses the plain id).
 pub const MARKER_ID_BIT: u64 = 1 << 62;
-const PINNED_ID: u64 = u64::MAX;
 
 /// What is known about a picked surface point.
 #[derive(Clone, Debug, PartialEq)]
@@ -729,14 +728,7 @@ impl Inspector {
                 out.push(dots(r.id | MARKER_ID_BIT, &pts, r.color, &doc.view_box));
             }
         }
-        if let Some(p) = &self.pinned {
-            out.push(dots(
-                PINNED_ID,
-                &[p.world],
-                Color32::from_gray(30),
-                &doc.view_box,
-            ));
-        }
+        // The pinned point is drawn over everything by the views ([`crate::ui::inspector::pinned_marker`]).
         out
     }
 }

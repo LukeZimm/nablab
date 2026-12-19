@@ -124,6 +124,13 @@ pub fn card(
     closed
 }
 
+/// The pinned point's marker: an amber dot with a dark outline, drawn over the scene (and over intersection
+/// curves) so it is always easy to find.
+pub fn pinned_marker(painter: &egui::Painter, at: Pos2) {
+    painter.circle_filled(at, 6.0, Color32::from_rgb(0xff, 0xb0, 0x00));
+    painter.circle_stroke(at, 6.0, egui::Stroke::new(2.0, Color32::from_gray(20)));
+}
+
 /// The readout next to the cursor while hovering a surface.
 pub fn hover_tip(ui: &Ui, view: Rect, at: Pos2, probe: &Probe) {
     hover_text(ui, view, at, &short3(probe.world));

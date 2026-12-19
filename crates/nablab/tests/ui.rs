@@ -102,6 +102,27 @@ fn enter_adds_a_row_and_leaving_shows_typeset_math() {
 }
 
 #[test]
+fn clicking_beside_the_math_edits_and_leaving_trims_the_text() {
+    // REQ: IN-1, D-77 — spaces at either end are dropped when editing ends; the empty rest of a row's line
+    // (right of the math) opens the editor too.
+    let mut h = harness();
+    type_expr(&mut h, "  z = x y   ");
+    h.key_press(Key::Escape);
+    h.run();
+    assert_eq!(h.state().list.editing, None);
+    assert_eq!(h.state().doc.rows[0].text, "z = x y");
+    let math = h.get_by_label("z = x * y").rect();
+    let rest = h.get_by_label("Edit expression").rect();
+    assert!(
+        rest.left() >= math.right() - 1.0 && rest.width() > 50.0,
+        "{math:?} {rest:?}"
+    );
+    h.get_by_label("Edit expression").click();
+    h.run();
+    assert_eq!(h.state().list.editing, Some(h.state().doc.rows[0].id));
+}
+
+#[test]
 fn arrows_move_between_rows_and_backspace_deletes_empty_row() {
     let mut h = harness();
     type_expr(&mut h, "z = x");

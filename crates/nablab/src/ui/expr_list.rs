@@ -321,6 +321,11 @@ fn row_ui(
                     }
                     remember_empty(ui, id, row.text.is_empty());
                     if resp.lost_focus() {
+                        // Stray spaces at either end are dropped when editing ends (D-77).
+                        let trimmed = row.text.trim();
+                        if trimmed.len() != row.text.len() {
+                            row.text = trimmed.to_owned();
+                        }
                         if ui.input(|inp| inp.key_pressed(Key::Enter)) {
                             // Enter also makes sliders for every undefined name (D-57).
                             let undefined = row.analysis().undefined();
@@ -369,7 +374,16 @@ fn row_ui(
                             )
                             .clicked(),
                     };
-                    if clicked {
+                    // The empty rest of the line (up to the × button) also opens the editor (D-77).
+                    let rest = ui.allocate_response(
+                        egui::vec2(ui.available_width().max(0.0), ui.min_rect().height()),
+                        Sense::click(),
+                    );
+                    rest.widget_info(|| {
+                        egui::WidgetInfo::labeled(egui::Role::Button, true, "Edit expression")
+                    });
+                    let rest = rest.on_hover_cursor(egui::CursorIcon::Text);
+                    if clicked || rest.clicked() {
                         st.edit(id);
                     }
                 }
@@ -688,7 +702,7 @@ fn slice_controls(
     let Some(plane) = nablab_mesh::Plane::new(normal, offset) else {
         return;
     };
-    if let Some([lo, hi]) = crate::slicing::offset_range(plane.normal, view_box) {
+    if let Some([lo, hi]) = crate::slicing::slider_range(plane.normal, view_box) {
         ui.horizontal(|ui| {
             let mut value = plane.offset + row.slice_shift;
             let range = lo.min(value)..=hi.max(value);

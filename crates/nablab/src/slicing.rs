@@ -124,6 +124,18 @@ pub fn offset_range(normal: [f64; 3], view_box: &ViewBox) -> Option<[f64; 2]> {
     ])
 }
 
+/// The offset slider's range: the box's extent along the normal, rounded to the nearest coarse "nice" step so a
+/// panned box (z from −9.27 to 10.73) still gives a slider from −10 to 10 (D-77).
+pub fn slider_range(normal: [f64; 3], view_box: &ViewBox) -> Option<[f64; 2]> {
+    let [lo, hi] = offset_range(normal, view_box)?;
+    let step = crate::ranges::nice_step(hi - lo, 4);
+    if !(step.is_finite() && step > 0.0) {
+        return Some([lo, hi]);
+    }
+    let (a, b) = ((lo / step).round() * step, (hi / step).round() * step);
+    Some(if b > a { [a, b] } else { [lo, hi] })
+}
+
 fn zero_set(plot: &Plot) -> Option<Expr> {
     match plot {
         Plot::Explicit { dep, expr } => Some(Expr::bin(
@@ -587,6 +599,10 @@ mod tests {
             offset_range([0.0, 0.0, 1.0], &doc.view_box),
             Some([-10.0, 10.0])
         );
+        assert_eq!(
+            slider_range([0.0, 0.0, 1.0], &doc.view_box),
+            Some([-10.0, 10.0])
+        );
 
         doc.rows[1].slice_shift = 0.0;
         doc.rows[1].projection = ProjectionMode::Contours;
@@ -638,5 +654,18 @@ mod tests {
             let w = v.basis.from_plane(*p);
             assert!(w[2] >= -1e-6 && w[0].abs() <= 2.0 + 1e-6, "{w:?}");
         }
+    }
+
+    // REQ: UI-6
+    #[test]
+    fn the_offset_slider_spans_round_numbers_after_panning() {
+        let mut vb = ViewBox::default();
+        for r in &mut vb.ranges {
+            *r = crate::ranges::AxisRange::new(r.min() + 0.731, r.max() + 0.731).unwrap();
+        }
+        assert_eq!(slider_range([0.0, 0.0, 1.0], &vb), Some([-10.0, 10.0]));
+        let mut small = ViewBox::default();
+        small.ranges[2] = crate::ranges::AxisRange::new(0.04, 1.04).unwrap();
+        assert_eq!(slider_range([0.0, 0.0, 1.0], &small), Some([0.0, 1.0]));
     }
 }

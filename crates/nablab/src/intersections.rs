@@ -3,11 +3,15 @@
 //! or (where a mesh is used) a mesh changes; drawn in the 3D views, hoverable, and pinnable like surface points.
 //!
 //! Typed lines meeting surfaces are not repeated here: their rows already list and mark those points (UI-4).
+//!
+//! A region (D-73) takes part through its boundary surfaces: each is intersected on its own, and the result kept
+//! only where the region's other inequalities hold, so the curve runs along the solid's surface (D-77).
 
 use std::collections::HashMap;
 use std::sync::Arc;
 
 use eframe::egui::Color32;
+use nablab_math::tape::Tape;
 use nablab_math::{Expr, Plot};
 use nablab_mesh::intersect::{
     Curve, P3, Param, Seg3, Surface, curve_curve, curve_surface, surface_surface,
@@ -48,6 +52,32 @@ enum Shape {
         /// Typed lines: their meetings with surfaces are already shown by the line row (UI-4).
         line: bool,
     },
+    /// A region: its boundary surfaces (with their level `g ≤ 0` compiled) and the region's mesh.
+    Region {
+        bounds: Vec<RegionBound>,
+        mesh: Option<(u64, Arc<SurfaceMesh>)>,
+    },
+}
+
+struct RegionBound {
+    level: Expr,
+    param: Option<Param>,
+    tape: Tape,
+}
+
+/// What two parts of shapes are intersected as: a surface or a curve, plus, for a region's boundary, the
+/// conditions a result must meet.
+struct Part<'a> {
+    kind: PartKind<'a>,
+    /// The region's other bounds: results are kept where all are ≤ 0.
+    others: Vec<&'a Tape>,
+    /// The boundary's own level: results found on the region's whole mesh must lie on it.
+    own: Option<&'a Tape>,
+}
+
+enum PartKind<'a> {
+    Surface(Surface<'a>),
+    Curve(&'a Curve, bool),
 }
 
 impl Shape {
@@ -108,8 +138,53 @@ impl Shape {
                 curve: Curve::line(*point, *dir, clip_line(*point, *dir, view_box)?),
                 line: true,
             },
+            Plot::Region { bounds } => {
+                let mut out = Vec::new();
+                for b in bounds {
+                    let param = match Shape::of(&b.surface, view_box, None)? {
+                        Shape::Surface { param, .. } => param,
+                        _ => None,
+                    };
+                    out.push(RegionBound {
+                        level: b.level.clone(),
+                        param,
+                        tape: Tape::compile(&b.level, &["x", "y", "z"]).ok()?,
+                    });
+                }
+                Shape::Region { bounds: out, mesh }
+            }
             _ => return None,
         })
+    }
+
+    /// The pieces this shape is intersected as.
+    fn parts(&self) -> Vec<Part<'_>> {
+        match self {
+            Shape::Surface { .. } => vec![Part {
+                kind: PartKind::Surface(self.surface().unwrap_or_default()),
+                others: Vec::new(),
+                own: None,
+            }],
+            Shape::Curve { curve, line } => vec![Part {
+                kind: PartKind::Curve(curve, *line),
+                others: Vec::new(),
+                own: None,
+            }],
+            Shape::Region { bounds, mesh } => (0..bounds.len())
+                .map(|i| Part {
+                    kind: PartKind::Surface(Surface {
+                        level: Some(&bounds[i].level),
+                        param: bounds[i].param.as_ref(),
+                        mesh: mesh.as_ref().map(|(_, m)| m.as_ref()),
+                    }),
+                    others: (0..bounds.len())
+                        .filter(|&j| j != i)
+                        .map(|j| &bounds[j].tape)
+                        .collect(),
+                    own: Some(&bounds[i].tape),
+                })
+                .collect(),
+        }
     }
 
     fn surface(&self) -> Option<Surface<'_>> {
@@ -119,14 +194,16 @@ impl Shape {
                 param: param.as_ref(),
                 mesh: mesh.as_ref().map(|(_, m)| m.as_ref()),
             }),
-            Shape::Curve { .. } => None,
+            Shape::Curve { .. } | Shape::Region { .. } => None,
         }
     }
 
     /// Generation of the mesh, when the answer for this pair depends on it.
     fn mesh_generation(&self) -> Option<u64> {
         match self {
-            Shape::Surface { mesh, .. } => mesh.as_ref().map(|(g, _)| *g),
+            Shape::Surface { mesh, .. } | Shape::Region { mesh, .. } => {
+                mesh.as_ref().map(|(g, _)| *g)
+            }
             Shape::Curve { .. } => None,
         }
     }
@@ -148,6 +225,7 @@ fn uses_meshes(a: &Shape, b: &Shape) -> bool {
         }
         (Shape::Curve { .. }, s @ Shape::Surface { .. })
         | (s @ Shape::Surface { .. }, Shape::Curve { .. }) => !s.has_level(),
+        (Shape::Region { .. }, _) | (_, Shape::Region { .. }) => true,
         _ => false,
     }
 }
@@ -157,23 +235,150 @@ fn compute(a: &Shape, b: &Shape, rows: [u64; 2], ranges: &[[f64; 2]; 3]) -> Meet
         rows,
         ..Meet::default()
     };
-    match (a, b) {
-        (Shape::Surface { .. }, Shape::Surface { .. }) => {
-            if let (Some(sa), Some(sb)) = (a.surface(), b.surface()) {
-                meet.segments = surface_surface(&sa, &sb, ranges, SliceSettings::default());
+    let regions = matches!(a, Shape::Region { .. }) || matches!(b, Shape::Region { .. });
+    for pa in a.parts() {
+        for pb in b.parts() {
+            let (segments, points) = compute_parts(&pa, &pb, ranges, regions);
+            if pa.others.is_empty() && pb.others.is_empty() && pa.own.is_none() && pb.own.is_none()
+            {
+                meet.segments.extend(segments);
+                meet.points.extend(points);
+                continue;
             }
-        }
-        (Shape::Curve { curve, line }, s @ Shape::Surface { .. })
-        | (s @ Shape::Surface { .. }, Shape::Curve { curve, line }) => {
-            if !line && let Some(s) = s.surface() {
-                meet.points = curve_surface(curve, &s, ranges);
-            }
-        }
-        (Shape::Curve { curve: ca, .. }, Shape::Curve { curve: cb, .. }) => {
-            meet.points = curve_curve(ca, cb, ranges);
+            let check = Check::new([&pa, &pb], ranges);
+            meet.segments
+                .extend(segments.into_iter().filter_map(|s| check.clip(s)));
+            meet.points
+                .extend(points.into_iter().filter(|p| check.keeps(*p)));
         }
     }
     meet
+}
+
+/// Where two parts meet. Typed lines skip surfaces (their row shows those points) but not regions.
+fn compute_parts(
+    a: &Part,
+    b: &Part,
+    ranges: &[[f64; 2]; 3],
+    regions: bool,
+) -> (Vec<Seg3>, Vec<P3>) {
+    match (&a.kind, &b.kind) {
+        (PartKind::Surface(sa), PartKind::Surface(sb)) => {
+            let (mut sa, mut sb) = (*sa, *sb);
+            // A region's mesh holds all its boundary pieces and caps: march another surface's own mesh first.
+            if a.own.is_some() && sb.mesh.is_some() {
+                sa.mesh = None;
+            }
+            if b.own.is_some() && sa.mesh.is_some() {
+                sb.mesh = None;
+            }
+            (
+                surface_surface(&sa, &sb, ranges, SliceSettings::default()),
+                Vec::new(),
+            )
+        }
+        (PartKind::Curve(c, line), PartKind::Surface(s))
+        | (PartKind::Surface(s), PartKind::Curve(c, line)) => {
+            if *line && !regions {
+                return Default::default();
+            }
+            (Vec::new(), curve_surface(c, s, ranges))
+        }
+        (PartKind::Curve(ca, _), PartKind::Curve(cb, _)) => {
+            (Vec::new(), curve_curve(ca, cb, ranges))
+        }
+    }
+}
+
+/// The conditions of two parts: inside the other bounds of each region, and on each region boundary.
+struct Check<'a> {
+    others: Vec<&'a Tape>,
+    own: Vec<&'a Tape>,
+    /// Distance tolerances: for the other bounds (tight) and for lying on a boundary (mesh-sized).
+    inside_tol: f64,
+    on_tol: f64,
+    h: f64,
+}
+
+impl<'a> Check<'a> {
+    fn new(parts: [&Part<'a>; 2], ranges: &[[f64; 2]; 3]) -> Self {
+        let diag = ranges
+            .iter()
+            .map(|r| (r[1] - r[0]).powi(2))
+            .sum::<f64>()
+            .sqrt();
+        Check {
+            others: parts
+                .iter()
+                .flat_map(|p| p.others.iter().copied())
+                .collect(),
+            own: parts.iter().filter_map(|p| p.own).collect(),
+            inside_tol: 1e-6 * diag,
+            on_tol: 5e-3 * diag,
+            h: 1e-7 * diag,
+        }
+    }
+
+    /// `g(p) / |∇g(p)|`: about the signed distance from the surface `g = 0`.
+    fn distance(&self, g: &Tape, p: P3) -> f64 {
+        let mut regs = Vec::new();
+        let v = g.eval_with(&p, &mut regs);
+        let grad = [0, 1, 2].map(|k| {
+            let (mut a, mut b) = (p, p);
+            a[k] += self.h;
+            b[k] -= self.h;
+            (g.eval_with(&a, &mut regs) - g.eval_with(&b, &mut regs)) / (2.0 * self.h)
+        });
+        let n = grad.iter().map(|d| d * d).sum::<f64>().sqrt();
+        if n.is_finite() && n > 0.0 { v / n } else { v }
+    }
+
+    /// How far outside the other bounds `p` is (≤ 0 inside).
+    fn outside(&self, p: P3) -> f64 {
+        self.others
+            .iter()
+            .map(|g| self.distance(g, p))
+            .fold(f64::NEG_INFINITY, f64::max)
+    }
+
+    fn on(&self, p: P3) -> bool {
+        self.own
+            .iter()
+            .all(|g| self.distance(g, p).abs() <= self.on_tol)
+    }
+
+    fn keeps(&self, p: P3) -> bool {
+        self.outside(p) <= self.inside_tol && self.on(p)
+    }
+
+    /// The part of segment `s` inside the other bounds (cut where it leaves them), if it lies on the boundaries.
+    fn clip(&self, [p, q]: Seg3) -> Option<Seg3> {
+        if !(self.on(p) && self.on(q)) {
+            return None;
+        }
+        let (gp, gq) = (self.outside(p), self.outside(q));
+        let (ip, iq) = (gp <= self.inside_tol, gq <= self.inside_tol);
+        match (ip, iq) {
+            (true, true) => Some([p, q]),
+            (false, false) => None,
+            _ => {
+                // Bisect for where it crosses out, keeping the inside end.
+                let (inn, out) = if ip { (p, q) } else { (q, p) };
+                let (mut lo, mut hi) = (0.0, 1.0);
+                for _ in 0..40 {
+                    let m = 0.5 * (lo + hi);
+                    let x = [0, 1, 2].map(|k| inn[k] + m * (out[k] - inn[k]));
+                    if self.outside(x) > 0.0 {
+                        hi = m;
+                    } else {
+                        lo = m;
+                    }
+                }
+                let cut = [0, 1, 2].map(|k| inn[k] + lo * (out[k] - inn[k]));
+                Some([inn, cut])
+            }
+        }
+    }
 }
 
 #[derive(Default)]
@@ -240,6 +445,7 @@ impl Intersections {
                     | Plot::ParametricSurface { .. }
                     | Plot::ParametricCurve { .. }
                     | Plot::Line { .. }
+                    | Plot::Region { .. }
             ) {
                 continue;
             }
@@ -503,5 +709,66 @@ mod tests {
         ins.update(&mut doc, &jobs);
         x.update(&mut doc, &jobs, &mut ins);
         assert!(ins.pinned.is_none());
+    }
+
+    #[test]
+    fn regions_meet_along_their_boundary() {
+        // REQ: D-73, D-77 — the solid 0 ≤ z ≤ 9 − x² − y² meets the plane x = 1 along its outline there: the arch
+        // z = 8 − y² down to z = 0, and the floor z = 0 between |y| ≤ √8; nothing outside the solid.
+        let (mut doc, jobs) = meshed(&["0 <= z <= 9 - x^2 - y^2", "x = 1"]);
+        let mut ins = Inspector::default();
+        let x = update(&mut doc, &jobs, &mut ins);
+        let ids: Vec<u64> = doc.rows.iter().map(|r| r.id).collect();
+        let m = x.between(ids[0], ids[1]).unwrap();
+        assert!(m.is_curve());
+        let (mut arch, mut floor) = (0, 0);
+        for p in m.segments.iter().flatten() {
+            assert!((p[0] - 1.0).abs() < 1e-6, "{p:?}");
+            assert!(p[2] >= -1e-6 && p[2] <= 8.0 - p[1] * p[1] + 1e-6, "{p:?}");
+            if p[2].abs() < 1e-6 {
+                floor += 1;
+                assert!(p[1].abs() <= 8f64.sqrt() + 1e-6, "{p:?}");
+            } else {
+                arch += 1;
+                assert!((p[2] - (8.0 - p[1] * p[1])).abs() < 1e-6, "{p:?}");
+            }
+        }
+        assert!(arch > 10 && floor > 2, "{arch} {floor}");
+        // The arch reaches the floor: its ends are cut where it leaves the solid.
+        let lowest = m
+            .segments
+            .iter()
+            .flatten()
+            .filter(|p| p[2].abs() >= 1e-6)
+            .map(|p| p[2])
+            .fold(f64::INFINITY, f64::min);
+        assert!(lowest < 0.1, "{lowest}");
+    }
+
+    #[test]
+    fn two_regions_and_a_curve_meet_a_ball() {
+        // REQ: D-73, D-77 — two balls meet in a circle; a helix crosses the ball's surface twice.
+        let (mut doc, jobs) = meshed(&[
+            "x^2 + y^2 + z^2 <= 25",
+            "(x - 6)^2 + y^2 + z^2 < 25",
+            "(cos(t), sin(t), t)",
+        ]);
+        doc.rows[2].bounds[0] = ["-10".into(), "10".into()];
+        let mut ins = Inspector::default();
+        let x = update(&mut doc, &jobs, &mut ins);
+        let ids: Vec<u64> = doc.rows.iter().map(|r| r.id).collect();
+        let m = x.between(ids[0], ids[1]).unwrap();
+        assert!(m.is_curve());
+        for p in m.segments.iter().flatten() {
+            // The circle x = 3, y² + z² = 16.
+            assert!((p[0] - 3.0).abs() < 1e-3, "{p:?}");
+            assert!((p[1].hypot(p[2]) - 4.0).abs() < 1e-3, "{p:?}");
+        }
+        let m = x.between(ids[0], ids[2]).unwrap();
+        // cos² + sin² + t² = 25: t = ±√24.
+        assert_eq!(m.points.len(), 2, "{m:?}");
+        for p in &m.points {
+            assert!((p[2].abs() - 24f64.sqrt()).abs() < 1e-9, "{p:?}");
+        }
     }
 }

@@ -7,7 +7,7 @@
 > decisions, structure, or status. The owner (Luke) has final say on all design decisions — agents
 > **propose** (options + pros/cons + ★ recommendation) and record the owner's choice in §12 before implementing.
 
-Last updated: 2026-12-18 · Phase: **inequality regions (D-75, D-76), intersections (D-71, D-72) and 3D zoom (D-69, D-70) done, not yet deployed; v0.1.0 released (D-68): M10 done; sliders & user functions (D-55…D-60); accessibility pass (D-56, D-62); owner review of the defaults (D-66, D-67)**
+Last updated: 2026-12-18 · Phase: **owner feedback on intersections and rows (D-77), inequality regions (D-75, D-76), intersections (D-71, D-72) and 3D zoom (D-69, D-70) done, not yet deployed; v0.1.0 released (D-68): M10 done; sliders & user functions (D-55…D-60); accessibility pass (D-56, D-62); owner review of the defaults (D-66, D-67)**
 
 ---
 
@@ -79,7 +79,7 @@ Non-goals (for now, unless owner changes them)
 | Docs (M10, D-52) | ✅ Beginner's guide `docs/guide.md` (built into the app: Help > Guide / F1, contents sidebar, ` ```nablab ` examples typeset with *Add to graph*; generated into the website's `guide.html`); examples gallery (Help > Examples: 18 example graphs in `docs/examples/` with a manifest and thumbnails drawn by the PNG export; website `examples.html`; `?example=<id>` opens one on the web); README expanded (links, what to know before launching, docs layout). Tests: every guide example parses and plots without errors, every internal link has a heading, every example opens cleanly. 234 tests |
 | Calculus operators + learning tools (M8) | ✅ symbolic `d/dx`, `∂`, `∇` (diff.rs: all built-in functions, piecewise/restrictions, Leibniz rule for ∫, Σ/Π; polar bodies differentiated in Cartesian form) + simplifier (like terms/factors, small fractions); rows show the worked-out result (`z = d/dx(x²y)/5` → `z = 2xy/5`); ∇ rows show the vector and say vector fields aren't plotted yet; numeric definite ∫ (composite Gauss–Legendre unrolled into the tape — works on f64/interval/dual, nested, variable limits); math toolbar (√ ∛ \|x\| d/dx ∂/∂y ∇ ∫ Σ Π piecewise) inserting templates at the cursor with the sample selected or wrapping the selection. Learning tools (D-41; calculus.rs engine + learn.rs): the pinned point's card toggles tangent plane (any surface), traces with tangent lines, gradient arrow and directional derivative (slider or drag the arrow's tip), each with its formula and numbers (`tangent plane: z = 9 + 2(x − 1) + 8(y − 2)`); an explicit surface's row menu adds level curves on the box floor, a gradient field, critical points (max/min/saddle/inconclusive via the Hessian, critical curves detected) and extrema on another row's curve (Lagrange, bordered Hessian); row tools are saved in the graph file (verified in Chromium). 219 tests |
 
-Next action: the owner tries inequality regions (D-75; details D-76), intersections (D-71/D-72) and the 3D zoom (D-69/D-70), then picks the next Later item: integration & vector tools, share links + STL/OBJ, or smoother web (Web Workers) + mobile. Not deployed: these wait for the next larger milestone (D-74). v0.1.0 is tagged and released (D-68).
+Next action: the owner tries the feedback fixes (D-77), inequality regions (D-75; details D-76), intersections (D-71/D-72) and the 3D zoom (D-69/D-70), then picks the next Later item: integration & vector tools, share links + STL/OBJ, or smoother web (Web Workers) + mobile. Not deployed: these wait for the next larger milestone (D-74). v0.1.0 is tagged and released (D-68).
 
 ---
 
@@ -400,7 +400,7 @@ polar angle from +z (Desmos 3D / math-textbook convention).
 | Tool | Behaviour | Implementation |
 |---|---|---|
 | Camera | Turntable (z stays up): left-drag rotate, right/middle-drag or Shift+drag pan, scroll / pinch / Ctrl+scroll = zoom the view toward its centre, into the box if wanted (D-69), Alt+scroll = zoom the axis ranges about the cursor (D-28, D-69), double-click reset; keyboard when the view has focus (arrows, Shift+arrows, + / −, X/Y/Z, Home; D-62); perspective (default) ↔ orthographic; cube box with aspect lock (D-29); axis gizmo click-to-snap views. Touch later. | `camera.rs` |
-| Hover/click inspect ✅ M6 | Hover: (x, y, z) next to the cursor. Click a surface → pinned dark marker + card in the view's top-left: point, then ∂z/∂x, ∂z/∂y (explicit) / F, ∇F (implicit) / u, v (parametric), and the unit normal; × or Esc unpins; clicking empty space unpins; the pin is dropped when its row's text changes, and follows its surface when a slider changes it (D-66). 2D slice views: hover/click near a slice curve (D-67). | Ray → each visible mesh's BVH (built once per mesh, in the mesh frame; only hits inside the box count) → nearest → refined: roots of F (explicit: dep − f) along the ray within ±3 % of the view, or Newton in (u, v, t) from the barycentric (u, v) for parametric surfaces. In 2D views, the same refinement along a line across the curve, in the plane (`Inspector::pick_near`). Following a slider: `Inspector::follow`. |
+| Hover/click inspect ✅ M6 | Hover: (x, y, z) next to the cursor. Click a surface → pinned amber marker drawn on top (D-77) + card in the view's top-left: point, then ∂z/∂x, ∂z/∂y (explicit) / F, ∇F (implicit) / u, v (parametric), and the unit normal; × or Esc unpins; clicking empty space unpins; the pin is dropped when its row's text changes, and follows its surface when a slider changes it (D-66). 2D slice views: hover/click near a slice curve (D-67). | Ray → each visible mesh's BVH (built once per mesh, in the mesh frame; only hits inside the box count) → nearest → refined: roots of F (explicit: dep − f) along the ray within ±3 % of the view, or Newton in (u, v, t) from the barycentric (u, v) for parametric surfaces. In 2D views, the same refinement along a line across the curve, in the plane (`Inspector::pick_near`). Following a slider: `Inspector::follow`. |
 | Typed point ✅ M6 | `(1,2,3)` plotted (9 pt dot); the row says "on N" / "off N (F = …)" for each visible explicit/implicit surface (N = row number). | Exact test: \|F\| ≤ 1e-9·(1 + \|∇F\|·size). Parametric surfaces are not tested yet. |
 | Typed line ✅ M6 | `x = a, y = b` (two planes) drawn 2 pt wide across the box; the row lists "meets N at (…), (…)" (count only beyond 3) and the points are marked with dots in the line's colour. | `query::line_roots`: interval isolation of F(p + s·d) over the part of the line inside the box, bisection + Newton, poles/jumps rejected, tangential zeros accepted; parametric surfaces via BVH line hits + Newton in (u, v, s). Cached per line row until the line, view or surfaces change. Lines `p + t·d` (vector arithmetic): later; curve intersections: D-71. |
 | Intersections ✅ (D-71, D-72) | Automatic: every pair of visible surfaces → the curve where they meet; a curve and a surface, or two curves → points; drawn near-white/near-black, faded where hidden; hover readout and click to pin (the card names both rows; the point follows sliders); switch in graph settings. Typed lines × surfaces stay with the line rows. | `nablab-mesh/intersect.rs`: F(p(a, b)) = 0 contoured over p's rectangle (slice contourer) when one side has a parametrisation and the other an equation; implicit × implicit: marching triangles on the first mesh + Newton onto both; parametric × parametric: mesh triangle pairs (BVH) + Newton in (u, v, s, t); curve × surface: roots of F(r(t)) or polyline × mesh + Newton; curve × curve: polyline grid + Gauss–Newton. `intersections.rs` caches per pair. |
@@ -592,6 +592,7 @@ Never silently change a decided item; if it must change, ask the owner and recor
 | D-73 | Next feature (2026-12-18) | **Inequality regions** (IN-10, D-11) come next. Details to be decided before implementing. | Alternatives: integration & vector tools, share links + STL/OBJ, smoother web (Web Workers) + mobile. |
 | D-74 | Releases (2026-12-18) | **No release or site deploy for each feature: keep pushing to `main` on GitHub, and tag only at a larger milestone** (owner's go). The zoom (D-69) and intersections (D-71) wait for it. | Owner's own answer to "release v0.1.1 now / website only / not yet". Refines D-25. |
 | D-75 | Inequality regions (2026-12-18) | **Shell + caps**: a region is drawn as its boundary surface(s) plus flat caps where the box cuts it, all translucent in the row's colour (a block of see-through material). **Forms:** single inequalities (`z ≤ f(x, y)`, `F(x, y, z) < 0`, `x² + y² ≤ 1`, cylindrical/spherical like `ρ ≤ 2`), chains between two surfaces (`0 ≤ z ≤ 4 − x² − y²`, `1 ≤ ρ ≤ 2`), and both cut further by restrictions in braces. **2D slice views:** the cross-section is a filled area with its outline. | Alternatives: a fog-like ray-marched volume, or the boundary only with hatching; outline only in 2D. Details: D-76. |
+| D-77 | Feedback on intersections and rows (2026-12-18) | Owner asked: **regions show intersection curves**; the **pinned point gets a new colour/shape and is drawn on top** of intersection curves; **clicking the empty part of a row's line edits it**; **text is trimmed** when editing ends; the **slice offset slider runs over round numbers** (−10 to 10, not −9.269 to 10.731). | Details chosen by the agent: D-77 notes. |
 
 ### Agent defaults (reviewed)
 All of the agent's defaults below were reviewed with the owner on 2026-12-12 (D-66) and kept, with the changes listed
@@ -604,7 +605,7 @@ in D-66; D-67 records the details the agent chose for those changes (owner to re
 - Restrictions: an inequality in braces at the end (`{x ≥ 0}`) becomes one more bound, so the cut is closed by a
   flat face; other restrictions (`{x² = 1}`) stay plain restrictions.
 - Picking: the boundary surfaces are pickable (refined onto the exact surface; explicit boundaries show ∂z/∂x,
-  ∂z/∂y); the caps on the box faces are not. Intersections (D-71) leave regions out.
+  ∂z/∂y); the caps on the box faces are not. Intersections (D-71) include regions since D-77.
 - 2D slices: the cross-section filled at 35 % of the row colour plus each boundary's slice where the other bounds
   hold; in 3D the slice draws only those curves.
 - Caps: 32 × 32 base cells, 4 halvings at the region's edge (1/512 of a face); whole cells where interval
@@ -612,12 +613,25 @@ in D-66; D-67 records the details the agent chose for those changes (owner to re
 - Messages: `0 ≤ z = 1` → "A region uses only <, ≤, >, ≥ … not ="; `slice z < 1` and lines with `<` → "Only an
   equation (=) works here"; a region empty in the box → "region · empty in view".
 
+**D-77 — Owner feedback on intersections and rows (2026-12-18; owner asked for each item, details by the agent)**
+- Regions take part in intersections: each boundary surface is intersected on its own and the result kept where
+  the region's other inequalities hold (segments cut where they leave), so the curve runs along the solid's
+  surface. Two equation-only surfaces with no plain mesh between them march the region's mesh and keep only
+  points on the boundary. A typed line meeting a region is marked (the line row lists only surfaces).
+- Pinned point: drawn over everything (also over intersection curves) as an amber dot (#ffb000, radius 6 pt) with
+  a dark outline (2 pt), in 3D and 2D views, instead of the dark GPU dot.
+- Rows: the empty space right of a row's typeset math (up to ×) opens the editor too ("Edit expression" for
+  screen readers); leading and trailing spaces are removed when editing ends.
+- Slice offset slider: its ends are the box's extent along the normal rounded to the nearest multiple of a nice
+  step (about a quarter of the extent), so a panned box (z from −9.27 to 10.73) still gives −10 to 10; typed
+  values beyond the ends still work.
+
 **D-72 — Details of D-71 (intersections) chosen by the agent (implemented; owner to review, change on request)**
 - Look: curves 3 pt wide and points 9 pt across, near-white on the dark theme and near-black on the light one (so
   they stand out from every row colour and from the darker slice curves), faded where a surface hides them (as
   D-65).
 - On by default, with an **Intersections** switch in the graph settings (saved in the graph file).
-- Which rows take part: every visible surface (explicit, implicit, parametric), parametric curve and typed line.
+- Which rows take part: every visible surface (explicit, implicit, parametric), region (D-77), parametric curve and typed line.
   A typed line meeting a surface is not marked again: its row already lists and marks those points (UI-4). Slice
   planes aren't included (the slices are their intersections).
 - Hover and pin: within 8 points of a curve or dot, where no surface is in front of it, the hover readout shows the

@@ -614,8 +614,7 @@ impl Viewer<'_> {
             let scale = self.doc.view_box.box_radius().max(1e-300);
             if slice.plane.distance(p.world).abs() <= 1e-6 * scale {
                 let at = view2d::screen_at(view, rect, slice.basis.to_plane(p.world));
-                painter.circle_filled(at, 4.5, egui::Color32::from_gray(30));
-                painter.circle_stroke(at, 4.5, egui::Stroke::new(1.0, egui::Color32::WHITE));
+                inspector::pinned_marker(&painter, at);
             }
         }
         if *self.pinned_view == Tab::Slice(id)
@@ -760,6 +759,11 @@ impl Viewer<'_> {
         }
         // Labels of critical points etc.
         let painter = ui.painter_at(rect);
+        if let Some(p) = &self.inspector.pinned
+            && let Some(s) = frame.project(glam::DVec3::from_array(view_box.to_box(p.world)))
+        {
+            inspector::pinned_marker(&painter, rect.min + Vec2::new(s.0.x as f32, s.0.y as f32));
+        }
         let to_screen = |w: [f64; 3]| {
             let b = view_box.to_box(w);
             frame

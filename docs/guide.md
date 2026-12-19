@@ -70,7 +70,8 @@ A few things worth knowing:
   dot and choose **Copy as LaTeX** to get any expression back as LaTeX.
 
 While you type, the row shows a typeset preview under the text field. When you click elsewhere, the row
-shows the typeset expression; click it to edit it again.
+shows the typeset expression; click anywhere on that line (on the expression or the empty space to its right)
+to edit it again. Spaces at the start or end are removed when you finish editing.
 
 ## What you can graph
 
@@ -191,6 +192,8 @@ x^2 + y^2 + z^2 <= 16
   `x^2 + y^2 + z^2 <= 16 {x >= 0}{y >= 0}`.
 - With `<` or `>` the edge itself isn't part of the region, so its surface is drawn without mesh lines.
 - A [slice](#slices-and-2d-views) shows the region's cross-section as a filled area.
+- Where another surface, region or curve meets the region's outside surface, the
+  [intersection](#where-graphs-meet) is drawn there too.
 
 ## Sliders and your own functions
 
@@ -286,7 +289,7 @@ remembers next time: the **Theme** (system, light or dark), **Text size**, **Hig
 ## Inspecting a point
 
 - **Hover** over a surface to see the coordinates of the point under the mouse.
-- **Click** a surface to pin that point. A card shows its coordinates, the slopes ∂z/∂x and ∂z/∂y (or the
+- **Click** a surface to pin that point. It's marked with an amber dot, drawn over everything else, and a card shows its coordinates, the slopes ∂z/∂x and ∂z/∂y (or the
   value of the equation and its gradient for equations in x, y and z) and the direction straight out of the
   surface (the *normal*).
 - Press **Esc** or the **×** on the card to unpin the point.
@@ -322,7 +325,8 @@ x^2 + y^2 + z^2 = 49
 slice z = 2
 ```
 
-- Under the row, drag the **offset** slider to move the plane (↺ goes back to the typed plane).
+- Under the row, drag the **offset** slider to move the plane (↺ goes back to the typed plane). Its ends are
+  rounded, so after you pan the box it still runs from, say, −10 to 10; type a number to go further.
 - Choose what the 2D view shows: **slice** (only the cut), **shadow** (the whole surface squashed flat onto
   the plane, like a shadow) or **contours** (cuts at several heights, like the contour lines on a map).
 - In the 2D view, drag to slide, scroll to zoom and double-click to fit the drawing again.
