@@ -29,10 +29,12 @@ use crate::state::Document;
 pub const PIECE_ID_BIT: u64 = 1 << 54;
 /// Set in the ids of a surface integral's scene objects.
 pub const SURFACE_ID_BIT: u64 = 1 << 55;
-/// Tessellation cells per side of a piece's parameter rectangle.
-const GRID: usize = 48;
+/// Cells per side of the pass that checks whether the surface leaves the box and finds where each piece is.
+const GRID: usize = 64;
+/// Cells per side of the drawn grid, over the part of a piece's rectangle the surface actually covers (D-91).
+const DRAW_GRID: usize = 96;
 /// Colours the surface is sorted into.
-const BUCKETS: usize = 9;
+const BUCKETS: usize = 24;
 /// Normal arrows on the whole surface, and arrow lengths in box units.
 const ARROWS: usize = 16;
 const NORMAL_LEN: f64 = 0.14;
@@ -573,6 +575,99 @@ impl Compiled {
     }
 }
 
+/// A piece's triangles: the grid of [`DRAW_GRID`] cells per side over the part of its rectangle where the surface is
+/// (found on a coarse grid, one cell of margin); corners evaluated once and shared, cells crossing a cut clipped.
+fn tessellate(c: &Compiled, p: &Piece, tris: &mut Vec<Triangle>) {
+    let [rx, ry, _] = p.key.ranges;
+    // Where the surface is: the coarse cells with a corner inside, plus a cell all round.
+    let coarse = |i: usize, j: usize| {
+        [
+            rx[0] + (rx[1] - rx[0]) * i as f64 / GRID as f64,
+            ry[0] + (ry[1] - ry[0]) * j as f64 / GRID as f64,
+        ]
+    };
+    let (mut lo, mut hi) = ([usize::MAX; 2], [0usize; 2]);
+    for i in 0..=GRID {
+        for j in 0..=GRID {
+            if c.inside(coarse(i, j)) {
+                lo = [lo[0].min(i), lo[1].min(j)];
+                hi = [hi[0].max(i), hi[1].max(j)];
+            }
+        }
+    }
+    if lo[0] == usize::MAX {
+        return;
+    }
+    let a = coarse(lo[0].saturating_sub(1), lo[1].saturating_sub(1));
+    let b = coarse((hi[0] + 1).min(GRID), (hi[1] + 1).min(GRID));
+    let n = DRAW_GRID;
+    let pt = |i: usize, j: usize| {
+        [
+            a[0] + (b[0] - a[0]) * i as f64 / n as f64,
+            a[1] + (b[1] - a[1]) * j as f64 / n as f64,
+        ]
+    };
+    let world = |q: &[f64; 2]| c.pos.each_ref().map(|t| t.eval::<f64>(q));
+    let normal = |q: &[f64; 2]| unit(c.normal.each_ref().map(|t| t.eval::<f64>(q)));
+    // Corner values: (inside, world point, unit normal, density).
+    let corners: Vec<(bool, [f64; 3], [f64; 3], f64)> = (0..=n)
+        .flat_map(|i| (0..=n).map(move |j| (i, j)))
+        .map(|(i, j)| {
+            let q = pt(i, j);
+            let inside = c.inside(q);
+            if inside {
+                (true, world(&q), normal(&q), c.density.eval::<f64>(&q))
+            } else {
+                (false, [f64::NAN; 3], [f64::NAN; 3], f64::NAN)
+            }
+        })
+        .collect();
+    let at = |i: usize, j: usize| &corners[i * (n + 1) + j];
+    let finite = |w: &[[f64; 3]; 3], nn: &[[f64; 3]; 3]| {
+        w.iter()
+            .flatten()
+            .chain(nn.iter().flatten())
+            .all(|v| v.is_finite())
+    };
+    for i in 0..n {
+        for j in 0..n {
+            let quad = [(i, j), (i + 1, j), (i + 1, j + 1), (i, j + 1)];
+            if quad.iter().all(|&(a, b)| at(a, b).0) {
+                // Wholly inside: two triangles from the shared corners, each coloured by its corners' mean.
+                for tri in [[0, 1, 2], [0, 2, 3]] {
+                    let v = tri.map(|k| at(quad[k].0, quad[k].1));
+                    let w = v.map(|c| c.1);
+                    let nn = v.map(|c| c.2);
+                    let d = (v[0].3 + v[1].3 + v[2].3) / 3.0;
+                    if finite(&w, &nn) {
+                        tris.push((w, nn, d));
+                    }
+                }
+                continue;
+            }
+            let mut poly: Vec<[f64; 2]> = quad.iter().map(|&(a, b)| pt(a, b)).collect();
+            for l in &c.levels {
+                poly = clip(&poly, l);
+                if poly.len() < 3 {
+                    break;
+                }
+            }
+            if poly.len() < 3 {
+                continue;
+            }
+            for k in 1..poly.len() - 1 {
+                let qs = [poly[0], poly[k], poly[k + 1]];
+                let w = qs.map(|q| world(&q));
+                let nn = qs.map(|q| normal(&q));
+                let d = qs.iter().map(|q| c.density.eval::<f64>(q)).sum::<f64>() / 3.0;
+                if finite(&w, &nn) {
+                    tris.push((w, nn, d));
+                }
+            }
+        }
+    }
+}
+
 /// The polygon `poly` (plane points) cut to where `level ≤ 0`, the crossing found by linear interpolation.
 fn clip(poly: &[[f64; 2]], level: &Tape) -> Vec<[f64; 2]> {
     let v: Vec<f64> = poly.iter().map(|p| level.eval::<f64>(p)).collect();
@@ -638,41 +733,7 @@ fn draw(
         if !visible {
             continue;
         }
-        for i in 0..n {
-            for j in 0..n {
-                let mut poly = vec![pt(i, j), pt(i + 1, j), pt(i + 1, j + 1), pt(i, j + 1)];
-                if !poly.iter().all(|q| c.inside(*q)) {
-                    for l in &c.levels {
-                        poly = clip(&poly, l);
-                        if poly.len() < 3 {
-                            break;
-                        }
-                    }
-                }
-                if poly.len() < 3 {
-                    continue;
-                }
-                let world = |q: &[f64; 2]| c.pos.each_ref().map(|t| t.eval::<f64>(q));
-                let normal = |q: &[f64; 2]| unit(c.normal.each_ref().map(|t| t.eval::<f64>(q)));
-                let centre = [
-                    poly.iter().map(|q| q[0]).sum::<f64>() / poly.len() as f64,
-                    poly.iter().map(|q| q[1]).sum::<f64>() / poly.len() as f64,
-                ];
-                let density = c.density.eval::<f64>(&centre);
-                for k in 1..poly.len() - 1 {
-                    let corners = [poly[0], poly[k], poly[k + 1]];
-                    let w = corners.map(|q| world(&q));
-                    let nn = corners.map(|q| normal(&q));
-                    if w.iter()
-                        .flatten()
-                        .chain(nn.iter().flatten())
-                        .all(|v| v.is_finite())
-                    {
-                        tris.push((w, nn, density));
-                    }
-                }
-            }
-        }
+        tessellate(c, p, &mut tris);
     }
     if !visible {
         return;

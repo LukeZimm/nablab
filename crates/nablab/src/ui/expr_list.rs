@@ -96,7 +96,28 @@ pub fn show(
         .auto_shrink([false, true])
         .show(ui, |ui| {
             for i in 0..n {
-                if let Some(a) = row_ui(ui, doc, st, jobs, notes, i) {
+                // A click anywhere in the row that no control takes opens its editor (D-77, D-91): a click area
+                // behind the row, sized from the last frame (added first, so the row's own controls win).
+                let id = doc.rows[i].id;
+                let key = Id::unique(("row_rect", id));
+                let behind = ui
+                    .data(|d| d.get_temp::<egui::Rect>(key))
+                    .map(|r| ui.interact(r, Id::unique(("row_behind", id)), Sense::click()));
+                let drawn = ui.scope(|ui| {
+                    // Plain text in the row doesn't take clicks (no text selection), so they reach the click area.
+                    ui.style_mut().interaction.selectable_labels = false;
+                    row_ui(ui, doc, st, jobs, notes, i)
+                });
+                let r = drawn.response.rect;
+                let full = egui::Rect::from_x_y_ranges(ui.max_rect().x_range(), r.y_range());
+                ui.data_mut(|d| d.insert_temp(key, full));
+                if let Some(b) = behind
+                    && b.on_hover_cursor(egui::CursorIcon::Text).clicked()
+                    && st.editing != Some(id)
+                {
+                    st.edit(id);
+                }
+                if let Some(a) = drawn.inner {
                     action = Some(a);
                 }
                 ui.separator();

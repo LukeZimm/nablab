@@ -621,6 +621,7 @@ Never silently change a decided item; if it must change, ask the owner and recor
 | D-88 | Next stage (2026-12-19) | **Surface (flux) integrals** next: ∬ F·n dS and ∬ f dS, with Stokes' check for non-flat closed curves and the divergence theorem for closed surfaces. Details to be decided before implementing. | Textbook line-integral notation; curve tools (TNB, curvature); release v0.2.0. |
 | D-89 | Surface integrals (2026-12-19) | Typed **`integrate … across <surface>`**: ∬ F·n dS (flux) for a vector field, ∬ f dS for a function; a surface row's menu fills it in. Surfaces: **parametric** `(x(u,v), y(u,v), z(u,v)), a <= u <= b, c <= v <= d`; **graphs over a region** `z = f(x, y) over <inequalities in x, y>` (also `x = g(y, z)`, `y = h(x, z)`); **closed surfaces** as **`boundary of <region>`** (every face of the solid, outward normal). Normal: **natural only** — r_u × r_v for parametric surfaces, towards +z (+x, +y) for graphs, outward for boundaries; no flip control (swap u and v to reverse). Picture: the surface **coloured by how much each bit adds** (F·n or f; red positive, blue negative, grey zero) **with a few normal arrows** (and F's arrows for a flux). **No theorem checks for now**. | `on` / separate `flux … through`; closed implicit equations; flip control; graphs over the box; plain or arrow-only pictures; divergence/Stokes checks now. |
 | D-90 | Surface integrals: details (2026-12-19) | Chosen by the agent, implemented, owner to review: see the D-90 notes (row layout, how faces are split and computed, picture, menus, what can't be integrated yet). | — |
+| D-91 | Owner feedback (2026-12-19) | (1) A click **anywhere in a row** that no control takes opens its editor — right of the math or value, on or beside the status line — not only the empty space on the math line (D-77). (2) The surface integral picture is **more finely drawn**: each piece's grid fitted to where the surface actually is, finer, with more colour steps. Details chosen by the agent: see the D-91 notes. | — |
 
 ### Agent defaults (reviewed)
 All of the agent's defaults below were reviewed with the owner on 2026-12-12 (D-66) and kept, with the changes listed
@@ -641,6 +642,16 @@ in D-66; D-67 records the details the agent chose for those changes (owner to re
 - Messages: `0 ≤ z = 1` → "A region uses only <, ≤, >, ≥ … not ="; `slice z < 1` and lines with `<` → "Only an
   equation (=) works here"; a region empty in the box → "region · empty in view".
 
+**D-91 — Details of the owner's feedback chosen by the agent (implemented; owner to review, change on request)**
+- Rows: a click area behind each row (the row's rectangle from the last frame, the list's full width), added
+  before the row's contents so the swatch, ×, sliders, range fields and buttons keep their clicks; the row's plain
+  text (value, status line, notes) is no longer selectable, so clicks on it reach the click area too. The
+  "Edit expression" area right of the math (D-77) stays for keyboard and screen-reader users.
+- Surface picture: see the D-90 picture bullet (96 × 96 fitted grid, 24 colours). Rebuilding takes about 5 ms
+  for a parametric sphere and 30–40 ms for a solid's boundary (6 pieces, ~80 000 triangles) in a release build,
+  only when the row, a slider it uses or the box changes. Faint seams can show where a face's parts meet (each
+  part is clipped on its own grid).
+
 **D-90 — Details of D-89 (surface integrals) chosen by the agent (implemented; owner to review, change on request)**
 - Typing: `integrate f across <surface>`; `across`, `boundary` and `of` are keywords. A parametric surface is a
   tuple in two parameters (alphabetical order is u-then-v: the normal is r_first × r_second) with up to two
@@ -659,7 +670,9 @@ in D-66; D-67 records the details the agent chose for those changes (owner to re
   split the ball's flux came out 0.3 % low). Ties go to z, then x, then y. Faces that are neither (x⁴ + y⁴ + z⁴ ≤ 1)
   give a message on the row. Levels proved ≤ 0 by interval arithmetic are dropped; a piece proved empty is
   skipped.
-- Picture: each piece's rectangle in 48 × 48 cells, cells crossing a cut clipped with linear interpolation; 9
+- Picture (finer since D-91): each piece drawn on 96 × 96 cells over the part of its rectangle the surface covers
+  (found on a 64 × 64 pass, one cell of margin), corners evaluated once and shared, cells crossing a cut clipped
+  with linear interpolation, each triangle coloured by its corners' mean; 24
   colours on the line integrals' blue–grey–red ramp by F·n (unit normal) or f, symmetric about 0 up to the largest
   value inside the box; lit, 80 % opaque so normals pointing inside a closed surface stay visible; no mesh lines;
   key "F·n" / "f" with the other keys. 16 normal arrows (row colour, 0.14 box units) and for a flux 16 arrows of

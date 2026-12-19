@@ -1855,3 +1855,55 @@ fn surface_integrals_show_their_value_and_start_from_menus() {
     h.run();
     h.get_by_label("= 17.77153");
 }
+
+#[test]
+fn clicking_anywhere_in_a_row_edits_it() {
+    // REQ: IN-1, D-77, D-91 — a click anywhere in a row that no control takes opens its editor: right of the math
+    // and value, on the status line, right of the status line.
+    fn click(h: &mut Harness<'_, NablabApp>, pos: Pos2) {
+        h.hover_at(pos);
+        h.run();
+        for pressed in [true, false] {
+            h.event(Event::PointerButton {
+                pos,
+                button: PointerButton::Primary,
+                pressed,
+                modifiers: Modifiers::NONE,
+            });
+        }
+        h.run();
+        h.run();
+    }
+    let mut h = harness();
+    type_expr(&mut h, "integrate x^2 + y^2 over x^2 + y^2 <= 4");
+    h.key_press(Key::Escape);
+    h.run();
+    h.state_mut().jobs.wait_all(&|| {});
+    h.run();
+    h.run();
+    let id = h.state().doc.rows[0].id;
+    let value = h.get_by_label("= 25.13274").rect();
+    let status = h.get_by_label_contains("double integral").rect();
+    let remove = h.get_by_label("×").rect();
+    let spots = [
+        // Right of the value, on the math line.
+        Pos2::new((value.right() + remove.left()) / 2.0, value.center().y),
+        // On the status text, and right of it.
+        status.center(),
+        Pos2::new(remove.left() - 4.0, status.center().y),
+        // The value itself.
+        value.center(),
+    ];
+    for p in spots {
+        assert_eq!(h.state().list.editing, None, "{p:?}");
+        click(&mut h, p);
+        assert_eq!(
+            h.state().list.editing,
+            Some(id),
+            "click at {p:?} didn't edit"
+        );
+        h.key_press(Key::Escape);
+        h.run();
+        h.run();
+    }
+}
