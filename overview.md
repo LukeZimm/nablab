@@ -7,7 +7,7 @@
 > decisions, structure, or status. The owner (Luke) has final say on all design decisions — agents
 > **propose** (options + pros/cons + ★ recommendation) and record the owner's choice in §12 before implementing.
 
-Last updated: 2026-12-12 · Phase: **v0.1.0 released (D-68): M10 done; sliders & user functions (D-55…D-60); accessibility pass (D-56, D-62); owner review of the defaults (D-66, D-67)**
+Last updated: 2026-12-18 · Phase: **3D zoom reworked (D-69, D-70; not yet deployed); v0.1.0 released (D-68): M10 done; sliders & user functions (D-55…D-60); accessibility pass (D-56, D-62); owner review of the defaults (D-66, D-67)**
 
 ---
 
@@ -77,7 +77,7 @@ Non-goals (for now, unless owner changes them)
 | Docs (M10, D-52) | ✅ Beginner's guide `docs/guide.md` (built into the app: Help > Guide / F1, contents sidebar, ` ```nablab ` examples typeset with *Add to graph*; generated into the website's `guide.html`); examples gallery (Help > Examples: 18 example graphs in `docs/examples/` with a manifest and thumbnails drawn by the PNG export; website `examples.html`; `?example=<id>` opens one on the web); README expanded (links, what to know before launching, docs layout). Tests: every guide example parses and plots without errors, every internal link has a heading, every example opens cleanly. 234 tests |
 | Calculus operators + learning tools (M8) | ✅ symbolic `d/dx`, `∂`, `∇` (diff.rs: all built-in functions, piecewise/restrictions, Leibniz rule for ∫, Σ/Π; polar bodies differentiated in Cartesian form) + simplifier (like terms/factors, small fractions); rows show the worked-out result (`z = d/dx(x²y)/5` → `z = 2xy/5`); ∇ rows show the vector and say vector fields aren't plotted yet; numeric definite ∫ (composite Gauss–Legendre unrolled into the tape — works on f64/interval/dual, nested, variable limits); math toolbar (√ ∛ \|x\| d/dx ∂/∂y ∇ ∫ Σ Π piecewise) inserting templates at the cursor with the sample selected or wrapping the selection. Learning tools (D-41; calculus.rs engine + learn.rs): the pinned point's card toggles tangent plane (any surface), traces with tangent lines, gradient arrow and directional derivative (slider or drag the arrow's tip), each with its formula and numbers (`tangent plane: z = 9 + 2(x − 1) + 8(y − 2)`); an explicit surface's row menu adds level curves on the box floor, a gradient field, critical points (max/min/saddle/inconclusive via the Hessian, critical curves detected) and extrema on another row's curve (Lagrange, bordered Hessian); row tools are saved in the graph file (verified in Chromium). 219 tests |
 
-Next action: the owner picks the next Later item (D-64): inequality regions, integration & vector tools, share links + STL/OBJ, or mobile. v0.1.0 is tagged and released (D-68), which also deployed the D-65…D-67 changes to the site. Owner reports fixed before the release: hidden gradient arrow (D-65); slider lag in debug builds; row tools not following sliders.
+Next action: the owner tries the new 3D zoom (D-69; details D-70) and decides when to deploy it; then picks the next Later item (D-64): inequality regions, integration & vector tools, share links + STL/OBJ, or mobile. v0.1.0 is tagged and released (D-68).
 
 ---
 
@@ -392,7 +392,7 @@ polar angle from +z (Desmos 3D / math-textbook convention).
 
 | Tool | Behaviour | Implementation |
 |---|---|---|
-| Camera | Turntable (z stays up): left-drag rotate, right/middle-drag or Shift+drag pan, scroll = zoom the axis ranges about the cursor (D-28; Ctrl+scroll and pinch too, D-50), Alt+scroll = camera distance, double-click reset; keyboard when the view has focus (arrows, Shift+arrows, + / −, X/Y/Z, Home; D-62); perspective (default) ↔ orthographic; cube box with aspect lock (D-29); axis gizmo click-to-snap views. Touch later. | `camera.rs` |
+| Camera | Turntable (z stays up): left-drag rotate, right/middle-drag or Shift+drag pan, scroll / pinch / Ctrl+scroll = zoom the view toward its centre, into the box if wanted (D-69), Alt+scroll = zoom the axis ranges about the cursor (D-28, D-69), double-click reset; keyboard when the view has focus (arrows, Shift+arrows, + / −, X/Y/Z, Home; D-62); perspective (default) ↔ orthographic; cube box with aspect lock (D-29); axis gizmo click-to-snap views. Touch later. | `camera.rs` |
 | Hover/click inspect ✅ M6 | Hover: (x, y, z) next to the cursor. Click a surface → pinned dark marker + card in the view's top-left: point, then ∂z/∂x, ∂z/∂y (explicit) / F, ∇F (implicit) / u, v (parametric), and the unit normal; × or Esc unpins; clicking empty space unpins; the pin is dropped when its row's text changes, and follows its surface when a slider changes it (D-66). 2D slice views: hover/click near a slice curve (D-67). | Ray → each visible mesh's BVH (built once per mesh, in the mesh frame; only hits inside the box count) → nearest → refined: roots of F (explicit: dep − f) along the ray within ±3 % of the view, or Newton in (u, v, t) from the barycentric (u, v) for parametric surfaces. In 2D views, the same refinement along a line across the curve, in the plane (`Inspector::pick_near`). Following a slider: `Inspector::follow`. |
 | Typed point ✅ M6 | `(1,2,3)` plotted (9 pt dot); the row says "on N" / "off N (F = …)" for each visible explicit/implicit surface (N = row number). | Exact test: \|F\| ≤ 1e-9·(1 + \|∇F\|·size). Parametric surfaces are not tested yet. |
 | Typed line ✅ M6 | `x = a, y = b` (two planes) drawn 2 pt wide across the box; the row lists "meets N at (…), (…)" (count only beyond 3) and the points are marked with dots in the line's colour. | `query::line_roots`: interval isolation of F(p + s·d) over the part of the line inside the box, bisection + Newton, poles/jumps rejected, tangential zeros accepted; parametric surfaces via BVH line hits + Newton in (u, v, s). Cached per line row until the line, view or surfaces change. Lines `p + t·d` (vector arithmetic) and curve intersections: later. |
@@ -551,7 +551,7 @@ Never silently change a decided item; if it must change, ask the owner and recor
 | D-23 | Web hosting | **GitHub Pages** (free, repo is public). | |
 | D-25 | Dev workflow | **Iterate by compiling/testing locally on the owner's machine; deploy Pages only at larger milestones** (tag push `mN`/`vX.Y.Z` or manual `workflow_dispatch`). CI still runs on push to main. | Owner request 2026-12-03: Pages/CI round-trips are slow. |
 | D-26 | Syntax details (M1) | **Confirmed by owner 2026-12-03:** `1/2x` = 1/(2x); `x^2y` = x²·y; parameters default to t, u, v ∈ [0, 1]; a function without parentheses takes the following implicit product (`sin 2x` = sin(2x), `sin x cos y` = sin x · cos y). | See §5 lexical rules. |
-| D-28 | Zoom | **Scroll/pinch changes the axis ranges** (box stays the same size on screen; finer meshing when zoomed in; axis-limit fields update live). ~~Ctrl+scroll moves the camera~~ → Alt+scroll, see D-50. | Owner 2026-12-03 |
+| D-28 | Zoom | ~~Scroll/pinch~~ (now Alt+scroll, D-69) **changes the axis ranges** (box stays the same size on screen; finer meshing when zoomed in; axis-limit fields update live). ~~Ctrl+scroll moves the camera~~ → Alt+scroll, see D-50. | Owner 2026-12-03 |
 | D-29 | Axis scaling | **Box is always drawn as a cube** (axes scaled independently) **+ "lock aspect ratio" toggle** for true proportions. | |
 | D-30 | Axes style | **Light bounding box with tick labels on its edges + x/y/z axis lines through the origin** (each toggleable). | |
 | D-31 | Expression preview | **Rows show typeset math unless being edited**; click to edit plain text, with a small live preview under the field. | |
@@ -565,7 +565,7 @@ Never silently change a decided item; if it must change, ask the owner and recor
 | D-43 | Trailing restrictions (2026-12-04) | **A `{…}` at the very end of a statement restricts the whole statement** and is displayed after it (Desmos-style): `z = x y / 10 {x > 0}`. | |
 | D-48 | PNG at a chosen size (2026-12-04) | **Any width × height**: the view is drawn again offscreen at that size and shape, with its labels (completes D-39). | Alternatives were a 1×/2×/4× multiplier or the GPU scene without text. |
 | D-49 | First public release (2026-12-04) | **Publish v0.1.0 (first `v*` tag) once M10 is done.** | Alternatives: publish now, or after revisiting the licence (D-21). |
-| D-50 | Zoom modifiers (2026-12-04) | **Ctrl/⌘+scroll and pinch zoom the axis ranges everywhere (like plain scroll); Alt/⌥+scroll moves the camera.** Supersedes D-28's "Ctrl+scroll moves the camera" so a trackpad pinch on the web (sent by browsers as Ctrl+wheel) zooms the ranges. | Alternatives: web-only remap, or keep as is. |
+| D-50 | Zoom modifiers (2026-12-04) | (Superseded in 3D views by D-69.) **Ctrl/⌘+scroll and pinch zoom the axis ranges everywhere (like plain scroll); Alt/⌥+scroll moves the camera.** Supersedes D-28's "Ctrl+scroll moves the camera" so a trackpad pinch on the web (sent by browsers as Ctrl+wheel) zooms the ranges. | Alternatives: web-only remap, or keep as is. |
 | D-52 | User documentation (2026-12-04) | **An examples gallery like Desmos's + a detailed, beginner-friendly user guide, both reachable from inside the app.** The guide's text lives in an easy-to-edit document (Markdown in the repo), not in code, and the app shows the copy it was built with, so it is always current. The README is expanded to point to both and to say what to know before launching. | Owner's own answer to "in-app Help window / website guide page / both / README only". Details: D-53. |
 | D-54 | v0.1.0 timing (2026-12-04) | **Hold the v0.1.0 tag until the owner has reviewed the live site and the agent defaults** (D-40, D-42, D-44, D-46, D-47, D-51, D-53). Refines D-49. | Alternatives: tag now, or revisit the licence (D-21) first. Work continues on `main` meanwhile; the tag can point at the reviewed commit. |
 | D-55 | Next feature (2026-12-04) | **Sliders & user functions** (IN-9) come next, after M10. Replaces D-12's "not yet". | Alternatives: integration & vector tools, share links + STL/OBJ, inequality regions (D-11). Details to be decided before implementing. |
@@ -579,10 +579,23 @@ Never silently change a decided item; if it must change, ask the owner and recor
 | D-65 | Hidden arrows (2026-12-12) | **Point-tool arrows (gradient, directional derivative) and the traces' tangent lines are drawn solid where visible and faded (≈35 %) where the surface hides them.** | Owner report: the gradient arrow was hidden under the surface. Alternatives: always on top; move the arrows to the box floor. ✅ Implemented: `SceneObject::x_ray` + a second line pass with depth test *greater* at `X_RAY_ALPHA`. |
 | D-66 | Review of the agent defaults (2026-12-12) | **All kept** (D-27, D-35, D-36, D-38, D-40, D-42, D-44, D-45, D-46, D-47, D-51, D-53, D-61, D-62) **with four changes**: the box drawn slightly larger (D-35); a pinned point follows its surface in z (keeping x and y) when a slider changes it (D-36); points can be picked in 2D slice views (D-38); opening an example over a non-empty graph asks in a dialog instead of a line at the top of the gallery (D-53). | Owner's notes in the walkthrough (D-64). Details: D-67. |
 | D-68 | v0.1.0 (2026-12-12) | **Release v0.1.0 now**: push `main`, tag `v0.1.0`; the release workflow publishes the Linux/Windows/macOS archives as a GitHub release and the Pages workflow deploys the site. | Owner's go after the review (D-54, D-64, D-66). |
+| D-69 | 3D zoom (2026-12-18) | **Scroll, pinch and Ctrl/⌘+scroll zoom the 3D view itself** (the box grows or shrinks on screen; the axis ranges stay); **Alt/⌥+scroll zooms the ranges about the cursor** (swapped with D-50). Keyboard: + / − zoom the view, Alt+ + / − the ranges. Zoom goes toward the **centre of the view**; panning still slides the graph through the box, so pan to a spot and zoom in on it and the pan is kept. Zooming in is allowed **into the box** (well past the box filling the screen). 2D views are unchanged. Supersedes D-28's and D-50's scroll behaviour. | Owner: "zooming is very unintuitive". Alternatives: camera zoom only (ranges by typing), a setting to choose; zoom toward the cursor; stop when the box fills the screen. Details: D-70. |
 
 ### Agent defaults (reviewed)
 All of the agent's defaults below were reviewed with the owner on 2026-12-12 (D-66) and kept, with the changes listed
 in D-66; D-67 records the details the agent chose for those changes (owner to review, change on request).
+
+**D-70 — Details of D-69 (3D zoom) chosen by the agent (implemented; owner to review, change on request)**
+- Range: from the box 6× smaller than fitting the view to 200× larger (`MIN_DISTANCE` 0.005, `MAX_DISTANCE` 6).
+- How "into the box" works in perspective: the camera moves in until the box roughly fills the view (`NEAREST_EYE`
+  0.4, the old Alt+scroll limit, still outside the box); zooming further magnifies the picture about the view centre
+  instead of moving the camera into the box. On screen this looks the same, but the near part of the graph is
+  never cut off and the perspective stops getting stronger. Orthographic views just scale.
+- Speed: the same wheel/pinch speed as before (e× per 600 points scrolled); + / − zoom by 0.8×.
+- The mesh keeps its detail when the view is zoomed (it depends on the ranges), so very close views look faceted;
+  the guide suggests Alt+scroll to see fine detail sharply. Tick labels on box edges that are off screen aren't
+  shown.
+- Double-click and Home reset the zoom with the camera; ⌂ also resets the ranges.
 
 **D-67 — Details of the D-66 changes chosen by the agent (implemented; owner to review, change on request)**
 - Larger box: the camera fits the box's bounding sphere with 5 % room for labels instead of 12 % (`FIT_MARGIN`

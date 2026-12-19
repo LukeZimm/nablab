@@ -1,9 +1,9 @@
 //! The 3D view (REQ: UI-1): mouse interaction, decorations (box, grid, origin axes, ticks, labels, gizmo) and the
 //! GPU paint callback.
 //!
-//! Controls (§7, D-28, D-50): left-drag rotates; right/middle-drag or Shift+left-drag pans (shifts the axis ranges);
-//! scroll or pinch zooms the axis ranges about the point under the cursor; Ctrl/Cmd+scroll too (a trackpad pinch on the web);
-//! Alt/Option+scroll moves the camera;
+//! Controls (§7, D-69): left-drag rotates; right/middle-drag or Shift+left-drag pans (shifts the axis ranges);
+//! scroll or pinch zooms the view toward its centre (the box grows on screen); Ctrl/Cmd+scroll too (a trackpad pinch
+//! on the web); Alt/Option+scroll zooms the axis ranges about the point under the cursor;
 //! double-click resets the camera; clicking a gizmo axis looks along it. Keyboard (D-56): see [`keyboard`].
 
 use eframe::egui::{self, Align2, Color32, FontId, Pos2, Rect, Sense, Stroke, Ui, Vec2};
@@ -112,12 +112,12 @@ pub fn show(
                             egui::MouseWheelUnit::Line => delta.y * 40.0,
                             egui::MouseWheelUnit::Page => delta.y * rect.height(),
                         });
-                        // D-50: Alt/⌥+scroll moves the camera; plain and Ctrl/⌘+scroll (a trackpad pinch on the
-                        // web) zoom the ranges.
+                        // D-69: Alt/⌥+scroll zooms the ranges; plain and Ctrl/⌘+scroll (a trackpad pinch on the
+                        // web) zoom the view.
                         if modifiers.alt {
-                            wheel_camera += dy;
-                        } else {
                             wheel_ranges += dy;
+                        } else {
+                            wheel_camera += dy;
                         }
                     }
                     egui::Event::Zoom(f) => pinch *= f64::from(*f),
@@ -128,7 +128,7 @@ pub fn show(
         });
         let (wheel_ranges, wheel_camera) = wheel;
         // Scrolling up/away (positive delta) zooms in.
-        let factor = (-wheel_ranges * ZOOM_SCROLL_SCALE).exp() / pinch;
+        let factor = (-wheel_ranges * ZOOM_SCROLL_SCALE).exp();
         if (factor - 1.0).abs() > 1e-12 {
             let pointer = response.hover_pos().unwrap_or(rect.center()) - rect.min;
             let frame = view.camera.frame(view_box.box_radius(), size);
@@ -140,8 +140,9 @@ pub fn show(
             );
             act.zoomed_ranges = true;
         }
-        if wheel_camera != 0.0 {
-            view.camera.dolly((-wheel_camera * ZOOM_SCROLL_SCALE).exp());
+        let factor = (-wheel_camera * ZOOM_SCROLL_SCALE).exp() / pinch;
+        if (factor - 1.0).abs() > 1e-12 {
+            view.camera.dolly(factor);
             act.dollied = true;
         }
     }
@@ -225,8 +226,8 @@ pub fn show(
     act
 }
 
-/// Keyboard control of a focused view (D-56): arrows rotate, Shift+arrows pan, + / − zoom the ranges, Alt+ + / −
-/// move the camera, Home resets the camera, X / Y / Z look along an axis (Shift: from the other side).
+/// Keyboard control of a focused view (D-56, D-69): arrows rotate, Shift+arrows pan, + / − zoom the view, Alt+ + / −
+/// zoom the ranges, Home resets the camera, X / Y / Z look along an axis (Shift: from the other side).
 /// The view takes focus when clicked or reached with Tab.
 fn keyboard(
     ui: &Ui,
@@ -295,7 +296,7 @@ fn keyboard(
             _ => None,
         };
         if let Some(f) = zoom {
-            if mods.alt {
+            if !mods.alt {
                 view.camera.dolly(f);
                 act.dollied = true;
             } else {

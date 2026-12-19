@@ -225,14 +225,19 @@ k = 0
 |---|---|
 | Turn the graph around | Drag with the left mouse button |
 | Slide the graph | Drag with the right mouse button, or hold Shift and drag |
-| Zoom in or out | Scroll, or pinch on a trackpad |
-| Move the camera closer or farther | Hold Alt (Option on a Mac) and scroll |
+| Zoom in or out (the box gets bigger or smaller) | Scroll, or pinch on a trackpad |
+| Zoom the axis ranges | Hold Alt (Option on a Mac) and scroll |
 | Look straight along an axis | Click an axis end of the little x/y/z figure in the bottom-left corner |
-| Go back to the starting camera | Double-click the view |
-| Reset zoom and camera | Click **⌂** in the top-right corner |
+| Go back to the starting camera and zoom | Double-click the view |
+| Reset the axis ranges, zoom and camera | Click **⌂** in the top-right corner |
 
-**Zooming changes the axis ranges**, not the size of the box: zoom in and the numbers on the axes get
-closer together while the box stays the same size. Surfaces are drawn again in more detail as you zoom in.
+**Scrolling zooms the view**: the box gets bigger on screen, toward the middle of the view, and you can keep
+going until you are looking closely at a small part of the graph. To zoom in on a particular spot, slide it to
+the middle first (right-drag), then scroll.
+
+**Alt + scroll zooms the axis ranges** instead: the box stays the same size and the numbers on the axes get
+closer together, centred on the point under the mouse. Surfaces are drawn again in more detail when you zoom the
+ranges in, so use this to see fine detail sharply.
 
 To type exact ranges, click **⚙** (Graph settings) and fill in the smallest and largest value for each axis.
 You can type expressions there too, such as `2pi`.
@@ -399,7 +404,7 @@ With a view selected (click it, or Tab to it; it gets a coloured outline):
 | Arrow keys | Turn the graph | Move around |
 | Shift + arrow keys | Slide the graph | |
 | + / − | Zoom in / out | Zoom in / out |
-| Alt + / Alt − | Move the camera closer / further | |
+| Alt + / Alt − | Zoom the axis ranges in / out | |
 | X, Y, Z | Look along that axis (Shift: from the other side) | |
 | Home | Back to the starting view | Fit the slice again |
 

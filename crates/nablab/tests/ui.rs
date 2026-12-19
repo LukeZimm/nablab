@@ -224,41 +224,50 @@ fn wheel(h: &mut Harness<'_, NablabApp>, at: Pos2, dy: f32, modifiers: Modifiers
 }
 
 #[test]
-fn scroll_zooms_axis_ranges_not_camera() {
-    // D-28: scrolling changes the ranges; the camera stays put.
-    let mut h = harness();
-    let c = view_centre(&h);
-    let cam = h.state().view.camera;
-    wheel(&mut h, c, 200.0, Modifiers::NONE);
-    let w = h.state().doc.view_box.ranges[0].width();
-    assert!(w < 20.0, "scrolling up zooms in: width {w}");
-    assert_eq!(h.state().view.camera, cam);
-    wheel(&mut h, c, -400.0, Modifiers::NONE);
-    assert!(h.state().doc.view_box.ranges[0].width() > 20.0);
-}
-
-#[test]
-fn alt_scroll_moves_camera_and_ctrl_scroll_zooms_ranges() {
-    // D-50: Alt+scroll = camera distance; Ctrl/Cmd+scroll (how browsers report a trackpad pinch) and pinch = ranges.
+fn scroll_zooms_the_view_not_the_ranges() {
+    // REQ: D-69 — scrolling makes the box bigger or smaller on screen; the axis ranges stay put.
     let mut h = harness();
     let c = view_centre(&h);
     let ranges = h.state().doc.view_box.ranges;
-    wheel(&mut h, c, -200.0, Modifiers::ALT);
-    assert!(h.state().view.camera.distance > 1.0);
-    assert_eq!(h.state().doc.view_box.ranges, ranges);
-    let cam = h.state().view.camera;
-    wheel(&mut h, c, 200.0, Modifiers::CTRL);
-    assert!(h.state().doc.view_box.ranges[0].width() < 20.0);
-    assert_eq!(h.state().view.camera, cam);
-    wheel(&mut h, c, 200.0, Modifiers::COMMAND);
-    assert!(h.state().doc.view_box.ranges[0].width() < 19.0);
-    h.event(Event::Zoom(0.5));
-    h.run();
+    wheel(&mut h, c, 200.0, Modifiers::NONE);
     assert!(
-        h.state().doc.view_box.ranges[0].width() > 19.0,
-        "pinch out zooms out"
+        h.state().view.camera.distance < 1.0,
+        "scrolling up zooms in"
+    );
+    assert_eq!(h.state().doc.view_box.ranges, ranges);
+    wheel(&mut h, c, -400.0, Modifiers::NONE);
+    assert!(h.state().view.camera.distance > 1.0);
+    // Far past the box filling the view, into the box.
+    wheel(&mut h, c, 6000.0, Modifiers::NONE);
+    assert!(
+        h.state().view.camera.distance < 0.05,
+        "zooms well into the box"
+    );
+    assert_eq!(h.state().doc.view_box.ranges, ranges);
+}
+
+#[test]
+fn alt_scroll_zooms_ranges_and_ctrl_scroll_and_pinch_zoom_the_view() {
+    // REQ: D-69 — Alt+scroll = axis ranges; Ctrl/Cmd+scroll (how browsers report a trackpad pinch) and pinch = view.
+    let mut h = harness();
+    let c = view_centre(&h);
+    let cam = h.state().view.camera;
+    wheel(&mut h, c, 200.0, Modifiers::ALT);
+    assert!(
+        h.state().doc.view_box.ranges[0].width() < 20.0,
+        "Alt+scroll zooms the ranges in"
     );
     assert_eq!(h.state().view.camera, cam);
+    let ranges = h.state().doc.view_box.ranges;
+    wheel(&mut h, c, 200.0, Modifiers::CTRL);
+    let d = h.state().view.camera.distance;
+    assert!(d < 1.0);
+    wheel(&mut h, c, 200.0, Modifiers::COMMAND);
+    assert!(h.state().view.camera.distance < d);
+    h.event(Event::Zoom(0.25));
+    h.run();
+    assert!(h.state().view.camera.distance > 1.0, "pinch out zooms out");
+    assert_eq!(h.state().doc.view_box.ranges, ranges);
 }
 
 #[test]
@@ -381,13 +390,13 @@ fn settings_toggles() {
 
 #[test]
 fn range_fields_follow_zoom() {
-    // D-28: axis-limit fields update live while zooming.
+    // D-28, D-69: axis-limit fields update live while zooming the ranges (Alt+scroll).
     let mut h = harness();
     h.key_press(Key::Escape);
     h.run();
     open_settings(&mut h);
     let c = view_centre(&h) + Vec2::new(-200.0, 100.0);
-    wheel(&mut h, c, 300.0, Modifiers::NONE);
+    wheel(&mut h, c, 300.0, Modifiers::ALT);
     let min = h.state().doc.view_box.ranges[0].min();
     let shown = nablab::views::viewport3d::format_limit(min);
     assert!(
@@ -407,9 +416,9 @@ fn typing_an_explicit_surface_meshes_it_and_zooming_remeshes() {
     let first = h.state().jobs.ready(id).expect("mesh ready").generation;
     assert!(!h.state().jobs.ready(id).unwrap().mesh.is_empty());
     assert!(h.query_by_label_contains("meshing").is_none());
-    // Zoom the ranges with the wheel: a new mesh is computed for the new domain; the old one stays meanwhile.
+    // Zoom the ranges with Alt+wheel (D-69): a new mesh is computed for the new domain; the old one stays meanwhile.
     let c = view_centre(&h);
-    wheel(&mut h, c, 120.0, Modifiers::NONE);
+    wheel(&mut h, c, 120.0, Modifiers::ALT);
     assert!(h.state().jobs.ready(id).is_some(), "old mesh still drawn");
     h.state_mut().jobs.wait_all(&|| {});
     h.run();
@@ -1383,12 +1392,21 @@ fn the_3d_view_works_from_the_keyboard() {
         let r = h.state().doc.view_box.ranges[0];
         r.max() - r.min()
     };
+    // D-69: + / − zoom the view, Alt+ + / − the ranges.
     let before = width(&h);
     h.key_press(Key::Plus);
     h.run();
-    assert!(width(&h) < before, "zoomed in");
+    assert!(h.state().view.camera.distance < 1.0, "zoomed in");
+    assert_eq!(width(&h), before);
     h.key_press(Key::Minus);
     h.run();
+    assert!(
+        (h.state().view.camera.distance - 1.0).abs() < 1e-9,
+        "and out again"
+    );
+    key_with(&mut h, Key::Plus, Modifiers::ALT);
+    assert!(width(&h) < before, "Alt+ zooms the ranges in");
+    key_with(&mut h, Key::Minus, Modifiers::ALT);
     assert!((width(&h) - before).abs() < 1e-9, "and out again");
     h.key_press(Key::Z);
     h.run();

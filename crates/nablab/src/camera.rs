@@ -1,7 +1,7 @@
 //! Turntable camera (z always up) looking at the centre of the box, perspective or orthographic (D-32).
 //!
-//! The camera works in *box space* (see [`crate::ranges`]). Rotating moves the camera; scrolling changes the axis
-//! ranges instead (D-28), and Alt+scroll (D-50) changes [`Camera::distance`].
+//! The camera works in *box space* (see [`crate::ranges`]). Rotating moves the camera; scrolling zooms the view by
+//! changing [`Camera::distance`] (D-69), and Alt+scroll changes the axis ranges instead (D-28, D-69).
 //! Screen coordinates are egui points relative to the viewport's top-left corner, y down.
 
 use glam::{DMat4, DVec2, DVec3, DVec4};
@@ -10,9 +10,12 @@ use glam::{DMat4, DVec2, DVec3, DVec4};
 pub const FOV_Y: f64 = 30.0 * std::f64::consts::PI / 180.0;
 /// Extra room around the box so tick labels fit.
 pub const FIT_MARGIN: f64 = 1.05;
-/// Limits of the camera-distance multiplier (Alt+scroll). The lower limit keeps the camera outside the box.
-pub const MIN_DISTANCE: f64 = 0.4;
+/// Limits of the zoom (camera-distance multiplier): from the box 6× smaller than fitting the view down to 200× larger.
+pub const MIN_DISTANCE: f64 = 0.005;
 pub const MAX_DISTANCE: f64 = 6.0;
+/// Closest the perspective camera actually moves (as a distance multiplier); this keeps it outside the box. Zooming
+/// in further magnifies the picture instead (D-70), so the near part of the graph isn't cut off by the camera.
+pub const NEAREST_EYE: f64 = 0.4;
 /// Radians of rotation per point dragged.
 pub const ORBIT_SPEED: f64 = 0.008;
 
@@ -36,7 +39,7 @@ pub struct Camera {
     pub yaw: f64,
     /// Elevation of the camera position above the xy-plane, in `[-π/2, π/2]`.
     pub pitch: f64,
-    /// Distance multiplier: 1 = the box just fits the view.
+    /// Zoom as a distance multiplier: 1 = the box just fits the view, smaller = closer (the box looks bigger).
     pub distance: f64,
     pub projection: Projection,
 }
@@ -91,7 +94,7 @@ impl Camera {
         self.pitch = (self.pitch + dy * ORBIT_SPEED).clamp(-HALF_PI, HALF_PI);
     }
 
-    /// Multiplies the camera distance (Alt+scroll), clamped.
+    /// Multiplies the camera distance (scroll, pinch, + / −; D-69), clamped. Below 1 the box overflows the view.
     pub fn dolly(&mut self, factor: f64) {
         if factor.is_finite() && factor > 0.0 {
             self.distance = (self.distance * factor).clamp(MIN_DISTANCE, MAX_DISTANCE);
@@ -134,11 +137,15 @@ impl Camera {
         let (proj, eye, units_per_point) = match self.projection {
             Projection::Perspective => {
                 let half_min = ((FOV_Y * 0.5).tan() * aspect.min(1.0)).atan();
-                let dist = r / half_min.sin() * self.distance;
+                // The eye stops at NEAREST_EYE; closer zoom magnifies the image about the view centre.
+                let eye_distance = self.distance.max(NEAREST_EYE);
+                let magnify = eye_distance / self.distance;
+                let dist = r / half_min.sin() * eye_distance;
                 let near = (dist - r * 1.5).max(dist * 0.02);
                 let far = dist + r * 1.5;
-                let proj = perspective_rh(FOV_Y, aspect, near, far);
-                let upp = 2.0 * dist * (FOV_Y * 0.5).tan() / h;
+                let proj = DMat4::from_scale(DVec3::new(magnify, magnify, 1.0))
+                    * perspective_rh(FOV_Y, aspect, near, far);
+                let upp = 2.0 * dist * (FOV_Y * 0.5).tan() / h / magnify;
                 (proj, back * dist, upp)
             }
             Projection::Orthographic => {
@@ -402,11 +409,56 @@ mod tests {
         assert_eq!(cam.distance, MIN_DISTANCE);
         cam.dolly(1e9);
         assert_eq!(cam.distance, MAX_DISTANCE);
-        // Even fully dollied in, the box stays in front of the camera.
+        // Even fully zoomed in, the camera stays outside the box, so the whole box is in front of it.
         cam.dolly(1e-9);
         let f = cam.frame(3f64.sqrt(), [500.0, 500.0]);
         assert!(f.project(DVec3::splat(1.0)).is_some());
         assert!(f.eye.length() > 3f64.sqrt());
+    }
+
+    #[test]
+    fn zooming_in_grows_the_box_smoothly_past_filling_the_view() {
+        // REQ: D-69, D-70 — the box's size on screen is inversely proportional to the zoom distance, with no jump
+        // where the camera stops moving and the picture is magnified instead; the view centre stays put.
+        for projection in [Projection::Perspective, Projection::Orthographic] {
+            let edge = |distance: f64| {
+                let cam = Camera {
+                    distance,
+                    projection,
+                    ..Camera::default()
+                };
+                let f = cam.frame(3f64.sqrt(), [600.0, 400.0]);
+                let (c, _) = f.project(DVec3::ZERO).unwrap();
+                assert!(
+                    (c - f.size * 0.5).length() < 1e-6,
+                    "centre stays at the view centre"
+                );
+                // A small segment at the centre, so perspective foreshortening doesn't matter.
+                let (a, _) = f.project(DVec3::new(0.0, 0.0, -0.01)).unwrap();
+                let (b, _) = f.project(DVec3::new(0.0, 0.0, 0.01)).unwrap();
+                // Panning by units_per_point must still follow the mouse exactly.
+                let d = f.drag_to_box(0.0, -10.0);
+                let (p, _) = f.project(d).unwrap();
+                assert!(
+                    ((c - p).length() - 10.0).abs() < 1e-3,
+                    "{projection:?} {distance}"
+                );
+                (a - b).length()
+            };
+            let at_one = edge(1.0);
+            for d in [
+                2.0,
+                0.5,
+                NEAREST_EYE * 1.001,
+                NEAREST_EYE,
+                NEAREST_EYE * 0.999,
+                0.1,
+                MIN_DISTANCE,
+            ] {
+                let ratio = edge(d) * d / at_one;
+                assert!((ratio - 1.0).abs() < 0.02, "{projection:?} at {d}: {ratio}");
+            }
+        }
     }
 
     #[test]

@@ -68,11 +68,11 @@ it), each with its formula.
 **Views:** *View > New 3D view* and *Arrange views* (side by side, stacked, grid, tabs); slice rows open 2D views.
 Tabs can be dragged into splits or out as windows; the layout is saved with the graph.
 
-**Mouse:** drag = rotate, right-drag or Shift+drag = pan, scroll or pinch = zoom the axis ranges, Alt+scroll =
-camera distance, double-click = reset, click a surface = inspect the point. **Keys:** Enter = new row, ↑/↓ = move between
+**Mouse:** drag = rotate, right-drag or Shift+drag = pan, scroll or pinch = zoom the view, Alt+scroll =
+zoom the axis ranges, double-click = reset, click a surface = inspect the point. **Keys:** Enter = new row, ↑/↓ = move between
 rows, Esc = stop editing / unpin, Ctrl+S / Ctrl+O = save / open, Ctrl+Shift+E = export the view as a PNG of any size
 (a view's tab menu exports that view), F1 = guide. A selected view also turns, slides and zooms with the arrow
-keys, Shift+arrows and + / −.
+keys, Shift+arrows and + / − (Alt+ + / − zooms the ranges).
 
 **Accessibility:** keyboard access throughout, screen-reader names, adjustable text size, a high-contrast mode and
 colour-blind-safe colours (⚙ > Appearance); see the guide's
