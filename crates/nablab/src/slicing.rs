@@ -7,10 +7,11 @@ use std::sync::Arc;
 
 use eframe::egui::Color32;
 use nablab_math::{Expr, Plot, Tape};
+use nablab_mesh::region::{PlaneConditions, fill_region};
 use nablab_mesh::slice::{
     curve_crossings, project_lines, project_triangles, silhouette, slice_parametric, slice_zero_set,
 };
-use nablab_mesh::{Domain, Plane, SliceSettings, SurfaceMesh};
+use nablab_mesh::{Domain, FillSettings, Plane, SliceSettings, SurfaceMesh};
 
 use crate::inspect::MARKER_ID_BIT;
 use crate::jobs::MeshJobs;
@@ -40,6 +41,8 @@ pub struct Layer {
     pub segments: Vec<Seg>,
     /// Points where curves pass through the plane.
     pub points: Vec<[f64; 2]>,
+    /// A region's cross-section, filled (D-75).
+    pub fill: Vec<[[f64; 2]; 3]>,
     /// Shadow mode: projected triangles (filled) and the outline / projected curve.
     pub shadow: Vec<[[f64; 2]; 3]>,
     pub outline: Vec<Seg>,
@@ -183,8 +186,54 @@ fn slice_plot(
                 .unwrap_or_default();
             (Vec::new(), pts)
         }
+        // A region (D-75): each bound's slice where the other bounds hold.
+        Plot::Region { bounds } => {
+            let tapes: Vec<Tape> = bounds
+                .iter()
+                .filter_map(|b| Tape::compile(&b.level, &["x", "y", "z"]).ok())
+                .collect();
+            let basis = plane.basis();
+            let mut regs = Vec::new();
+            let mut segs = Vec::new();
+            for (i, t) in tapes.iter().enumerate() {
+                for seg in slice_zero_set(t, plane, rect, settings) {
+                    let mid = basis
+                        .from_plane([0.5 * (seg[0][0] + seg[1][0]), 0.5 * (seg[0][1] + seg[1][1])]);
+                    let scale = 1e-9 * (1.0 + mid.iter().map(|v| v.abs()).sum::<f64>());
+                    if tapes
+                        .iter()
+                        .enumerate()
+                        .all(|(j, tj)| j == i || tj.eval_with(&mid, &mut regs) <= scale)
+                    {
+                        segs.push(seg);
+                    }
+                }
+            }
+            (segs, Vec::new())
+        }
         _ => (Vec::new(), Vec::new()),
     }
+}
+
+/// The cross-section of a region by `plane`, clipped to the box, as triangles in plane coordinates.
+fn region_fill(
+    bounds: &[nablab_math::Bound],
+    plane: &Plane,
+    rect: [[f64; 2]; 2],
+    view_box: &ViewBox,
+) -> Vec<[[f64; 2]; 3]> {
+    let basis = plane.basis();
+    let mut levels: Vec<Expr> = bounds.iter().map(|b| b.level.clone()).collect();
+    // The box as two more conditions per axis (lo − x ≤ 0, x − hi ≤ 0).
+    for (k, name) in ["x", "y", "z"].iter().enumerate() {
+        let r = view_box.ranges[k];
+        levels.push(Expr::sub(Expr::num(r.min()), Expr::var(name)));
+        levels.push(Expr::sub(Expr::var(name), Expr::num(r.max())));
+    }
+    let Ok(mut c) = PlaneConditions::new(&levels, basis.origin, basis.s, basis.t) else {
+        return Vec::new();
+    };
+    fill_region(&mut c, rect, FillSettings::default())
 }
 
 impl Slicer {
@@ -204,6 +253,7 @@ impl Slicer {
                     | Plot::Implicit { .. }
                     | Plot::ParametricSurface { .. }
                     | Plot::ParametricCurve { .. }
+                    | Plot::Region { .. }
             ) {
                 continue;
             }
@@ -352,6 +402,9 @@ fn compute<'a>(
                     .into_iter()
                     .filter(|p| inside(view_box, basis.from_plane(*p)))
                     .collect();
+                if let Plot::Region { bounds } = plot {
+                    layer.fill = region_fill(bounds, plane, rect, view_box);
+                }
             }
             match mode {
                 ProjectionMode::None => {}
@@ -551,5 +604,39 @@ mod tests {
         s.update(&mut doc, &jobs);
         let v = s.view(slice).unwrap();
         assert!(!v.layers[0].shadow.is_empty());
+    }
+
+    #[test]
+    fn a_region_slices_to_a_filled_area() {
+        // REQ: IN-10, D-75 — the ball x² + y² + z² ≤ 25 cut by z = 3: a filled disk of radius 4 with its circle.
+        let (mut doc, jobs) = doc_with(&["x^2 + y^2 + z^2 <= 25", "slice z = 3"]);
+        let mut s = Slicer::default();
+        s.update(&mut doc, &jobs);
+        let v = s.view(doc.rows[1].id).unwrap();
+        let layer = &v.layers[0];
+        let area: f64 = layer
+            .fill
+            .iter()
+            .map(|[a, b, c]| {
+                0.5 * ((b[0] - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (b[1] - a[1])).abs()
+            })
+            .sum();
+        assert!(
+            (area - 16.0 * std::f64::consts::PI).abs() < 0.05,
+            "area {area}"
+        );
+        assert!(!layer.segments.is_empty());
+        for p in layer.segments.iter().flatten() {
+            assert!((p[0].hypot(p[1]) - 4.0).abs() < 1e-6);
+        }
+        // Between two surfaces: only the parts of each boundary where the other bound holds.
+        let (mut doc, jobs) = doc_with(&["0 <= z <= 4 - x^2 - y^2", "slice y = 0"]);
+        s.update(&mut doc, &jobs);
+        let v = s.view(doc.rows[1].id).unwrap();
+        for p in v.layers[0].segments.iter().flatten() {
+            // Plane coordinates (x, z): on z = 0 within |x| ≤ 2, or on the parabola above z = 0.
+            let w = v.basis.from_plane(*p);
+            assert!(w[2] >= -1e-6 && w[0].abs() <= 2.0 + 1e-6, "{w:?}");
+        }
     }
 }

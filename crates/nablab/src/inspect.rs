@@ -118,6 +118,28 @@ fn eval_grad(tape: &Tape, p: [f64; 3]) -> (f64, [f64; 3]) {
     (d.v, d.d)
 }
 
+/// The bound of a region whose boundary `p` lies on (within `tol` of it, measured as |g| / |∇g|): the plot to describe
+/// the point with (the bound's explicit or implicit surface, else its level as an implicit surface) and its tape.
+fn region_bound(bounds: &[nablab_math::Bound], p: [f64; 3], tol: f64) -> Option<(Plot, Tape)> {
+    let mut best: Option<(f64, Plot, Tape)> = None;
+    for b in bounds {
+        let plot = match &b.surface {
+            s @ (Plot::Explicit { .. } | Plot::Implicit { .. }) => s.clone(),
+            _ => Plot::Implicit { f: b.level.clone() },
+        };
+        let Some(tape) = zero_set(&plot).and_then(|f| Tape::compile(&f, &["x", "y", "z"]).ok())
+        else {
+            continue;
+        };
+        let (g, grad) = eval_grad(&tape, p);
+        let d = g.abs() / grad.iter().map(|v| v * v).sum::<f64>().sqrt();
+        if d.is_finite() && d <= tol && best.as_ref().is_none_or(|b| d < b.0) {
+            best = Some((d, plot, tape));
+        }
+    }
+    best.map(|(_, p, t)| (p, t))
+}
+
 /// Normal and details of a point on an explicit or implicit surface (`tape` = its zero set in x, y, z).
 fn level_detail(plot: &Plot, tape: &Tape, p: [f64; 3]) -> (Option<[f64; 3]>, Detail) {
     let (f, grad) = eval_grad(tape, p);
@@ -138,6 +160,17 @@ fn level_detail(plot: &Plot, tape: &Tape, p: [f64; 3]) -> (Option<[f64; 3]>, Det
 /// The pinned point `p` moved onto the changed surface `plot` (see [`Inspector::follow`]).
 fn refollow(p: &Probe, plot: Plot, view_box: &ViewBox) -> Option<Probe> {
     let (world, normal, detail) = match &plot {
+        // A region's point stays while it is still on the boundary.
+        Plot::Region { bounds } => {
+            let w = view_box
+                .ranges
+                .iter()
+                .map(|r| r.width())
+                .fold(0.0, f64::max);
+            let (surface, tape) = region_bound(bounds, p.world, 1e-9 * w)?;
+            let (normal, detail) = level_detail(&surface, &tape, p.world);
+            (p.world, normal, detail)
+        }
         Plot::Explicit { .. } | Plot::Implicit { .. } => {
             let axis = match &plot {
                 Plot::Explicit { dep, .. } => *dep as usize,
@@ -417,6 +450,26 @@ impl Inspector {
                     .unwrap_or(t);
                 let p = at(t);
                 let (normal, detail) = level_detail(&plot, &tape, p);
+                (p, normal, detail)
+            }
+            // A region (D-75): a point on the boundary piece that was hit; the caps on the box faces aren't
+            // pickable.
+            Plot::Region { bounds } => {
+                let w = doc
+                    .view_box
+                    .ranges
+                    .iter()
+                    .map(|r| r.width())
+                    .fold(0.0, f64::max);
+                let (surface, tape) = region_bound(bounds, at(t), 0.01 * w)?;
+                let len = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt();
+                let reach = 0.03 * w / len;
+                let t = line_roots(&tape, o, d, [t - reach, t + reach])
+                    .into_iter()
+                    .min_by(|a, b| (a - t).abs().total_cmp(&(b - t).abs()))
+                    .unwrap_or(t);
+                let p = at(t);
+                let (normal, detail) = level_detail(&surface, &tape, p);
                 (p, normal, detail)
             }
             Plot::ParametricSurface { params, comps, .. } => {
@@ -737,6 +790,39 @@ mod tests {
         jobs.update(&w, &|| {});
         jobs.wait_all(&|| {});
         (doc, jobs)
+    }
+
+    #[test]
+    fn picking_a_region_lands_on_its_boundary() {
+        // REQ: IN-10, UI-2, D-76 — a ray down onto 0 ≤ z ≤ 4 − x² − y² hits the paraboloid exactly (explicit
+        // details); the caps on the box faces aren't picked.
+        let (mut doc, jobs) = meshed(&["0 <= z <= 4 - x^2 - y^2"]);
+        let mut ins = Inspector::default();
+        let p = ins
+            .pick(&mut doc, &jobs, [0.5, 0.5, 9.5], [0.0, 0.0, -1.0])
+            .expect("hit");
+        assert!((p.world[2] - 3.5).abs() < 1e-9, "{:?}", p.world);
+        assert!(matches!(p.detail, Detail::Explicit { dep: Axis::Z, .. }));
+        // From below: the flat base z = 0.
+        let p = ins
+            .pick(&mut doc, &jobs, [0.5, 0.5, -9.5], [0.0, 0.0, 1.0])
+            .expect("hit");
+        assert!(p.world[2].abs() < 1e-9, "{:?}", p.world);
+        // z ≤ −5 is closed by caps on the box's sides; looking at a side face picks nothing.
+        let (mut doc, jobs) = meshed(&["z <= -5"]);
+        assert!(
+            ins.pick(&mut doc, &jobs, [20.0, 0.0, -8.0], [-1.0, 0.0, 0.0])
+                .is_none()
+        );
+        // Its top is a boundary.
+        let p = ins
+            .pick(&mut doc, &jobs, [1.0, 2.0, 9.0], [0.0, 0.0, -1.0])
+            .expect("hit");
+        assert!((p.world[2] + 5.0).abs() < 1e-9);
+        // A pinned point on the boundary stays pinned (the row's plot is unchanged).
+        ins.pinned = Some(p);
+        ins.update(&mut doc, &jobs);
+        assert!(ins.pinned.is_some());
     }
 
     #[test]

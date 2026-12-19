@@ -170,6 +170,28 @@ Curly braces with colons make a function in pieces: `{condition: value, otherwis
 z = {x > 0: x^2/10, -x/2}
 ```
 
+### Regions (inequalities)
+
+Use `<`, `≤`, `>` or `≥` instead of `=` to fill a whole region of space. Nablab draws it as a see-through
+solid: its outside surface, plus flat faces where the box cuts it off. Type `<=` for ≤ and `>=` for ≥.
+
+```nablab
+x^2 + y^2 + z^2 <= 16
+```
+
+- **Below or above a surface:** `z <= 4 - x^2 - y^2`, `z > x y / 5`.
+- **Between two surfaces:** put the region in the middle, like the regions of double and triple integrals.
+
+```nablab
+0 <= z <= 9 - x^2 - y^2
+```
+
+- **Cylindrical and spherical:** `r <= 3` (a solid cylinder), `1 <= rho <= 2` (a thick shell).
+- **Cut it further** with conditions in braces at the end; each cut gets a flat face:
+  `x^2 + y^2 + z^2 <= 16 {x >= 0}{y >= 0}`.
+- With `<` or `>` the edge itself isn't part of the region, so its surface is drawn without mesh lines.
+- A [slice](#slices-and-2d-views) shows the region's cross-section as a filled area.
+
 ## Sliders and your own functions
 
 A letter that isn't x, y or z (or another name with a fixed meaning) can be a **parameter**: a number you
@@ -455,8 +477,8 @@ Nablab remembers these settings on your computer (in the browser, for that websi
   slider** button, to give it a slider (see [Sliders and your own functions](#sliders-and-your-own-functions)).
 - **"defined more than once"** or **"defined in terms of each other"**: two rows define the same name, or
   definitions go round in a circle (`a = b` and `b = a`). Change one of them.
-- **"not supported yet"**: some things are planned but not done yet, such as inequalities that fill a region
-  (`x^2 + y^2 < 1`).
+- **"coming later"**: some things are planned but not done yet, such as arithmetic with points and vectors.
+- **"Only an equation (=) works here"**: slices and lines need `=`, not `<` or `>`.
 - If the graph looks odd, try **⌂** to reset the view.
 
 ## Function reference

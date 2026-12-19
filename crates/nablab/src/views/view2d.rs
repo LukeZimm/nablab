@@ -195,6 +195,19 @@ pub fn show(ui: &mut Ui, view: &mut View2d, slice: &SliceView) -> egui::Response
             }
             ProjectionMode::None => {}
         }
+        // A region's cross-section (D-75).
+        if !layer.fill.is_empty() {
+            let mut mesh = Mesh::default();
+            let c = layer.color.gamma_multiply(0.35);
+            for t in &layer.fill {
+                let base = mesh.vertices.len() as u32;
+                for p in t {
+                    mesh.colored_vertex(s(*p), c);
+                }
+                mesh.add_triangle(base, base + 1, base + 2);
+            }
+            shapes.push(Shape::mesh(mesh));
+        }
         let stroke = Stroke::new(2.0, darker(layer.color));
         for seg in &layer.segments {
             shapes.push(Shape::line_segment(seg.map(s), stroke));

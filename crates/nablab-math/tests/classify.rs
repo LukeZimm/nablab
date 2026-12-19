@@ -23,6 +23,7 @@ fn kind(src: &str) -> String {
         Ok(Plot::Line { .. }) => "line".into(),
         Ok(Plot::Slice { .. }) => "slice".into(),
         Ok(Plot::Value(_)) => "value".into(),
+        Ok(Plot::Region { bounds }) => format!("region-{}", bounds.len()),
         Err(d) => format!("error: {d:?}"),
     }
 }
@@ -88,12 +89,12 @@ fn diagnostics_table() {
             "z = a x",
             |d| matches!(d, Diagnostic::Undefined(v) if v.as_slice() == ["a"]),
         ),
-        ("x^2 + y^2 < 1", |d| {
+        ("slice z < 1", |d| {
             matches!(d, Diagnostic::InequalityNotSupported)
         }),
-        ("0 < z < 1", |d| {
-            matches!(d, Diagnostic::InequalityNotSupported)
-        }),
+        ("0 < z = 1", |d| matches!(d, Diagnostic::MixedRelations)),
+        ("2 < 1 < z", |d| matches!(d, Diagnostic::NeverTrue)),
+        ("1 < 2", |d| matches!(d, Diagnostic::AlwaysTrue)),
         ("x + y + z", |d| matches!(d, Diagnostic::MissingEquals)),
         (
             "z = t x",
@@ -180,4 +181,69 @@ fn coordinates_resolve_to_cartesian() {
     };
     let vars = f.free_vars();
     assert!(vars.contains("x") && vars.contains("y") && !vars.contains("r"));
+}
+
+#[test]
+fn inequalities_are_regions() {
+    // REQ: IN-10, D-75 — each inequality in x, y, z is a bound `level ≤ 0` with its boundary surface.
+    use nablab_math::Bound;
+    let region = |src: &str| -> Vec<Bound> {
+        match plot(src) {
+            Ok(Plot::Region { bounds }) => bounds,
+            other => panic!("{src}: {other:?}"),
+        }
+    };
+    let level_at = |b: &Bound, p: [f64; 3]| {
+        nablab_math::Tape::compile(&b.level, &["x", "y", "z"])
+            .unwrap()
+            .eval::<f64>(&p)
+    };
+    // Below a surface: z − f ≤ 0, boundary explicit.
+    let b = region("z <= x^2 + y^2");
+    assert_eq!(b.len(), 1);
+    assert!(!b[0].strict);
+    assert!(matches!(b[0].surface, Plot::Explicit { dep: Axis::Z, .. }));
+    assert!(level_at(&b[0], [1.0, 1.0, 0.0]) < 0.0 && level_at(&b[0], [1.0, 1.0, 5.0]) > 0.0);
+    // ≥ and > flip the sides.
+    let b = region("z > x");
+    assert!(b[0].strict);
+    assert!(level_at(&b[0], [0.0, 0.0, 1.0]) < 0.0);
+    // A solid ball (implicit boundary) and a solid cylinder (extruded).
+    let b = region("x^2 + y^2 + z^2 < 4");
+    assert!(matches!(b[0].surface, Plot::Implicit { .. }));
+    assert!(level_at(&b[0], [0.0; 3]) < 0.0);
+    assert!(matches!(
+        region("x^2 + y^2 <= 1")[0].surface,
+        Plot::Implicit { .. }
+    ));
+    // Between two surfaces.
+    let b = region("0 <= z <= 4 - x^2 - y^2");
+    assert_eq!(b.len(), 2);
+    assert!(b.iter().all(|b| level_at(b, [0.0, 0.0, 1.0]) < 0.0));
+    assert!(level_at(&b[0], [0.0, 0.0, -1.0]) > 0.0);
+    assert!(level_at(&b[1], [0.0, 0.0, 5.0]) > 0.0);
+    // Spherical: a shell between two spheres, drawn with the seam-free parametric form.
+    let b = region("1 <= rho <= 2");
+    assert!(
+        b.iter()
+            .all(|b| matches!(b.surface, Plot::ParametricSurface { .. }))
+    );
+    assert!(b.iter().all(|b| level_at(b, [1.5, 0.0, 0.0]) < 0.0));
+    assert!(level_at(&b[1], [0.0, 0.0, 3.0]) > 0.0);
+    // A constant link that holds is dropped.
+    assert_eq!(region("1 < 2 < z").len(), 1);
+    // An inequality restriction is one more bound (so the cut gets a face): x ≥ 0 → −x ≤ 0, boundary x = 0.
+    let b = region("z <= 4 - x^2 - y^2 {x >= 0}{y >= 0}");
+    assert_eq!(b.len(), 3);
+    let p = [1.0, 1.0, 0.0];
+    assert!(b.iter().all(|b| level_at(b, p) < 0.0));
+    assert!(b.iter().any(|b| level_at(b, [-1.0, 1.0, 0.0]) > 0.0));
+    assert!(
+        b.iter()
+            .any(|b| matches!(b.surface, Plot::Explicit { dep: Axis::X, .. }))
+    );
+    // A restriction that isn't an inequality stays a restriction: outside it the level is not a number.
+    let b = region("z <= 4 - x^2 - y^2 {x^2 = 1}");
+    assert_eq!(b.len(), 1);
+    assert!(level_at(&b[0], [0.0, 0.0, 0.0]).is_nan());
 }

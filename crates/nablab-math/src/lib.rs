@@ -24,7 +24,7 @@ pub mod special;
 pub mod tape;
 
 pub use ast::{BigOpKind, BinOp, Chain, Expr, Rel, Statement};
-pub use classify::{Axis, Diagnostic, Plot, classify, classify_with, to_cartesian};
+pub use classify::{Axis, Bound, Diagnostic, Plot, classify, classify_with, to_cartesian};
 pub use defs::{Definition, Env};
 pub use diff::{DiffError, derivative, expand_derivatives, expand_statement, gradient};
 pub use error::{ParseError, ParseErrorKind, Span};

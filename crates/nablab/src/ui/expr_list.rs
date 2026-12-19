@@ -782,11 +782,15 @@ pub fn status_text(p: &nablab_math::Plot, jobs: &MeshJobs, id: u64) -> (String, 
         Plot::Explicit { .. }
         | Plot::Implicit { .. }
         | Plot::ParametricCurve { .. }
-        | Plot::ParametricSurface { .. } => match jobs.ready(id) {
+        | Plot::ParametricSurface { .. }
+        | Plot::Region { .. } => match jobs.ready(id) {
             Some(r) if !jobs.busy(id) => match r.mesh.empty {
                 Some(EmptyReason::NoRealValues) => Some("no real values in view"),
                 Some(EmptyReason::OutsideView) if matches!(p, Plot::Implicit { .. }) => {
                     Some("no solutions in view")
+                }
+                Some(EmptyReason::OutsideView) if matches!(p, Plot::Region { .. }) => {
+                    Some("empty in view")
                 }
                 Some(EmptyReason::OutsideView) => Some("outside the visible range"),
                 Some(EmptyReason::NoSolutions) => {

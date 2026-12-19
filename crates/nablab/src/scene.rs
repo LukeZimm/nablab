@@ -22,6 +22,10 @@ pub const POINT_DIAMETER_PT: f32 = 9.0;
 
 /// Meshing settings for the current view. Mesh lines follow constant parameters at a nice spacing: the visible
 /// ranges of the independent axes for explicit surfaces, the parameter ranges for parametric ones, and constant-x,
+/// Regions are drawn at this fraction of their row's opacity, so the shell and caps read as see-through material
+/// (D-76).
+pub const REGION_OPACITY: f32 = 0.5;
+
 /// -y and -z contours for implicit surfaces.
 pub fn mesh_settings(view_box: &ViewBox, plot: &Plot) -> Option<MeshSettings> {
     let spacing = |i: usize| nice_step(view_box.ranges[i].width(), MESH_LINES_PER_AXIS);
@@ -41,6 +45,10 @@ pub fn mesh_settings(view_box: &ViewBox, plot: &Plot) -> Option<MeshSettings> {
         (MeshSettings::Implicit(mut s), _) => {
             s.line_spacing = [0, 1, 2].map(spacing);
             MeshSettings::Implicit(s)
+        }
+        (MeshSettings::Region(mut s), _) => {
+            s.line_spacing = [0, 1, 2].map(spacing);
+            MeshSettings::Region(s)
         }
         (other, _) => other,
     })
@@ -125,6 +133,18 @@ pub fn resolve_ranges(
                 resolve(0, &params[0], ranges[0])?,
                 resolve(1, &params[1], ranges[1])?,
             ],
+        },
+        // A region's polar boundaries (`ρ ≤ 2`, `r ≤ f(θ, z)`) take the view's ranges where open.
+        Plot::Region { bounds } => Plot::Region {
+            bounds: bounds
+                .iter()
+                .map(|b| {
+                    Ok(nablab_math::Bound {
+                        surface: resolve_ranges(&b.surface, &Default::default(), view_box)?,
+                        ..b.clone()
+                    })
+                })
+                .collect::<Result<_, String>>()?,
         },
         other => other.clone(),
     })
@@ -335,6 +355,12 @@ pub fn objects(doc: &mut Document, jobs: &MeshJobs) -> Vec<SceneObject> {
             }
             let ready = jobs.ready(id)?;
             let curve = matches!(ready.key.plot, Plot::ParametricCurve { .. });
+            // A region is see-through material (D-76): its shell and caps at a fraction of the row's opacity.
+            let fill_alpha = if matches!(ready.key.plot, Plot::Region { .. }) {
+                REGION_OPACITY * r.opacity
+            } else {
+                r.opacity
+            };
             if ready.mesh.is_empty() && !(curve && !ready.mesh.lines.is_empty()) {
                 return None;
             }
@@ -345,14 +371,15 @@ pub fn objects(doc: &mut Document, jobs: &MeshJobs) -> Vec<SceneObject> {
                 mesh: ready.mesh.clone(),
                 scale: scale.map(|v| v as f32),
                 offset: offset.map(|v| v as f32),
-                fill: straight(color, r.opacity.clamp(0.0, 1.0)),
+                fill: straight(color, fill_alpha.clamp(0.0, 1.0)),
                 line: if curve {
                     straight(color, 1.0)
                 } else {
                     line_color(color)
                 },
                 line_width: if curve { CURVE_WIDTH_PT } else { 1.0 },
-                lit: r.lit(lit),
+                // Regions are lit unless their row says otherwise: a flat solid reads as a disc (D-76).
+                lit: r.lit(lit || matches!(ready.key.plot, Plot::Region { .. })),
                 // A curve is its line; the toggle is for mesh lines over surfaces.
                 show_lines: curve || r.show_lines,
                 x_ray: false,

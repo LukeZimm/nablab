@@ -82,6 +82,19 @@ pub enum Plot {
     },
     /// Constant expression: show its value.
     Value(f64),
+    /// Inequality region (IN-10, D-75): the points where every bound's `level ≤ 0` (`< 0` when strict).
+    Region {
+        bounds: Vec<Bound>,
+    },
+}
+
+/// One inequality of a region: `level(x, y, z) ≤ 0` (Cartesian), and the surface `level = 0` as a plot (explicit,
+/// implicit or a polar parametric form) for drawing the region's boundary.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Bound {
+    pub level: Expr,
+    pub surface: Plot,
+    pub strict: bool,
 }
 
 /// Why a statement cannot be plotted.
@@ -94,8 +107,10 @@ pub enum Diagnostic {
     Undefined(Vec<String>),
     /// A problem with the definitions the row uses.
     Resolve(ResolveError),
-    /// Inequality regions come later (D-11).
+    /// An inequality where only equations make sense (slices, lines).
     InequalityNotSupported,
+    /// `=` mixed with `<`, `≤`, `>`, `≥` in one chain.
+    MixedRelations,
     /// `1 = 2`
     NeverTrue,
     /// `1 = 1`
@@ -127,7 +142,8 @@ impl fmt::Display for Diagnostic {
             Definition(v) => write!(f, "defines {v}"),
             Undefined(names) => write!(f, "{} not defined", crate::defs::undefined_phrase(names)),
             Resolve(e) => write!(f, "{e}"),
-            InequalityNotSupported => write!(f, "Inequality regions are coming later"),
+            InequalityNotSupported => write!(f, "Only an equation (=) works here"),
+            MixedRelations => write!(f, "A region uses only <, ≤, >, ≥ (like 0 ≤ z ≤ 1), not ="),
             NeverTrue => write!(f, "This equation is never true"),
             AlwaysTrue => write!(f, "This equation is always true"),
             MissingEquals => write!(f, "Add '=' to make an equation, e.g. … = 0"),
@@ -305,10 +321,92 @@ fn classify_chain(chain: &Chain) -> Result<Plot, Diagnostic> {
         return classify_bare(&chain.first);
     }
     if chain.rest.iter().any(|(r, _)| *r != Rel::Eq) {
-        return Err(Diagnostic::InequalityNotSupported);
+        return classify_region(chain);
     }
     let (lhs, rhs) = single_equation(chain)?;
     classify_equation(lhs, rhs)
+}
+
+/// `a < b ≤ c …` (D-75): every link of the chain is an inequality; each one in x, y, z is a bound of the region,
+/// constant ones must hold.
+fn classify_region(chain: &Chain) -> Result<Plot, Diagnostic> {
+    if chain.rest.iter().any(|(r, _)| *r == Rel::Eq) {
+        return Err(Diagnostic::MixedRelations);
+    }
+    // Trailing restrictions that are inequalities become bounds too, so the cut is closed by a face:
+    // `x² + y² + z² < 36 {x ≥ 0}` is a half ball with its flat side.
+    let mut chain = chain.clone();
+    let mut extra: Vec<Chain> = Vec::new();
+    if let Some((_, last)) = chain.rest.last_mut() {
+        // `{a}{b}` at the end: the parser hoisted only the last one; take them off one by one.
+        while let Some(r) = crate::parser::take_trailing_restriction(last) {
+            match &r {
+                Expr::Piecewise {
+                    cases,
+                    otherwise: None,
+                } if cases.len() == 1
+                    && cases[0].0.is_relation()
+                    && cases[0].0.rest.iter().all(|(rel, _)| *rel != Rel::Eq) =>
+                {
+                    extra.push(cases[0].0.clone());
+                }
+                _ => {
+                    let body = std::mem::replace(last, Expr::Num(0.0));
+                    *last = Expr::mul(body, r);
+                    break;
+                }
+            }
+        }
+    }
+    let mut bounds = Vec::new();
+    for c in &extra {
+        if let Plot::Region { bounds: b } = classify_region(c)? {
+            bounds.extend(b);
+        }
+    }
+    let chain = &chain;
+    let mut lhs = &chain.first;
+    for (rel, rhs) in &chain.rest {
+        let (lo, hi) = match rel {
+            Rel::Lt | Rel::Le => (lhs, rhs),
+            _ => (rhs, lhs),
+        };
+        let surface = match classify_equation(lo, hi) {
+            Ok(p) => p,
+            Err(Diagnostic::AlwaysTrue | Diagnostic::NeverTrue) => {
+                // Constant: `1 < 2` holds everywhere (drop it), `2 < 1` nowhere.
+                let a = Tape::compile(lo, &[])?.eval::<f64>(&[]);
+                let b = Tape::compile(hi, &[])?.eval::<f64>(&[]);
+                let holds = if matches!(rel, Rel::Lt | Rel::Gt) {
+                    a < b
+                } else {
+                    a <= b
+                };
+                if !holds {
+                    return Err(Diagnostic::NeverTrue);
+                }
+                lhs = rhs;
+                continue;
+            }
+            Err(e) => return Err(e),
+        };
+        if !matches!(
+            surface,
+            Plot::Explicit { .. } | Plot::Implicit { .. } | Plot::ParametricSurface { .. }
+        ) {
+            return Err(Diagnostic::InequalityNotSupported);
+        }
+        bounds.push(Bound {
+            level: Expr::sub(to_cartesian(lo), to_cartesian(hi)),
+            surface,
+            strict: matches!(rel, Rel::Lt | Rel::Gt),
+        });
+        lhs = rhs;
+    }
+    if bounds.is_empty() {
+        return Err(Diagnostic::AlwaysTrue);
+    }
+    Ok(Plot::Region { bounds })
 }
 
 /// `(…, …, …) {cond}…`: a tuple followed by restrictions, with the restrictions moved into each component (so a

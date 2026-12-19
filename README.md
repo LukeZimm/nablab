@@ -8,7 +8,7 @@ It runs in the browser and as a desktop app for Windows, macOS and Linux. Built 
 **[Examples](https://lukezimm.github.io/nablab/examples.html)**
 
 > **Status:** in development, first release v0.1.0 is out. Working: explicit, implicit, parametric and polar
-> surfaces; curves and points; picking; automatic intersections (curves where surfaces meet); slices with shadow/contour projections and a 2D view;
+> surfaces; curves and points; picking; inequality regions; automatic intersections (curves where surfaces meet); slices with shadow/contour projections and a 2D view;
 > docked views; symbolic derivatives and numeric integrals; learning tools (tangent plane, traces, gradient,
 > directional derivative, level curves, critical points, Lagrange multipliers); sliders (with animation) and your
 > own functions; keyboard access, high contrast and colour-blind-safe colours; open/save; PNG export at any size;
@@ -53,6 +53,7 @@ It runs in the browser and as a desktop app for Windows, macOS and Linux. Built 
 | Point, line | `(1, 2, 3)`, `x = 1, y = 2` (lists where it meets each surface) |
 | Slice | `slice z = 1`, `slice x + 2y - z = 3` (opens a 2D view; shadow and contour modes) |
 | Restriction | `z = x y {x > 0}`, piecewise `{x > 0: x, -x}` |
+| Region (inequality) | `x^2 + y^2 + z^2 <= 16`, `0 <= z <= 9 - x^2 - y^2`, `1 <= rho <= 2`, `z < x {y > 0}` (see-through solids) |
 | Calculus | `z = d/dx (x^2 y)`, `∇(x^2 + y^2)`, `int_0^x sin(t) dt`, `sum_{n=1}^{10} 1/n^2` |
 | Slider | `a = 2` (any letter that isn't x, y, z, r, θ, φ, ρ, t, u, v); then `z = a x^2`. Enter in a row that uses an undefined letter adds its slider; ▶ animates it |
 | Your own function | `f(x, y) = x y` (also drawn), `g(t) = t^2`, then `z = f(x, y) + g(y)` |

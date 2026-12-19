@@ -7,7 +7,7 @@
 > decisions, structure, or status. The owner (Luke) has final say on all design decisions — agents
 > **propose** (options + pros/cons + ★ recommendation) and record the owner's choice in §12 before implementing.
 
-Last updated: 2026-12-18 · Phase: **intersections (D-71, D-72) and 3D zoom (D-69, D-70) done, not yet deployed; v0.1.0 released (D-68): M10 done; sliders & user functions (D-55…D-60); accessibility pass (D-56, D-62); owner review of the defaults (D-66, D-67)**
+Last updated: 2026-12-18 · Phase: **inequality regions (D-75, D-76), intersections (D-71, D-72) and 3D zoom (D-69, D-70) done, not yet deployed; v0.1.0 released (D-68): M10 done; sliders & user functions (D-55…D-60); accessibility pass (D-56, D-62); owner review of the defaults (D-66, D-67)**
 
 ---
 
@@ -72,13 +72,14 @@ Non-goals (for now, unless owner changes them)
 | Inspection (M6) | ✅ hover readout (x, y, z) next to the cursor; click pins a marker + card (point, F/∇F or ∂z/∂x, ∂z/∂y or u, v, normal) — picks refined onto the exact surface; points say on/off each surface (F when off); lines `x = a, y = b` are drawn and list/mark their intersections with each surface. BVH ray casting, interval root isolation along lines, Newton in (u, v, t) for parametric surfaces. 157 tests |
 | Slices & docking (M7) | ✅ `slice <plane>` rows: translucent plane + darker slice curves in 3D, offset slider (↺ reset), 2D slice view (pan/zoom/double-click fit, grid, real axis names when axis-aligned) with projection modes *slice only* / *shadow* (projected triangles + silhouette; curves projected) / *contours* (~10 parallel slices, fainter with distance). Marching squares on an interval-pruned 2D lattice; parametric surfaces contoured in (u, v); curve–plane crossings as points. Docking (egui_dock, D-37): views are tabs that can be split, re-arranged or dragged out into floating windows; View menu: *New 3D view* (own camera) and presets *Side by side / Stacked / Grid (2×2) / All in tabs*; the layout and extra cameras are saved in the graph file. 208 tests |
 | Intersections (D-71, D-72) | ✅ automatic: curves where every pair of visible surfaces meets, points where curves meet surfaces or each other; near-white/near-black, faded where hidden; hover readout + click to pin (card names both rows, follows sliders); switch in graph settings. `nablab-mesh` intersect tests (7) + app/UI tests |
+| Inequality regions (IN-10, D-75, D-76) | ✅ `<`, `≤`, `>`, `≥` (and chains `a ≤ … ≤ b`): each link a bound `g ≤ 0` with its boundary surface; drawn as a lit, see-through shell (each boundary cut to where the other bounds hold, via restriction factors) + caps on the box faces (interval-pruned quadtree fill, edge cells clipped per condition); inequality restrictions `{x ≥ 0}` become bounds (closed cuts); boundaries pickable; 2D slices show a filled cross-section. `region.rs` tests (5) + classify, jobs, slicing, picking, UI tests |
 | Files & theme (M9, partial) | ✅ File menu (Open… Ctrl+O, Save Ctrl+S, Save as… Ctrl+Shift+S) + drag-and-drop: versioned JSON graph files (rows with colours/options/bounds/slice settings, ranges, camera, display toggles); native system dialogs (rfd), web download / browser file picker (verified in Chromium); clear messages for bad/newer files. Theme System/Light/Dark in Graph settings (D-16). Row menu *Copy as LaTeX* / *Copy as text* (IN-7). PNG export at a chosen size (D-48): File → *Export view as PNG…* (Ctrl+Shift+E, the 3D view last used) or a tab's right-click menu → size dialog (width × height, presets) → the view is drawn again offscreen at that size and shape with its labels (verified natively and as a download in Chromium/WebGL). 211 tests |
 | Accessibility (D-56, D-62) | ✅ Keyboard: Tab reaches every control including the views (focus outline); 3D view: arrows rotate, Shift+arrows pan, + / − zoom the ranges, Alt + / − camera, X/Y/Z look along an axis (Shift: opposite side), Home resets; 2D view: arrows pan, + / − zoom, Home fits; Shift+F10 / Menu key opens a row's menu. ⚙ > Appearance: theme, text size (75–200 %, also Ctrl + / −), high contrast (black/white text, stronger outlines and box/grid/labels, row notes in text colour), colour-blind-safe colours (Okabe–Ito rows and axes; palette colours swap, hand-picked ones stay). Preferences remembered (eframe persistence). Screen-reader names checked by kittest's accessibility check. 257 tests |
 | Sliders & functions (IN-9, D-55…D-60) | ✅ `a = 2` defines a parameter: a slider under the row (editable ends, step, ▶ animation back and forth with a speed, all saved except playing); `b = 2a` shows its value; `f(x, y) = …` defines a function used as `f(…)` in any row and drawn as z = f(x, y) (functions of other inputs only define). Definitions work in any order (`nablab-math/src/defs.rs`: duplicates, cycles, undefined names and parameters that use x/y/z reported on their rows); rows using undefined letters show "add slider" buttons and Enter adds them all (D-57). Rows re-classify only when the definitions change (`Document::sync_env`); while a slider moves, slow meshes finish before the next starts (D-60). Guide section + 3 gallery examples. 249 tests |
 | Docs (M10, D-52) | ✅ Beginner's guide `docs/guide.md` (built into the app: Help > Guide / F1, contents sidebar, ` ```nablab ` examples typeset with *Add to graph*; generated into the website's `guide.html`); examples gallery (Help > Examples: 18 example graphs in `docs/examples/` with a manifest and thumbnails drawn by the PNG export; website `examples.html`; `?example=<id>` opens one on the web); README expanded (links, what to know before launching, docs layout). Tests: every guide example parses and plots without errors, every internal link has a heading, every example opens cleanly. 234 tests |
 | Calculus operators + learning tools (M8) | ✅ symbolic `d/dx`, `∂`, `∇` (diff.rs: all built-in functions, piecewise/restrictions, Leibniz rule for ∫, Σ/Π; polar bodies differentiated in Cartesian form) + simplifier (like terms/factors, small fractions); rows show the worked-out result (`z = d/dx(x²y)/5` → `z = 2xy/5`); ∇ rows show the vector and say vector fields aren't plotted yet; numeric definite ∫ (composite Gauss–Legendre unrolled into the tape — works on f64/interval/dual, nested, variable limits); math toolbar (√ ∛ \|x\| d/dx ∂/∂y ∇ ∫ Σ Π piecewise) inserting templates at the cursor with the sample selected or wrapping the selection. Learning tools (D-41; calculus.rs engine + learn.rs): the pinned point's card toggles tangent plane (any surface), traces with tangent lines, gradient arrow and directional derivative (slider or drag the arrow's tip), each with its formula and numbers (`tangent plane: z = 9 + 2(x − 1) + 8(y − 2)`); an explicit surface's row menu adds level curves on the box floor, a gradient field, critical points (max/min/saddle/inconclusive via the Hessian, critical curves detected) and extrema on another row's curve (Lagrange, bordered Hessian); row tools are saved in the graph file (verified in Chromium). 219 tests |
 
-Next action: the owner tries the automatic intersections (D-71; details D-72) and the new 3D zoom (D-69; details D-70), and decides when to deploy them; then picks the next Later item (D-64): inequality regions, integration & vector tools, share links + STL/OBJ, or mobile. v0.1.0 is tagged and released (D-68).
+Next action: the owner tries inequality regions (D-75; details D-76), intersections (D-71/D-72) and the 3D zoom (D-69/D-70), then picks the next Later item: integration & vector tools, share links + STL/OBJ, or smoother web (Web Workers) + mobile. Not deployed: these wait for the next larger milestone (D-74). v0.1.0 is tagged and released (D-68).
 
 ---
 
@@ -99,7 +100,7 @@ Scope tags: **v1** = first full version, **later** = planned after v1.
 | IN-7 | LaTeX math subset accepted as input (paste from Desmos/papers) and "Copy as LaTeX" output (D-17). | v1 | Round-trip tests: natural ⇄ LaTeX ⇄ AST. |
 | IN-8 | Equations missing a variable are extruded surfaces in 3D (`x²+y²=1` → cylinder), curves in 2D views (D-05). | v1 | Classification test; cylinder mesh test. |
 | IN-9 | Parameters/sliders (`a = 2`) and user functions (`f(x,y)=…`) — Desmos-style (D-12, D-55). | ✅ | defs.rs tests, state.rs tests, UI tests (sliders, add slider, Enter) |
-| IN-10 | Inequalities as shaded solid regions (D-11). | later | — |
+| IN-10 | Inequalities as shaded solid regions (D-11, D-75). | ✅ | `0 ≤ z ≤ 4 − x² − y²` → shell + base disk + top cap; ball, half-space and spherical-shell areas exact to mesh accuracy. |
 
 ### 3.2 Interface (UI)
 | ID | Requirement | Scope | Accept |
@@ -175,6 +176,8 @@ nablab/
 │  │   ├─ curve.rs            # parametric curves r(t): adaptive subdivision, breaks, clipping (line segments)
 │  │   ├─ query.rs            # BVH ray/line casts on meshes; roots of F along a line (interval isolation + Newton)
 │  │   ├─ intersect.rs        # where plots meet (D-71): surface × surface curves, curve × surface/curve points
+│  │   ├─ region.rs           # inequality regions (D-75): boundary pieces (restricted meshers) + box caps;
+│  │   │                      #   fill_region (interval quadtree + per-condition clipping) for caps and 2D slices
 │  │   ├─ tests/              # explicit.rs / implicit.rs / parametric.rs: accuracy, cracks/watertightness, area, walls, rims,
 │  │   │                      #   empty-with-reason, budgets, incremental = one-shot, mesh lines
 │  │   ├─ implicit.rs         # F(x,y,z)=0 (D-06 stage 1): interval octree + surface nets + Newton snap, incremental
@@ -268,7 +271,7 @@ Each row in the expression list is one *statement*. Natural syntax is primary; a
 | Plane (slice) | `slice z = 0`, `slice x + 2y - z = 3` (typed, D-19) | 2D view + 3D overlay |
 | Restriction | `z = x y {x > 0}` | clip by condition |
 | Parameter / function def | `a = 2`, `b = 2a`, `f(x,y) = …`, `g(t) = t^2` | parameter (slider when the value is a number) or function; `f(x, y)` also drawn as z = f(x, y) (D-55…D-59). `a(x+1)` is a product unless `a` is a function |
-| Inequality / region | `x^2+y^2+z^2 < 1` | **later** (D-11) — v1 reports "not supported yet" |
+| Inequality / region | `x^2+y^2+z^2 < 1`, `0 ≤ z ≤ 4 − x² − y²`, `1 ≤ ρ ≤ 2`, `… {x ≥ 0}` | ✅ region (D-75): each inequality a bound `g ≤ 0`; shell + caps |
 
 Lexical rules (natural syntax):
 - **Implicit multiplication:** `2x`, `xy`, `sin(x)y`, `(x+1)(x-1)`, `2πr`. Unknown letter runs split into single-letter
@@ -586,10 +589,28 @@ Never silently change a decided item; if it must change, ask the owner and recor
 | D-68 | v0.1.0 (2026-12-12) | **Release v0.1.0 now**: push `main`, tag `v0.1.0`; the release workflow publishes the Linux/Windows/macOS archives as a GitHub release and the Pages workflow deploys the site. | Owner's go after the review (D-54, D-64, D-66). |
 | D-69 | 3D zoom (2026-12-18) | **Scroll, pinch and Ctrl/⌘+scroll zoom the 3D view itself** (the box grows or shrinks on screen; the axis ranges stay); **Alt/⌥+scroll zooms the ranges about the cursor** (swapped with D-50). Keyboard: + / − zoom the view, Alt+ + / − the ranges. Zoom goes toward the **centre of the view**; panning still slides the graph through the box, so pan to a spot and zoom in on it and the pan is kept. Zooming in is allowed **into the box** (well past the box filling the screen). 2D views are unchanged. Supersedes D-28's and D-50's scroll behaviour. | Owner: "zooming is very unintuitive". Alternatives: camera zoom only (ranges by typing), a setting to choose; zoom toward the cursor; stop when the box fills the screen. Details: D-70. |
 | D-71 | Intersections (2026-12-18) | **Nablab finds intersections automatically**: every pair of visible surfaces is drawn with the curve where they meet, and points are marked where a space curve meets a surface or another curve. **Hovering an intersection curve shows its (x, y, z), and a click pins a point on it** like on a surface. | Owner's answers. Alternatives: surfaces only; a row-menu action that adds an `intersect 1, 2` row, or a row-menu toggle; extras in 2D slice views and a "meets in N curves" label. Details: D-72. |
+| D-73 | Next feature (2026-12-18) | **Inequality regions** (IN-10, D-11) come next. Details to be decided before implementing. | Alternatives: integration & vector tools, share links + STL/OBJ, smoother web (Web Workers) + mobile. |
+| D-74 | Releases (2026-12-18) | **No release or site deploy for each feature: keep pushing to `main` on GitHub, and tag only at a larger milestone** (owner's go). The zoom (D-69) and intersections (D-71) wait for it. | Owner's own answer to "release v0.1.1 now / website only / not yet". Refines D-25. |
+| D-75 | Inequality regions (2026-12-18) | **Shell + caps**: a region is drawn as its boundary surface(s) plus flat caps where the box cuts it, all translucent in the row's colour (a block of see-through material). **Forms:** single inequalities (`z ≤ f(x, y)`, `F(x, y, z) < 0`, `x² + y² ≤ 1`, cylindrical/spherical like `ρ ≤ 2`), chains between two surfaces (`0 ≤ z ≤ 4 − x² − y²`, `1 ≤ ρ ≤ 2`), and both cut further by restrictions in braces. **2D slice views:** the cross-section is a filled area with its outline. | Alternatives: a fog-like ray-marched volume, or the boundary only with hatching; outline only in 2D. Details: D-76. |
 
 ### Agent defaults (reviewed)
 All of the agent's defaults below were reviewed with the owner on 2026-12-12 (D-66) and kept, with the changes listed
 in D-66; D-67 records the details the agent chose for those changes (owner to review, change on request).
+
+**D-76 — Details of D-75 (regions) chosen by the agent (implemented; owner to review, change on request)**
+- Look: shell and caps at half the row's opacity (`REGION_OPACITY` 0.5 × 0.8 = 0.4) and **lit by default** — flat
+  shading made a ball read as a disc; a row set to *Flat* stays flat. A strict inequality (`<`, `>`) draws its
+  boundary without mesh lines (its edge isn't part of the region); caps never have mesh lines.
+- Restrictions: an inequality in braces at the end (`{x ≥ 0}`) becomes one more bound, so the cut is closed by a
+  flat face; other restrictions (`{x² = 1}`) stay plain restrictions.
+- Picking: the boundary surfaces are pickable (refined onto the exact surface; explicit boundaries show ∂z/∂x,
+  ∂z/∂y); the caps on the box faces are not. Intersections (D-71) leave regions out.
+- 2D slices: the cross-section filled at 35 % of the row colour plus each boundary's slice where the other bounds
+  hold; in 3D the slice draws only those curves.
+- Caps: 32 × 32 base cells, 4 halvings at the region's edge (1/512 of a face); whole cells where interval
+  arithmetic (and the corners, for restrictions) prove the region holds.
+- Messages: `0 ≤ z = 1` → "A region uses only <, ≤, >, ≥ … not ="; `slice z < 1` and lines with `<` → "Only an
+  equation (=) works here"; a region empty in the box → "region · empty in view".
 
 **D-72 — Details of D-71 (intersections) chosen by the agent (implemented; owner to review, change on request)**
 - Look: curves 3 pt wide and points 9 pt across, near-white on the dark theme and near-black on the light one (so

@@ -74,8 +74,8 @@ fn bad_input_shows_error_and_unsupported_input_explains_why() {
     type_expr(&mut h, "x + ");
     h.get_by_label_contains("⚠");
     let mut h = harness();
-    type_expr(&mut h, "x^2 + y^2 < 1");
-    h.get_by_label_contains("coming later");
+    type_expr(&mut h, "slice z < 1");
+    h.get_by_label_contains("Only an equation");
 }
 
 #[test]
@@ -1610,4 +1610,22 @@ fn points_on_an_intersection_can_be_picked() {
     h.state_mut().doc.display.show_intersections = false;
     h.run();
     assert!(h.state().intersections.between(ids[0], ids[1]).is_none());
+}
+
+#[test]
+fn typing_an_inequality_draws_a_region() {
+    // REQ: IN-10, D-75 — an inequality is a region: described as such and meshed (shell + caps).
+    let mut h = harness();
+    type_expr(&mut h, "0 <= z <= 4 - x^2 - y^2");
+    h.key_press(Key::Escape);
+    h.run();
+    h.get_by_label_contains("region");
+    let id = h.state().doc.rows[0].id;
+    h.state_mut().jobs.wait_all(&|| {});
+    h.run();
+    assert!(!h.state().jobs.ready(id).unwrap().mesh.is_empty());
+    // `=` mixed in explains itself.
+    let mut h = harness();
+    type_expr(&mut h, "0 <= z = 1");
+    h.get_by_label_contains("not =");
 }

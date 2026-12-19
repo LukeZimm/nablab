@@ -9,8 +9,8 @@ use std::sync::Arc;
 
 use nablab_math::Plot;
 use nablab_mesh::{
-    CurveJob, CurveSettings, Domain, ImplicitJob, ImplicitSettings, Step, SurfaceJob, SurfaceMesh,
-    SurfaceSettings,
+    CurveJob, CurveSettings, Domain, ImplicitJob, ImplicitSettings, RegionJob, RegionSettings,
+    Step, SurfaceJob, SurfaceMesh, SurfaceSettings,
 };
 
 /// Mesher settings for one kind of plot.
@@ -20,6 +20,8 @@ pub enum MeshSettings {
     Surface(SurfaceSettings),
     Implicit(ImplicitSettings),
     Curve(CurveSettings),
+    /// Inequality regions (D-75): boundary pieces + caps.
+    Region(RegionSettings),
 }
 
 impl MeshSettings {
@@ -31,6 +33,7 @@ impl MeshSettings {
             }
             Plot::Implicit { .. } => Some(Self::Implicit(ImplicitSettings::default())),
             Plot::ParametricCurve { .. } => Some(Self::Curve(CurveSettings::default())),
+            Plot::Region { .. } => Some(Self::Region(RegionSettings::default())),
             _ => None,
         }
     }
@@ -56,6 +59,7 @@ enum Job {
     Surface(SurfaceJob),
     Implicit(ImplicitJob),
     Curve(CurveJob),
+    Region(RegionJob),
 }
 
 impl Job {
@@ -64,6 +68,7 @@ impl Job {
             Job::Surface(j) => j.step(budget),
             Job::Implicit(j) => j.step(budget),
             Job::Curve(j) => j.step(budget),
+            Job::Region(j) => j.step(budget),
         }
     }
 }
@@ -162,6 +167,9 @@ fn build_job(key: &MeshKey) -> Option<Job> {
         ) => CurveJob::new(comps, param, finite(*range)?, key.domain, s)
             .ok()
             .map(Job::Curve),
+        (Plot::Region { bounds }, MeshSettings::Region(s)) => {
+            RegionJob::new(bounds, key.domain, s).ok().map(Job::Region)
+        }
         _ => None,
     }
 }
@@ -446,6 +454,21 @@ mod tests {
         assert!(jobs.busy(1));
         jobs.wait_all(&noop());
         assert!(!jobs.ready(1).unwrap().mesh.is_empty());
+    }
+
+    #[test]
+    fn regions_are_meshed() {
+        // REQ: IN-10, D-75 — an inequality region: shell + caps in one mesh.
+        let mut jobs = MeshJobs::default();
+        jobs.update(&[(1, key("0 <= z <= 4 - x^2 - y^2", 3.0))], &noop());
+        jobs.wait_all(&noop());
+        let m = &jobs.ready(1).unwrap().mesh;
+        assert!(!m.is_empty());
+        // The cap where the box's top (z = 3) cuts the solid.
+        assert!(
+            m.world_triangles()
+                .any(|t| t.iter().all(|p| (p[2] - 3.0).abs() < 1e-9))
+        );
     }
 
     #[test]

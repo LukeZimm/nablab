@@ -61,7 +61,7 @@ fn is_restriction(e: &Expr) -> bool {
 
 /// Removes the restriction factor at the end of `e`'s right spine (through `+ − · /`, unary minus and a function
 /// applied without parentheses), returning it.
-fn take_trailing_restriction(e: &mut Expr) -> Option<Expr> {
+pub(crate) fn take_trailing_restriction(e: &mut Expr) -> Option<Expr> {
     match e {
         Expr::Bin(BinOp::Mul, a, b) if is_restriction(b) => {
             let r = std::mem::replace(&mut **b, Expr::Num(1.0));

@@ -219,6 +219,7 @@ pub fn plot_kind(p: &Plot) -> String {
         Plot::Line { .. } => "line".into(),
         Plot::Slice { .. } => "slice plane".into(),
         Plot::Value(v) => format!("= {}", format_value(*v)),
+        Plot::Region { .. } => "region".into(),
     }
 }
 
