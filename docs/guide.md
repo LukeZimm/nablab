@@ -584,10 +584,10 @@ on their left, and the same column of controls on the right.
 - **Hold a key for more:** a key with a small symbol in its top corner has variants. Hold it, slide your finger to the
   one you want and let go. For example, hold < for ≤, > for ≥, π for e, t for u and v, θ for r, φ and ρ, √ for ∛ and
   |x|, ( for { and [, and a letter for its capital.
-- **Hide the keypad:** the small ⌄ key in the bottom-left corner (on every page) finishes editing the row and hides
-  the keypad, so the graph gets the room back. Tap a row to bring the keypad back.
+- **Hide the keypad:** the small key with a downward arrow in the bottom-left corner (on every page) finishes editing
+  the row and hides the keypad, so the graph gets the room back. Tap a row to bring the keypad back.
 - **Phone keyboard:** the keyboard key on the abc page switches to the phone's own keyboard. A **Math keypad**
-  button above it switches back, and a ⌄ button there hides the keyboard.
+  button above it switches back, and the down-arrow button next to it hides the keyboard.
 - **Vibration:** keys vibrate briefly when pressed. Turn this off with **Vibrate on key presses** in the settings (⚙).
   On iPhones, Safari only allows a short tick, and only on recent versions.
 

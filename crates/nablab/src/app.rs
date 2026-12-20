@@ -287,10 +287,12 @@ impl NablabApp {
                     .then(|| i.pointer.interact_pos())
                     .flatten()
             });
+            // (Not `read_response`: that runs egui's click-elsewhere check before the keypad's press is exempted from
+            // it, which ended the edit on a quick tap of a key that doesn't type, D-101.)
             press.is_some_and(|p| {
-                ui.ctx()
-                    .read_response(expr_list::text_edit_id(id))
-                    .is_some_and(|r| r.rect.contains(p))
+                self.list
+                    .field_rect
+                    .is_some_and(|(row, r)| row == id && r.contains(p))
             })
         });
         self.touch.arm(editing, field_tapped);
@@ -563,7 +565,12 @@ impl NablabApp {
             ui.ctx().request_repaint();
         }
         self.touch.showing = keypad_now;
-        crate::mobile::publish(ui.ctx(), &self.touch, self.list.editing.is_some());
+        crate::mobile::publish(
+            ui.ctx(),
+            &self.touch,
+            self.list.editing.is_some(),
+            self.doc.rows.iter().map(|r| r.text.clone()).collect(),
+        );
     }
 
     /// The graph as saved JSON (rows, ranges, main camera, layout).

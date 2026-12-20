@@ -38,9 +38,10 @@ const server = createServer((req, res) => {
 }).listen(PORT);
 
 // --- Connect to a browser tab -----------------------------------------------------------------------------------
-let chrome, wsUrl;
+let chrome, wsUrl, closeTab;
 const url = `http://localhost:${PORT}/?test`;
 if (CHROMIUM) {
+  process.on('exit', () => chrome?.kill()); // also when the script fails
   chrome = spawn('chromium', ['--headless=new', `--remote-debugging-port=${DEVTOOLS}`, '--user-data-dir=/tmp/nablab-phone-check',
     '--enable-unsafe-swiftshader', '--use-angle=swiftshader', '--no-first-run', 'about:blank'], { stdio: 'ignore' });
   for (let i = 0; i < 50 && !wsUrl; i++) {
@@ -55,10 +56,19 @@ if (CHROMIUM) {
   }
   adb('reverse', `tcp:${PORT}`, `tcp:${PORT}`); // the phone's localhost:8765 is this computer's
   adb('forward', `tcp:${DEVTOOLS}`, 'localabstract:chrome_devtools_remote');
-  adb('shell', 'am', 'start', '-n', 'com.android.chrome/com.google.android.apps.chrome.Main'); // Chrome to the front
-  await sleep(1500);
-  const tab = await (await fetch(`http://127.0.0.1:${DEVTOOLS}/json/new?about:blank`, { method: 'PUT' })).json();
-  wsUrl = tab.webSocketDebuggerUrl;
+  // Open the app in Chrome, in front (tabs in the background don't run), with a mark to find its tab by; then
+  // connect to that tab. (Chrome on Android doesn't take /json/new.)
+  const mark = `run=${Date.now()}`;
+  adb('shell', 'am', 'start', '-a', 'android.intent.action.VIEW', '-d', `'${url}&${mark}'`, 'com.android.chrome');
+  for (let i = 0; i < 40 && !wsUrl; i++) {
+    await sleep(250);
+    const tab = (await (await fetch(`http://127.0.0.1:${DEVTOOLS}/json/list`)).json()).find(t => t.url.includes(mark));
+    if (tab) {
+      wsUrl = tab.webSocketDebuggerUrl;
+      closeTab = () => fetch(`http://127.0.0.1:${DEVTOOLS}/json/close/${tab.id}`);
+    }
+  }
+  if (!wsUrl) { console.error('Chrome on the phone did not open the page.'); process.exit(2); }
 }
 const ws = new WebSocket(wsUrl);
 await new Promise((ok, fail) => { ws.onopen = ok; ws.onerror = fail; });
@@ -103,14 +113,16 @@ if (!CHROMIUM) {
   const [cx, cy] = await evaluate('window.__lastDown');
   const [ox, oy] = [px - cx * dpr, py - cy * dpr];
   toScreen = (x, y) => [Math.round(ox + x * dpr), Math.round(oy + y * dpr)];
+  if (process.env.DEBUG) console.log(`calibration: screen ${w}x${h}, dpr ${dpr}, tapped ${px},${py} → page ${cx},${cy}, offset ${ox},${oy}`);
 }
 async function touch(x, y, holdMs) {
   if (CHROMIUM) {
     await send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
-    await sleep(holdMs ?? 60);
+    await sleep(holdMs ?? Number(process.env.TAP_MS ?? 0)); // a quick tap, like a finger's (TAP_MS to slow it)
     await send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
   } else {
     const [sx, sy] = toScreen(x, y).map(String);
+    if (process.env.DEBUG) console.log(`       tap css ${x.toFixed(0)},${y.toFixed(0)} → screen ${sx},${sy}${holdMs ? ` held ${holdMs} ms` : ''}`);
     if (holdMs) adb('shell', 'input', 'swipe', sx, sy, sx, sy, String(holdMs));
     else adb('shell', 'input', 'tap', sx, sy);
   }
@@ -123,8 +135,11 @@ async function control(label) {
 }
 function keyboardShown() {
   if (CHROMIUM) return null;
-  const dump = adb('shell', 'dumpsys', 'input_method');
-  return /mInputShown=true|mIsInputViewShown=true|isInputViewShown=true/.test(dump);
+  // The system's view (not the keyboard app's own `mIsInputViewShown`, which can stay true while it's hidden).
+  // The full dump is over a megabyte: filter on the phone.
+  const dump = adb('shell', "dumpsys input_method | grep -E 'mInputShown=|mImeWindowVis='");
+  const vis = Number(dump.match(/mImeWindowVis=(\d+)/)?.[1] ?? 0);
+  return /mInputShown=true/.test(dump) || (vis & 2) !== 0; // IME_VISIBLE
 }
 
 // --- The walk ---------------------------------------------------------------------------------------------------
@@ -146,32 +161,41 @@ async function step(name, action, expect = {}) {
   if (!keyboard && opened.length) problems.push(`field focused so the keyboard may open: ${opened.join('; ')}`);
   if (shown !== null && shown !== keyboard) problems.push(`Android's keyboard is ${shown ? 'up' : 'down'}`);
   for (const k of ['editing', 'keypad']) if (k in expect && s[k] !== expect[k]) problems.push(`${k}=${s[k]}, expected ${expect[k]}`);
+  if ('rows' in expect && JSON.stringify(s.rows) !== JSON.stringify(expect.rows)) problems.push(`rows ${JSON.stringify(s.rows)}, expected ${JSON.stringify(expect.rows)}`);
+  const odd = expect.check?.(s.rows);
+  if (odd) problems.push(`${odd}: rows ${JSON.stringify(s.rows)}`);
   const kb = shown === null ? '' : shown ? ' [keyboard up]' : ' [keyboard down]';
   console.log(`${problems.length ? 'FAIL' : 'ok  '} ${name}${kb}${problems.length ? '\n       ' + problems.join('\n       ') : ''}`);
-  if (problems.length) failures.push(name);
+  if (problems.length) {
+    failures.push(name);
+    // What the app saw in its last frames: the pointer events, and whether a row was being edited.
+    const trace = (await evaluate('window.nablabTrace') ?? []).map(f => JSON.parse(f)).filter(f => f.events.length).slice(-4);
+    for (const f of trace) console.log(`         frame ${f.frame}: ${f.events.join(', ')} → editing ${f.editing}, keypad ${f.keypad}`);
+  }
 }
 const tap = label => async () => touch(...await control(label));
 const hold = (label, ms = 700) => async () => touch(...await control(label), ms);
 
-await step('start', async () => {}, {});
+await step('start', async () => {}, { rows: [''] });
 await step('tap row 1', tap('row 1'), { editing: true, keypad: true });
-for (const k of ['7', 'x', '(', '1']) await step(`key ${k}`, tap(k), { keypad: true });
-await step('hold < for ≤', hold('<'), { keypad: true });
-await step('abc page', tap('abc'), { keypad: true });
-await step('key q', tap('q'), { keypad: true });
+let typed = '';
+for (const k of ['7', 'x', '(', '1']) { typed += k; await step(`key ${k}`, tap(k), { keypad: true, rows: [typed] }); }
+await step('hold < for ≤', hold('<'), { keypad: true, rows: ['7x(1<='] });
+await step('abc page', tap('abc'), { keypad: true, rows: ['7x(1<='] });
+await step('key q', tap('q'), { keypad: true, rows: ['7x(1<=q'] });
 await step('123 page', tap('123'), { keypad: true });
-await step('Backspace', tap('Backspace'), { keypad: true });
-await step('hold Backspace', hold('Backspace', 900), { keypad: true });
+await step('Backspace', tap('Backspace'), { keypad: true, rows: ['7x(1<='] });
+await step('hold Backspace (repeats)', hold('Backspace', 900), { keypad: true, check: r => r[0].length >= '7x(1<'.length && 'held Backspace deleted only one' });
 await step('f(x) page', tap('f(x)'), { keypad: true });
-await step('key sin', tap('sin'), { keypad: true });
+await step('key sin', tap('sin'), { keypad: true, check: r => !r[0].endsWith('sin()') && 'no sin()' });
 await step('123 page', tap('123'), { keypad: true });
-await step('Enter', tap('Enter'), { editing: true, keypad: true });
+await step('Enter', tap('Enter'), { editing: true, keypad: true, check: r => r.length !== 2 && 'Enter did not add a row' });
 await step('abc page', tap('abc'), { keypad: true });
 await step('Phone keyboard key', tap('Phone keyboard'), { keyboard: true, editing: true, keypad: false });
 await step('Math keypad button', tap('Math keypad'), { editing: true, keypad: true });
 await step('Hide key', tap('Hide keypad'), { editing: false, keypad: false });
 await step('tap row 1 again', tap('row 1'), { editing: true, keypad: true });
-await step('key y', tap('y'), { keypad: true });
+await step('key y', tap('y'), { keypad: true, check: r => !r[0].includes('y') && 'no y' });
 await step('tap the graph', async () => touch(...await evaluate('[innerWidth / 2, innerHeight * 0.15]')), { editing: false });
 await step('tap row 1, Phone keyboard', async () => {
   await touch(...await control('row 1'));
@@ -184,8 +208,9 @@ await step('hide from the bar', tap('Hide keyboard'), { editing: false, keypad: 
 console.log(failures.length ? `\n${failures.length} step(s) failed.` : '\nAll steps passed.');
 finish(failures.length ? 1 : 0);
 
-function finish(code) {
+async function finish(code) {
   ws.close();
+  await closeTab?.().catch(() => {});
   server.close();
   chrome?.kill();
   if (!CHROMIUM) { try { adb('reverse', '--remove', `tcp:${PORT}`); adb('forward', '--remove', `tcp:${DEVTOOLS}`); } catch {} }

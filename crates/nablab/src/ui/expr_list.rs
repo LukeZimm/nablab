@@ -30,6 +30,9 @@ pub struct ListState {
     pub sliding: bool,
     /// The math keypad is up (D-94): its f(x) page has the toolbar's buttons, so the toolbar row is left out.
     pub keypad: bool,
+    /// Where the edited row's text field was drawn last (row id, rect): whether a press landed on it, found without
+    /// `Context::read_response`, which runs egui's click-elsewhere check early and ends the edit (D-101).
+    pub field_rect: Option<(u64, egui::Rect)>,
 }
 
 impl ListState {
@@ -475,6 +478,7 @@ fn row_ui(
                             .hint_text("e.g. x^2 + y^2 + z^2 = 1")
                             .desired_width(f32::INFINITY),
                     );
+                    st.field_rect = Some((id, resp.rect));
                     if st.focus == Some(id) {
                         resp.request_focus();
                         st.focus = None;

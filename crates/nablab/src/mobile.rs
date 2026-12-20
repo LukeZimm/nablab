@@ -236,14 +236,33 @@ pub fn note(label: impl Into<String>, rect: Rect) {
 
 /// Publishes this frame's notes and touch state as JSON in `window.nablabTest` (with `?test` only), where the phone
 /// check reads them: where to tap, and what the app thinks is going on.
-pub fn publish(ctx: &egui::Context, touch: &Touch, editing: bool) {
+pub fn publish(ctx: &egui::Context, touch: &Touch, editing: bool, rows: Vec<String>) {
+    // This frame's pointer input, for the trace the phone check prints when a step fails.
+    let events: Vec<String> = ctx.input(|i| {
+        i.events
+            .iter()
+            .filter_map(|e| match e {
+                Event::PointerButton { pressed, .. } => {
+                    Some(if *pressed { "press" } else { "release" }.to_owned())
+                }
+                Event::PointerGone => Some("gone".to_owned()),
+                Event::Touch { phase, .. } => Some(format!("touch {phase:?}")),
+                Event::PointerMoved(_) | Event::MouseMoved(_) => None,
+                e => Some(format!("{e:?}").chars().take(60).collect()),
+            })
+            .collect()
+    });
     web::publish(serde_json::json!({
+        "frame": ctx.cumulative_frame_nr(),
+        "events": events,
+        "focused": ctx.input(|i| i.focused),
         "zoom": ctx.zoom_factor(),
         "touch": touch.touch,
         "editing": editing,
         "keypad": touch.showing,
         "nativeKeyboard": touch.native_keyboard(),
         "page": format!("{:?}", touch.page),
+        "rows": rows,
     }));
 }
 
@@ -309,6 +328,21 @@ mod web {
             return;
         }
         let notes = NOTES.with_borrow_mut(std::mem::take);
+        // The last frames, without the controls, in `window.nablabTrace` (newest last).
+        if let Some(window) = web_sys::window() {
+            let trace = js_sys::Reflect::get(&window, &JsValue::from_str("nablabTrace"))
+                .ok()
+                .and_then(|t| t.dyn_into::<js_sys::Array>().ok())
+                .unwrap_or_else(|| {
+                    let t = js_sys::Array::new();
+                    let _ = js_sys::Reflect::set(&window, &JsValue::from_str("nablabTrace"), &t);
+                    t
+                });
+            trace.push(&JsValue::from_str(&state.to_string()));
+            if trace.length() > 60 {
+                trace.shift();
+            }
+        }
         state["controls"] = serde_json::Value::Object(notes);
         if let Some(window) = web_sys::window() {
             let _ = js_sys::Reflect::set(
