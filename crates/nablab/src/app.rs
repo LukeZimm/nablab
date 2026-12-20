@@ -166,6 +166,34 @@ impl NablabApp {
         any
     }
 
+    /// While the phone keyboard is in use, a bar above it that switches back to the math keypad (D-97).
+    fn keyboard_bar(&mut self, ui: &mut egui::Ui) {
+        let r = egui::Panel::bottom("keyboard_bar")
+            .resizable(false)
+            .show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.weak("Typing with the phone keyboard");
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        let button =
+                            egui::Button::new(egui::RichText::new("Math keypad").size(16.0))
+                                .min_size(egui::vec2(0.0, 36.0));
+                        if ui
+                            .add(button)
+                            .on_hover_text(
+                                "Type with Nablab's math keypad instead of the phone keyboard",
+                            )
+                            .clicked()
+                        {
+                            self.touch.input = crate::mobile::InputMode::Keypad;
+                            ui.ctx().request_repaint();
+                        }
+                    });
+                });
+            });
+        // Like the keypad: a press here doesn't end the edit.
+        self.touch.keypad_rect = Some(r.response.rect);
+    }
+
     /// The math keypad (D-94) at the bottom of `ui`.
     fn keypad_panel(&mut self, ui: &mut egui::Ui, key_height: f32) {
         let r = egui::Panel::bottom("keypad")
@@ -200,21 +228,6 @@ impl NablabApp {
         self.file_request(ui.ctx(), request);
         self.view_request(view_request);
         self.file_message(ui);
-        if self.touch.touch {
-            // Touch screens (D-94): the math keypad, or the system keyboard.
-            let mut keypad = self.touch.input == crate::mobile::InputMode::Keypad;
-            if ui
-                .toggle_value(&mut keypad, "Math keypad")
-                .on_hover_text("Type with Nablab's math keypad instead of the phone's keyboard")
-                .changed()
-            {
-                self.touch.input = if keypad {
-                    crate::mobile::InputMode::Keypad
-                } else {
-                    crate::mobile::InputMode::System
-                };
-            }
-        }
         ui.add_space(4.0);
         let mut notes = self.inspector.notes.clone();
         for (id, n) in self.learn.notes().chain(self.fields.notes()) {
@@ -243,15 +256,35 @@ impl NablabApp {
         let animating = self.animate_sliders(ui.ctx());
         self.doc.sync_env();
 
-        // Touch screens and phones (D-94).
+        // Touch screens and phones (D-94, D-97).
+        self.touch.vibrate = self.prefs.vibrate;
         self.touch.observe(ui.ctx());
+        self.touch.sync_native_keyboard();
         let form = crate::mobile::form_factor(ui.max_rect());
         // (Also not on the frame a finger lifts: the click is still being handled against the old layout.)
         let down = ui.input(|i| i.pointer.any_down() || i.pointer.any_released());
-        let keypad = self.touch.keypad_visible(self.list.editing.is_some(), down);
+        // The keypad is for a row whose edit began, or whose field was tapped, by touch (D-97).
+        let editing = self.list.editing;
+        let field_tapped = editing.is_some_and(|id| {
+            let press = ui.input(|i| {
+                i.pointer
+                    .primary_pressed()
+                    .then(|| i.pointer.interact_pos())
+                    .flatten()
+            });
+            press.is_some_and(|p| {
+                ui.ctx()
+                    .read_response(expr_list::text_edit_id(id))
+                    .is_some_and(|r| r.rect.contains(p))
+            })
+        });
+        self.touch.arm(editing, field_tapped);
+        let by_touch = self.touch.editing_by_touch(editing);
+        let keypad = self.touch.keypad_visible(by_touch, down);
+        let bar = self.touch.bar_visible(by_touch);
         // A press on the keypad must not take focus from the row being edited.
         let surrender = ui.ctx().options(|o| o.input_options.surrender_focus_on);
-        let on_keypad = keypad
+        let on_keypad = (keypad || bar)
             && self.touch.keypad_rect.is_some_and(|r| {
                 ui.input(|i| i.pointer.interact_pos().or(i.pointer.latest_pos()))
                     .is_some_and(|p| r.contains(p))
@@ -274,9 +307,13 @@ impl NablabApp {
         self.touch.keypad_rect = None;
         self.list.keypad = keypad;
         let sideways = form == crate::mobile::FormFactor::PhoneLandscape;
+        let key_height = crate::ui::keypad::key_height(ui.max_rect().height(), sideways);
         // Across the bottom; on a phone turned sideways, under the expressions so the graph keeps its height.
         if keypad && !sideways {
-            self.keypad_panel(ui, crate::ui::keypad::KEY_HEIGHT);
+            self.keypad_panel(ui, key_height);
+        }
+        if bar && !sideways {
+            self.keyboard_bar(ui);
         }
         match form {
             crate::mobile::FormFactor::Wide => {
@@ -293,7 +330,10 @@ impl NablabApp {
                     .min_size(200.0)
                     .show(ui, |ui| {
                         if keypad {
-                            self.keypad_panel(ui, crate::ui::keypad::KEY_HEIGHT_SIDEWAYS);
+                            self.keypad_panel(ui, key_height);
+                        }
+                        if bar {
+                            self.keyboard_bar(ui);
                         }
                         self.list_panel(ui);
                     });
@@ -495,13 +535,15 @@ impl NablabApp {
         self.fields.update(&mut self.doc);
         self.jobs.lines.update(&mut self.doc);
 
-        // Touch screens (D-94): while the keypad is up, the phone keyboard stays down.
+        // Touch screens (D-94, D-97). The phone keyboard is kept down by the text field's `inputmode`
+        // (`Touch::sync_native_keyboard`), not by hiding the field's focus: physical keyboards keep working.
         ui.ctx()
             .options_mut(|o| o.input_options.surrender_focus_on = surrender);
-        let keypad_now = self.touch.keypad_visible(self.list.editing.is_some(), down);
-        if keypad_now {
-            ui.ctx().output_mut(|o| o.ime = None);
-        }
+        self.touch.sync_native_keyboard();
+        self.touch.arm(self.list.editing, false);
+        let keypad_now = self
+            .touch
+            .keypad_visible(self.touch.editing_by_touch(self.list.editing), down);
         if keypad_now != keypad || !self.touch.pending.is_empty() {
             ui.ctx().request_repaint();
         }

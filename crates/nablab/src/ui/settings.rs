@@ -28,6 +28,8 @@ pub struct Prefs {
     pub text_scale: f32,
     pub high_contrast: bool,
     pub scheme: ColorScheme,
+    /// Vibrate when a key of the math keypad is pressed (phones, D-97).
+    pub vibrate: bool,
 }
 
 impl Default for Prefs {
@@ -36,6 +38,7 @@ impl Default for Prefs {
             text_scale: 1.0,
             high_contrast: false,
             scheme: ColorScheme::Standard,
+            vibrate: true,
         }
     }
 }
@@ -271,6 +274,8 @@ fn appearance(ui: &mut Ui, prefs: &mut Prefs) {
             "Okabe–Ito colours for rows and axes, told apart with colour-vision deficiencies",
         );
     });
+    ui.checkbox(&mut prefs.vibrate, "Vibrate on key presses")
+        .on_hover_text("A short vibration for each key of the math keypad on phones and tablets");
 }
 
 /// Theme (D-16): follow the system (default) or force light/dark.

@@ -50,6 +50,54 @@ fn tap(h: &mut Harness<'_, NablabApp>, pos: Pos2) {
     h.run();
 }
 
+/// A finger held on `pos` for `frames` frames (1/60 s each), optionally sliding to `slide` first, then lifted.
+fn hold(h: &mut Harness<'_, NablabApp>, pos: Pos2, frames: usize, slide: Option<Pos2>) {
+    touch(h, 0, TouchPhase::Start, pos);
+    h.event(Event::PointerMoved(pos));
+    h.event(Event::PointerButton {
+        pos,
+        button: PointerButton::Primary,
+        pressed: true,
+        modifiers: Default::default(),
+    });
+    for _ in 0..frames {
+        h.step();
+    }
+    let end = slide.unwrap_or(pos);
+    if let Some(to) = slide {
+        touch(h, 0, TouchPhase::Move, to);
+        h.event(Event::PointerMoved(to));
+        h.step();
+        h.step();
+    }
+    touch(h, 0, TouchPhase::End, end);
+    h.event(Event::PointerButton {
+        pos: end,
+        button: PointerButton::Primary,
+        pressed: false,
+        modifiers: Default::default(),
+    });
+    h.event(Event::PointerGone);
+    h.run();
+}
+
+/// Taps the keypad keys with these labels, in order.
+fn type_keys(h: &mut Harness<'_, NablabApp>, labels: &[&str]) {
+    for k in labels {
+        let at = key(h, k);
+        tap(h, at);
+    }
+}
+
+/// A phone with the first row being edited from the keypad.
+fn editing_phone() -> Harness<'static, NablabApp> {
+    let mut h = phone(Vec2::new(390.0, 844.0));
+    let at = field(&h);
+    tap(&mut h, at);
+    assert!(h.state().list.editing.is_some());
+    h
+}
+
 /// The keypad key with this label (the lowest node with it: the keypad is at the bottom of the screen).
 fn key(h: &Harness<'_, NablabApp>, label: &str) -> Pos2 {
     h.query_all_by_role_and_label(Role::Button, label)
@@ -100,22 +148,29 @@ fn phones_get_a_split_screen() {
 fn the_keypad_types_into_the_row_on_touch_screens() {
     // REQ: UI-11, D-94 — on a touch screen the keypad replaces the phone keyboard while a row is edited: keys type
     // at the cursor without ending the edit, ⇦ (backspace) and the cursor keys edit, ↵ starts the next row like Enter; the phone
-    // keyboard is kept down; a physical key press switches to the system keyboard.
+    // keyboard is kept down (its text field is marked `inputmode="none"`, D-97); a physical key press switches to the
+    // system keyboard.
     let mut h = phone(Vec2::new(390.0, 844.0));
     assert!(
-        h.query_by_role_and_label(Role::Button, "⇦").is_none(),
+        h.query_by_role_and_label(Role::Button, "Backspace")
+            .is_none(),
         "no keypad before a touch"
+    );
+    assert!(
+        h.state().touch.native_keyboard(),
+        "a mouse: the phone keyboard is allowed"
     );
     let at = field(&h);
     tap(&mut h, at);
     assert!(h.state().list.editing.is_some());
     assert!(
-        h.query_by_role_and_label(Role::Button, "⇦").is_some(),
+        h.query_by_role_and_label(Role::Button, "Backspace")
+            .is_some(),
         "keypad up"
     );
     assert!(
-        h.output().platform_output.ime.is_none(),
-        "phone keyboard down"
+        !h.state().touch.native_keyboard(),
+        "phone keyboard kept down"
     );
     for k in ["z", "=", "x", "x²", "+", "y", "x²"] {
         let at = key(&h, k);
@@ -123,9 +178,9 @@ fn the_keypad_types_into_the_row_on_touch_screens() {
     }
     assert_eq!(h.state().doc.rows[0].text, "z=x^2+y^2");
     assert!(h.state().list.editing.is_some(), "still editing");
-    let at = key(&h, "⇦");
+    let at = key(&h, "Backspace");
     tap(&mut h, at);
-    let at = key(&h, "◀");
+    let at = key(&h, "Cursor left");
     tap(&mut h, at);
     let at = key(&h, "f(x)");
     tap(&mut h, at);
@@ -134,35 +189,42 @@ fn the_keypad_types_into_the_row_on_touch_screens() {
     assert_eq!(h.state().doc.rows[0].text, "z=x^2+ysin()^");
     // Back to where it was (past the bracket, delete `sin()`, past the `^`, delete it), then Enter: a new row,
     // being edited.
-    let at = key(&h, "▶");
+    let at = key(&h, "Cursor right");
     tap(&mut h, at);
     for _ in 0..5 {
-        let at = key(&h, "⇦");
+        let at = key(&h, "Backspace");
         tap(&mut h, at);
     }
-    let at = key(&h, "▶");
+    let at = key(&h, "Cursor right");
     tap(&mut h, at);
-    let at = key(&h, "⇦");
+    let at = key(&h, "Backspace");
     tap(&mut h, at);
     assert_eq!(h.state().doc.rows[0].text, "z=x^2+y");
-    let at = key(&h, "↵");
+    let at = key(&h, "Enter");
     tap(&mut h, at);
     h.run();
     assert_eq!(h.state().doc.rows.len(), 2);
     assert_eq!(h.state().list.editing, Some(h.state().doc.rows[1].id));
     assert!(
-        h.query_by_role_and_label(Role::Button, "⇦").is_some(),
+        h.query_by_role_and_label(Role::Button, "Backspace")
+            .is_some(),
         "keypad still up"
     );
     // A physical keyboard: the keypad gives way.
     h.key_press(egui::Key::A);
     h.run();
-    assert!(h.query_by_role_and_label(Role::Button, "⇦").is_none());
+    assert!(
+        h.query_by_role_and_label(Role::Button, "Backspace")
+            .is_none()
+    );
     // A mouse: no keypad either, and the touch toggle goes away.
     let mut h = phone(Vec2::new(390.0, 844.0));
     h.get_by_role(Role::TextInput).click();
     h.run();
-    assert!(h.query_by_role_and_label(Role::Button, "⇦").is_none());
+    assert!(
+        h.query_by_role_and_label(Role::Button, "Backspace")
+            .is_none()
+    );
 }
 
 #[test]
@@ -262,4 +324,98 @@ fn tap_pins_a_point_and_touch_and_hold_only_shows_it() {
     // A tap pins.
     tap(&mut h, c);
     assert!(h.state().inspector.pinned.is_some(), "pinned");
+}
+
+#[test]
+fn holding_a_key_offers_its_variants() {
+    // REQ: UI-11, D-97 — holding < gives ≤ (typed `<=`); sliding along the variants picks another (θ → ρ); a quick
+    // tap types the key itself; holding backspace repeats it.
+    let mut h = editing_phone();
+    type_keys(&mut h, &["z"]);
+    let at = key(&h, "<");
+    hold(&mut h, at, 30, None);
+    assert_eq!(h.state().doc.rows[0].text, "z<=");
+    type_keys(&mut h, &["<", "θ"]);
+    assert_eq!(h.state().doc.rows[0].text, "z<=<θ");
+    // θ's variants are r, φ, ρ; far to the right is the last one.
+    let at = key(&h, "θ");
+    hold(&mut h, at, 30, Some(at + Vec2::new(150.0, -60.0)));
+    assert_eq!(h.state().doc.rows[0].text, "z<=<θρ");
+    // A short hold of a key without variants types it once; a long hold of backspace deletes several characters.
+    let at = key(&h, "Backspace");
+    hold(&mut h, at, 60, None);
+    let left = h.state().doc.rows[0].text.chars().count();
+    assert!(left <= 2, "{left} left: {}", h.state().doc.rows[0].text);
+    assert!(h.state().list.editing.is_some(), "still editing");
+}
+
+#[test]
+fn key_presses_vibrate_unless_turned_off() {
+    // REQ: UI-11, D-97 — each key press asks for a short vibration; the settings can turn it off.
+    let mut h = editing_phone();
+    let before = h.state().touch.buzzes;
+    type_keys(&mut h, &["1", "2"]);
+    assert_eq!(h.state().touch.buzzes, before + 2);
+    h.state_mut().prefs.vibrate = false;
+    type_keys(&mut h, &["3"]);
+    assert_eq!(h.state().touch.buzzes, before + 2);
+    assert_eq!(h.state().doc.rows[0].text, "123");
+}
+
+#[test]
+fn the_phone_keyboard_and_back() {
+    // REQ: UI-11, D-97 — the phone-keyboard key (letters page) lets the phone keyboard up and shows a bar with a
+    // Math keypad button over it; that button brings the keypad back, and the row stays in edit mode throughout.
+    let mut h = editing_phone();
+    type_keys(&mut h, &["abc", "Phone keyboard"]);
+    assert!(h.state().touch.native_keyboard(), "phone keyboard allowed");
+    assert!(
+        h.query_by_role_and_label(Role::Button, "Backspace")
+            .is_none()
+    );
+    assert!(h.state().list.editing.is_some(), "still editing");
+    let at = h
+        .get_by_role_and_label(Role::Button, "Math keypad")
+        .rect()
+        .center();
+    tap(&mut h, at);
+    h.run();
+    assert!(
+        !h.state().touch.native_keyboard(),
+        "phone keyboard down again"
+    );
+    assert!(
+        h.query_by_role_and_label(Role::Button, "Backspace")
+            .is_some(),
+        "keypad back"
+    );
+    assert!(h.state().list.editing.is_some(), "still editing");
+    type_keys(&mut h, &["x"]);
+    assert_eq!(h.state().doc.rows[0].text, "x");
+}
+
+#[test]
+fn the_keypad_waits_for_a_tap_on_the_row() {
+    // REQ: UI-11, D-97 — the app starts with its first row in edit mode; touching the graph then mustn't bring up
+    // the keypad, and the tap that does bring it up (on the row) mustn't type a key.
+    let mut h = phone(Vec2::new(390.0, 844.0));
+    let id = h.state().doc.rows[0].id;
+    h.state_mut().list.edit(id);
+    h.run();
+    let row = field(&h);
+    let graph = h.get_by_label("3D view").rect().center();
+    hold(&mut h, graph, 5, Some(graph + Vec2::new(40.0, 10.0)));
+    assert!(
+        h.query_by_role_and_label(Role::Button, "Backspace")
+            .is_none(),
+        "no keypad for a drag on the graph"
+    );
+    // Tapping the row (in edit mode or not) brings the keypad up.
+    tap(&mut h, row);
+    assert!(
+        h.query_by_role_and_label(Role::Button, "Backspace")
+            .is_some(),
+        "keypad up"
+    );
+    assert_eq!(h.state().doc.rows[0].text, "", "nothing typed by the tap");
 }

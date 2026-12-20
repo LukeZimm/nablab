@@ -571,15 +571,23 @@ Nablab works on phones and tablets in the browser.
 
 In a 2D slice view, one or two fingers pan and pinching zooms.
 
-**The math keypad.** When you tap a row to edit it, Nablab's own keypad comes up in place of the phone's keyboard:
+**The math keypad.** When you tap a row to edit it, Nablab's own keypad comes up in place of the phone's keyboard.
+It is laid out like other math keypads: the numbers in the middle (in lighter keys), x y z and the common operators
+on their left, and the same column of controls on the right.
 
-- **123:** numbers, x y z, π, θ, brackets, powers, √ and the relations.
-- **f(x):** functions, polar names (r, φ, ρ), u and v, the calculus templates (d/dx, ∂/∂y, ∇, ∫, Σ) and the integral
-  words (integrate, over, along, across, from, to).
-- **abc:** the alphabet.
-- The arrow keys on the bottom row move the cursor left and right, the hollow arrow deletes, and the return key works
-  like Enter (a new row).
-- **kbd** switches to the phone's own keyboard. The **Math keypad** button above the expressions switches back.
+- **Main page:** x y z, π, brackets, ^, √, < >, the comma, x², t, θ, sin, cos, the numbers, + − × ÷ and =.
+- **f(x):** more functions (tan, ln, log, exp, |x|, ∛, the inverse functions), the variables u v r φ ρ, the calculus
+  templates (d/dx, ∂/∂y, ∇, ∫, Σ, Π, { : }) and the integral words (integrate, over, along, across, from, to).
+- **abc:** the letters, laid out like a phone keyboard.
+- **Controls:** the arrow keys move the cursor, the backspace key deletes, and the blue Enter key works like Enter
+  (a new row). Holding backspace or an arrow repeats it.
+- **Hold a key for more:** a key with a small symbol in its top corner has variants. Hold it, slide your finger to the
+  one you want and let go. For example, hold < for ≤, > for ≥, π for e, t for u and v, θ for r, φ and ρ, √ for ∛ and
+  |x|, ( for { and [, and a letter for its capital.
+- **Phone keyboard:** the keyboard key on the abc page switches to the phone's own keyboard. A **Math keypad**
+  button above it switches back.
+- **Vibration:** keys vibrate briefly when pressed. Turn this off with **Vibrate on key presses** in the settings (⚙).
+  On iPhones, Safari only allows a short tick, and only on recent versions.
 
 With a physical keyboard attached, pressing any key switches to it, and the keypad stays away.
 
