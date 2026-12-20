@@ -2126,7 +2126,7 @@ dependencies = [
 
 [[package]]
 name = "nablab"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "bytemuck",
  "eframe",
@@ -2152,14 +2152,14 @@ dependencies = [
 
 [[package]]
 name = "nablab-math"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "proptest",
 ]
 
 [[package]]
 name = "nablab-mesh"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "nablab-math",
 ]
