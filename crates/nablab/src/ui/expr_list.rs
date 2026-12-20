@@ -115,6 +115,7 @@ pub fn show(
                 let r = drawn.response.rect;
                 let full = egui::Rect::from_x_y_ranges(ui.max_rect().x_range(), r.y_range());
                 ui.data_mut(|d| d.insert_temp(key, full));
+                crate::mobile::note(format!("row {}", i + 1), full);
                 if let Some(b) = behind
                     && b.on_hover_cursor(egui::CursorIcon::Text).clicked()
                     && st.editing != Some(id)

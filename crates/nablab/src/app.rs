@@ -174,13 +174,24 @@ impl NablabApp {
             .resizable(false)
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
+                    // The same ⌄ as the keypad's hide key, in the same corner (D-101).
+                    let hide = crate::ui::keypad::hide_button(ui);
+                    crate::mobile::note("Hide keyboard", hide.rect);
+                    if hide
+                        .on_hover_text("Hide the keyboard (ends the edit)")
+                        .clicked()
+                    {
+                        crate::ui::keypad::hide(ui.ctx(), &mut self.list);
+                        ui.ctx().request_repaint();
+                    }
                     ui.weak("Typing with the phone keyboard");
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         let button =
                             egui::Button::new(egui::RichText::new("Math keypad").size(16.0))
                                 .min_size(egui::vec2(0.0, 36.0));
-                        if ui
-                            .add(button)
+                        let button = ui.add(button);
+                        crate::mobile::note("Math keypad", button.rect);
+                        if button
                             .on_hover_text(
                                 "Type with Nablab's math keypad instead of the phone keyboard",
                             )
@@ -552,6 +563,7 @@ impl NablabApp {
             ui.ctx().request_repaint();
         }
         self.touch.showing = keypad_now;
+        crate::mobile::publish(ui.ctx(), &self.touch, self.list.editing.is_some());
     }
 
     /// The graph as saved JSON (rows, ranges, main camera, layout).

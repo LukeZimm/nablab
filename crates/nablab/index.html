@@ -35,6 +35,18 @@
       window.visualViewport.addEventListener("resize", fit);
       window.visualViewport.addEventListener("scroll", () => window.scrollTo(0, 0));
     }
+    // On touch screens, mark the hidden text field eframe adds next to the canvas `inputmode="none"` the first time
+    // it gets the focus (eframe focuses it at startup, before the app runs), so the phone keyboard can't come up before
+    // the app decides (D-101). `focusin` runs inside the `focus()` call, before the browser shows a keyboard.
+    if (window.matchMedia("(pointer: coarse)").matches) {
+      document.addEventListener("focusin", (event) => {
+        const field = event.target;
+        if (field.tagName === "INPUT" && !field.hasAttribute("inputmode")
+            && field.previousElementSibling?.id === "nablab_canvas") {
+          field.setAttribute("inputmode", "none");
+        }
+      }, true);
+    }
   </script>
 </body>
 </html>

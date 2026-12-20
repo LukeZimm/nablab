@@ -419,3 +419,41 @@ fn the_keypad_waits_for_a_tap_on_the_row() {
     );
     assert_eq!(h.state().doc.rows[0].text, "", "nothing typed by the tap");
 }
+
+#[test]
+fn the_hide_key_ends_the_edit_and_hides_the_keypad() {
+    // REQ: UI-11, D-101 — the small ⌄ key in the keypad's bottom-left corner ends the edit (trimming stray spaces, like
+    // tapping elsewhere), so the keypad goes; tapping the row brings it back. The bar over the phone keyboard has the
+    // same ⌄.
+    // Where the row is without the keypad (the keypad's room moves it up).
+    let mut h = phone(Vec2::new(390.0, 844.0));
+    let row = field(&h);
+    tap(&mut h, row);
+    type_keys(&mut h, &["x", "+", "y", "abc", "Space", "123"]);
+    type_keys(&mut h, &["Hide keypad"]);
+    h.run();
+    assert!(h.state().list.editing.is_none(), "edit ended");
+    assert_eq!(h.state().doc.rows[0].text, "x+y");
+    assert!(
+        h.query_by_role_and_label(Role::Button, "Hide keypad")
+            .is_none(),
+        "keypad gone"
+    );
+    tap(&mut h, row);
+    h.run();
+    assert!(h.state().list.editing.is_some(), "editing again");
+    assert!(
+        h.query_by_role_and_label(Role::Button, "Hide keypad")
+            .is_some(),
+        "keypad back"
+    );
+
+    type_keys(&mut h, &["abc", "Phone keyboard"]);
+    let at = h
+        .get_by_role_and_label(Role::Button, "Hide keyboard")
+        .rect()
+        .center();
+    tap(&mut h, at);
+    h.run();
+    assert!(h.state().list.editing.is_none(), "edit ended from the bar");
+}

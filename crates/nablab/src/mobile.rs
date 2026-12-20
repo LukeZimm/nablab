@@ -110,6 +110,13 @@ impl Touch {
     /// Notes what kind of input this frame brought: touches switch to touch mode, a mouse back out of it, and a
     /// physical key while the keypad is up switches to the system keyboard.
     pub fn observe(&mut self, ctx: &egui::Context) {
+        self.observe_with(ctx, web::touch_pointer());
+    }
+
+    /// [`Self::observe`], given what the browser said the last pointer was (`Some(true)`: a finger or pen), where it
+    /// says. That beats guessing from egui's events: a tap's `pointerdown` comes before its `touchstart`, and eframe
+    /// runs a frame for it in between, which looked like a mouse press and let the phone keyboard up (D-101).
+    pub fn observe_with(&mut self, ctx: &egui::Context, touch_pointer: Option<bool>) {
         let (touched, mouse, typed) = ctx.input(|i| {
             let touched = i.events.iter().any(|e| matches!(e, Event::Touch { .. }));
             if touched {
@@ -129,7 +136,9 @@ impl Touch {
             });
             (touched, mouse, typed)
         });
-        if touched {
+        if let Some(touch) = touch_pointer {
+            self.touch = touch;
+        } else if touched {
             self.touch = true;
         } else if mouse {
             self.touch = false;
@@ -215,7 +224,27 @@ pub const BUZZ_MS: u32 = 10;
 /// Whether the device's main pointer is a finger (phones, tablets): the app then starts in touch mode, so the phone
 /// keyboard is kept down from the start.
 pub fn touch_screen() -> bool {
+    web::touch_pointer(); // starts listening for the pointer type
     web::coarse_pointer()
+}
+
+/// Notes where a control was drawn this frame, for the phone check (`tools/phone-check`, D-101). Only on the web, and
+/// only with `?test` in the address.
+pub fn note(label: impl Into<String>, rect: Rect) {
+    web::note(label.into(), rect);
+}
+
+/// Publishes this frame's notes and touch state as JSON in `window.nablabTest` (with `?test` only), where the phone
+/// check reads them: where to tap, and what the app thinks is going on.
+pub fn publish(ctx: &egui::Context, touch: &Touch, editing: bool) {
+    web::publish(serde_json::json!({
+        "zoom": ctx.zoom_factor(),
+        "touch": touch.touch,
+        "editing": editing,
+        "keypad": touch.showing,
+        "nativeKeyboard": touch.native_keyboard(),
+        "page": format!("{:?}", touch.page),
+    }));
 }
 
 /// The browser side: the hidden text field eframe types through, and vibration. Nothing to do off the web.
@@ -226,6 +255,11 @@ mod web {
     pub fn coarse_pointer() -> bool {
         false
     }
+    pub fn touch_pointer() -> Option<bool> {
+        None
+    }
+    pub fn note(_label: String, _rect: eframe::egui::Rect) {}
+    pub fn publish(_state: serde_json::Value) {}
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -240,6 +274,82 @@ mod web {
             .ok()??
             .dyn_into()
             .ok()
+    }
+
+    thread_local! {
+        /// Whether the address has `?test` (`None`: not looked yet).
+        static TESTING: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
+        /// This frame's notes: label → centre x, centre y, width, height (points).
+        static NOTES: std::cell::RefCell<serde_json::Map<String, serde_json::Value>> =
+            std::cell::RefCell::new(serde_json::Map::new());
+    }
+
+    fn testing() -> bool {
+        if TESTING.get().is_none() {
+            let search = web_sys::window().and_then(|w| w.location().search().ok());
+            TESTING.set(Some(search.is_some_and(|s| s.contains("test"))));
+        }
+        TESTING.get() == Some(true)
+    }
+
+    pub fn note(label: String, rect: eframe::egui::Rect) {
+        if testing() {
+            let c = rect.center();
+            NOTES.with_borrow_mut(|n| {
+                n.insert(
+                    label,
+                    serde_json::json!([c.x, c.y, rect.width(), rect.height()]),
+                );
+            });
+        }
+    }
+
+    pub fn publish(mut state: serde_json::Value) {
+        if !testing() {
+            return;
+        }
+        let notes = NOTES.with_borrow_mut(std::mem::take);
+        state["controls"] = serde_json::Value::Object(notes);
+        if let Some(window) = web_sys::window() {
+            let _ = js_sys::Reflect::set(
+                &window,
+                &JsValue::from_str("nablabTest"),
+                &JsValue::from_str(&state.to_string()),
+            );
+        }
+    }
+
+    thread_local! {
+        /// The browser's `pointerType` of the last pointer event: `Some(true)` for a finger or pen.
+        static TOUCH_POINTER: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
+        static LISTENING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    }
+
+    /// Whether the last pointer was a finger or pen (`None` before the first one). The listeners are on the window in
+    /// the capture phase, so they run before eframe's on the canvas, which already runs a frame for a `pointerdown`.
+    pub fn touch_pointer() -> Option<bool> {
+        if !LISTENING.get() {
+            LISTENING.set(true);
+            if let Some(window) = web_sys::window() {
+                let listener = eframe::wasm_bindgen::closure::Closure::<
+                    dyn FnMut(web_sys::PointerEvent),
+                >::new(|event: web_sys::PointerEvent| {
+                    TOUCH_POINTER.set(Some(event.pointer_type() != "mouse"))
+                });
+                let options = web_sys::AddEventListenerOptions::new();
+                options.set_capture(true);
+                options.set_passive(true);
+                for name in ["pointerdown", "pointermove"] {
+                    let _ = window.add_event_listener_with_callback_and_add_event_listener_options(
+                        name,
+                        listener.as_ref().unchecked_ref(),
+                        &options,
+                    );
+                }
+                listener.forget();
+            }
+        }
+        TOUCH_POINTER.get()
     }
 
     pub fn coarse_pointer() -> bool {
@@ -345,6 +455,39 @@ mod tests {
         assert_eq!(form_factor(r(844.0, 390.0)), FormFactor::PhoneLandscape);
         assert_eq!(form_factor(r(820.0, 1180.0)), FormFactor::Wide);
         assert_eq!(form_factor(r(1200.0, 800.0)), FormFactor::Wide);
+    }
+
+    #[test]
+    fn a_tap_isnt_taken_for_a_mouse_when_the_browser_says_finger() {
+        // REQ: UI-11, D-101 — a tap after a pause: eframe runs a frame for its `pointerdown` before the touch event
+        // arrives. Guessing, that frame looks like a mouse press; the browser's pointer type says finger.
+        let press = |t: &mut Touch, pointer: Option<bool>| {
+            let ctx = egui::Context::default();
+            let mut input = egui::RawInput {
+                time: Some(10.0),
+                ..Default::default()
+            };
+            input.events.push(Event::PointerButton {
+                pos: egui::pos2(100.0, 100.0),
+                button: egui::PointerButton::Primary,
+                pressed: true,
+                modifiers: egui::Modifiers::NONE,
+            });
+            let mut out = ctx.run_ui(input, |ui| t.observe_with(ui.ctx(), pointer));
+            out.textures_delta.clear();
+        };
+        let mut t = Touch {
+            touch: true,
+            ..Touch::default()
+        };
+        press(&mut t, Some(true));
+        assert!(t.touch, "the browser says finger");
+        assert!(!t.native_keyboard());
+        press(&mut t, None);
+        assert!(!t.touch, "off the web, a lone press is a mouse");
+        press(&mut t, Some(true));
+        press(&mut t, Some(false));
+        assert!(!t.touch, "the browser says mouse");
     }
 
     #[test]

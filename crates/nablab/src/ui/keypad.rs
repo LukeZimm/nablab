@@ -69,6 +69,8 @@ pub enum Act {
     Page(Page),
     /// Use the system (phone) keyboard instead.
     System,
+    /// Ends the edit, which hides the keypad (D-101).
+    Hide,
     /// An empty slot.
     None,
 }
@@ -95,6 +97,8 @@ enum Icon {
     Right,
     Keyboard,
     Space,
+    /// ⌄: hide the keypad.
+    Hide,
 }
 
 type Alt = (&'static str, Act);
@@ -168,6 +172,11 @@ const RIGHT: Key = ctl("Cursor right", Act::Right, Some(Icon::Right), 1.0);
 const NUMBERS: Key = ctl("123", Act::Page(Page::Main), None, 1.0);
 const FUNCTIONS: Key = ctl("f(x)", Act::Page(Page::Functions), None, 1.0);
 const LETTERS: Key = ctl("abc", Act::Page(Page::Letters), None, 1.0);
+/// The small key in the bottom-left corner of every page that hides the keypad (D-101).
+const HIDE: Key = ctl("Hide keypad", Act::Hide, Some(Icon::Hide), 0.7);
+/// The left keys of the main page's bottom row share the hide key's row: together they keep the 4 units the rows
+/// above have, so the number block stays lined up.
+const BOTTOM_LEFT: f32 = (4.0 - HIDE.w) / 4.0;
 
 /// The keys of a page: four rows of at most 10 units (narrower rows are centred).
 fn layout(page: Page) -> [Vec<Key>; ROWS] {
@@ -216,23 +225,36 @@ fn layout(page: Page) -> [Vec<Key>; ROWS] {
                 BACKSPACE,
             ],
             vec![
-                alts(t("t"), &[("u", Act::Text("u")), ("v", Act::Text("v"))]),
-                alts(
-                    t("θ"),
-                    &[
-                        ("r", Act::Text("r")),
-                        ("φ", Act::Text("φ")),
-                        ("ρ", Act::Text("ρ")),
-                    ],
+                HIDE,
+                wide(
+                    alts(t("t"), &[("u", Act::Text("u")), ("v", Act::Text("v"))]),
+                    BOTTOM_LEFT,
                 ),
-                alts(
-                    f("sin", "sin("),
-                    &[
-                        ("tan", Act::Wrap("tan(", ")")),
-                        ("asin", Act::Wrap("asin(", ")")),
-                    ],
+                wide(
+                    alts(
+                        t("θ"),
+                        &[
+                            ("r", Act::Text("r")),
+                            ("φ", Act::Text("φ")),
+                            ("ρ", Act::Text("ρ")),
+                        ],
+                    ),
+                    BOTTOM_LEFT,
                 ),
-                alts(f("cos", "cos("), &[("acos", Act::Wrap("acos(", ")"))]),
+                wide(
+                    alts(
+                        f("sin", "sin("),
+                        &[
+                            ("tan", Act::Wrap("tan(", ")")),
+                            ("asin", Act::Wrap("asin(", ")")),
+                        ],
+                    ),
+                    BOTTOM_LEFT,
+                ),
+                wide(
+                    alts(f("cos", "cos("), &[("acos", Act::Wrap("acos(", ")"))]),
+                    BOTTOM_LEFT,
+                ),
                 n("0"),
                 n("."),
                 t("="),
@@ -277,12 +299,13 @@ fn layout(page: Page) -> [Vec<Key>; ROWS] {
                 BACKSPACE,
             ],
             vec![
-                wide(k("integrate", Act::Text("integrate ")), 2.0),
-                wide(k("over", Act::Text(" over ")), 1.2),
-                wide(k("along", Act::Text(" along ")), 1.2),
-                wide(k("across", Act::Text(" across ")), 1.2),
-                wide(k("from", Act::Text("from ")), 1.2),
-                wide(k("to", Act::Text(" to ")), 1.2),
+                HIDE,
+                wide(k("integrate", Act::Text("integrate ")), 1.6),
+                wide(k("over", Act::Text(" over ")), 1.14),
+                wide(k("along", Act::Text(" along ")), 1.14),
+                wide(k("across", Act::Text(" across ")), 1.14),
+                wide(k("from", Act::Text("from ")), 1.14),
+                wide(k("to", Act::Text(" to ")), 1.14),
                 ENTER,
             ],
         ],
@@ -305,12 +328,13 @@ fn layout(page: Page) -> [Vec<Key>; ROWS] {
                 r
             },
             vec![
+                HIDE,
                 wide(NUMBERS, 1.25),
                 wide(FUNCTIONS, 1.25),
                 k(",", Act::Text(", ")),
                 Key {
                     icon: Some(Icon::Space),
-                    w: 3.0,
+                    w: 2.3,
                     ..k("Space", Act::Text(" "))
                 },
                 LEFT,
@@ -427,6 +451,7 @@ pub fn show(
         let label = rows[r][c].label;
         let resp = ui.interact(rect, ui.scope_id().with(("key", r, c)), Sense::click());
         resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label));
+        crate::mobile::note(label, rect);
     }
 
     let (pos, pressed, down, now) = ui.input(|i| {
@@ -662,6 +687,17 @@ fn paint_icon(painter: &egui::Painter, rect: Rect, icon: Icon, color: Color32) {
                 pos2(body.right() - 0.3 * body.width(), y),
             );
         }
+        Icon::Hide => {
+            // ⌄, like an upside-down ^.
+            painter.add(egui::Shape::line(
+                vec![
+                    pos2(c.x - 0.9 * s, c.y - 0.45 * s),
+                    pos2(c.x, c.y + 0.45 * s),
+                    pos2(c.x + 0.9 * s, c.y - 0.45 * s),
+                ],
+                Stroke::new(2.5, color),
+            ));
+        }
         Icon::Space => {
             let y = c.y + 0.4 * s;
             painter.add(egui::Shape::line(
@@ -766,7 +802,35 @@ fn press(ctx: &egui::Context, doc: &mut Document, st: &mut ListState, touch: &mu
             let id = toolbar::target(ctx, doc, st);
             st.edit(id);
         }
+        Act::Hide => hide(ctx, st),
         Act::None => {}
+    }
+}
+
+/// A button drawn like the keypad's hide key (⌄), for the bar over the phone keyboard (D-101).
+pub fn hide_button(ui: &mut egui::Ui) -> egui::Response {
+    let (rect, resp) = ui.allocate_exact_size(vec2(44.0, 36.0), egui::Sense::click());
+    resp.widget_info(|| {
+        egui::WidgetInfo::labeled(egui::Role::Button, ui.is_enabled(), "Hide keyboard")
+    });
+    let visuals = ui.style().interact(&resp);
+    ui.painter()
+        .rect_filled(rect, visuals.corner_radius, visuals.weak_bg_fill);
+    paint_icon(ui.painter(), rect, Icon::Hide, visuals.text_color());
+    resp
+}
+
+/// Ends the row's edit, which hides the keypad (or the phone keyboard) (D-101). The row's field gives up the focus, so
+/// the edit ends as if somewhere else had been tapped (stray spaces are trimmed, D-77).
+pub fn hide(ctx: &egui::Context, st: &mut ListState) {
+    let Some(id) = st.editing else {
+        return;
+    };
+    let field = crate::ui::expr_list::text_edit_id(id);
+    if ctx.memory(|m| m.has_focus(field)) {
+        ctx.memory_mut(|m| m.surrender_focus(field));
+    } else {
+        st.editing = None;
     }
 }
 
@@ -892,6 +956,18 @@ mod tests {
                 "{label}"
             );
         }
+        // REQ: D-101 — the small hide key sits in the bottom-left corner of every page, and the main page's number
+        // block stays lined up beside it.
+        let hide = find(Page::Main, "Hide keypad");
+        assert!(
+            (hide.left() - area.left()).abs() < GAP + 0.01
+                && (hide.bottom() - area.bottom()).abs() < GAP + 0.01
+        );
+        assert!(hide.width() < find(Page::Main, "t").width());
+        for page in PAGES {
+            assert_eq!(find(page, "Hide keypad"), hide, "{page:?}");
+        }
+        assert!((find(Page::Main, "0").left() - find(Page::Main, "1").left()).abs() < 0.01);
     }
 
     #[test]
