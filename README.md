@@ -7,7 +7,7 @@ It runs in the browser and as a desktop app for Windows, macOS and Linux. Built 
 **[Guide](https://lukezimm.github.io/nablab/guide.html)** ·
 **[Examples](https://lukezimm.github.io/nablab/examples.html)**
 
-> **Status:** in development, latest release v0.2.3. Working: explicit, implicit, parametric and polar
+> **Status:** in development, latest release v0.2.4. Working: explicit, implicit, parametric and polar
 > surfaces; curves and points; picking; inequality regions; double and triple integrals over regions; line integrals; surface (flux) integrals; vector fields with flow lines, divergence and curl; automatic intersections (curves where surfaces meet); slices with shadow/contour projections and a 2D view;
 > docked views; symbolic derivatives and numeric integrals; learning tools (tangent plane, traces, gradient,
 > directional derivative, level curves, critical points, Lagrange multipliers); sliders (with animation) and your
