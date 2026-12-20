@@ -2136,6 +2136,7 @@ dependencies = [
  "glam",
  "js-sys",
  "log",
+ "miniz_oxide 0.8.9",
  "nablab-math",
  "nablab-mesh",
  "naga",

@@ -60,6 +60,8 @@ pub struct NablabApp {
     pub files: FileIo,
     /// PNG export of a view at a chosen size (D-39, D-48).
     pub exporter: Exporter,
+    /// 3D model export (D-102).
+    pub model_export: crate::model_export::ModelExport,
     /// Where finished PNG exports go instead of a save dialog / download (tests).
     pub png_sink: Option<export::PngSink>,
     /// The GPU (for exports); `None` in tests without one.
@@ -100,6 +102,7 @@ impl Default for NablabApp {
             last_interaction: viewport3d::Interaction::default(),
             files: FileIo::default(),
             exporter: Exporter::default(),
+            model_export: crate::model_export::ModelExport::default(),
             png_sink: None,
             render_state: None,
             about: false,
@@ -139,6 +142,10 @@ impl NablabApp {
         #[cfg(target_arch = "wasm32")]
         if let Some(id) = crate::examples::from_address() {
             app.open_example(&id);
+        }
+        // Share links: the graph after `#g=` (D-102).
+        if let Some(graph) = crate::share::from_address() {
+            app.open_link(graph);
         }
         // Phones and tablets start in touch mode, so the phone keyboard is kept down from the first frame (D-97).
         app.touch.touch = crate::mobile::touch_screen();
@@ -233,9 +240,13 @@ impl NablabApp {
             ui.heading(crate::APP_NAME);
             ui.weak(format!("v{}", nablab_math::VERSION));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                // Phones and tablets: sharing a link at one tap (D-102).
+                if self.touch.touch && file_menu::share_button(ui).clicked() {
+                    request = Some(file_menu::Request::ShareLink);
+                }
                 let help = file_menu::help_menu(ui);
                 view_request = view_menu(ui, self.layout.tabs().len());
-                request = file_menu::menu(ui).or(help);
+                request = request.or(file_menu::menu(ui)).or(help);
             });
         });
         self.file_request(ui.ctx(), request);
@@ -524,6 +535,8 @@ impl NablabApp {
         for a in actions.into_iter().flatten() {
             self.help_action(ui.ctx(), a);
         }
+        self.model_export
+            .show(ui.ctx(), &mut self.doc, &mut self.files);
         if let Some((tab, view, size)) = export::dialog(ui.ctx(), &mut self.exporter.dialog) {
             let name = self.export_name(tab);
             self.exporter.queue(tab, view, size, &name);
@@ -598,6 +611,24 @@ impl NablabApp {
         self.learn = Learn::default();
         self.fields = Fields::default();
         Ok(())
+    }
+
+    /// A link to the graph as it is now: the phone's share sheet, or copied (D-102).
+    pub fn share_link(&mut self, ctx: &egui::Context) {
+        let url = crate::share::link(&crate::share::base(), &self.to_json());
+        self.files.message = Some((crate::share::share(ctx, &url, self.touch.touch), false));
+    }
+
+    /// Opens a graph from a share link (D-102).
+    pub fn open_link(&mut self, graph: Result<String, String>) {
+        self.files.message = Some(match graph.map(|json| self.load_json(&json)) {
+            Ok(Ok(())) => {
+                self.files.name = None;
+                ("Opened a shared graph".to_owned(), false)
+            }
+            Ok(Err(e)) => (format!("could not open the shared graph: {e}"), true),
+            Err(e) => (format!("could not open the shared graph: {e}"), true),
+        });
     }
 
     /// Does what the guide or the examples gallery asked for (D-52).
@@ -685,6 +716,8 @@ impl NablabApp {
             Some(Request::Save) => self.files.save(&self.to_json(), false),
             Some(Request::SaveAs) => self.files.save(&self.to_json(), true),
             Some(Request::ExportPng) => self.export(ctx, Tab::View3d(self.layout.active3d)),
+            Some(Request::ExportModel) => self.model_export.open = true,
+            Some(Request::ShareLink) => self.share_link(ctx),
             Some(Request::About) => self.about = true,
             Some(Request::Guide) => self.help.open_guide(None),
             Some(Request::Examples) => self.help.examples_open = true,

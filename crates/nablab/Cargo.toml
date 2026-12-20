@@ -26,6 +26,8 @@ rfd = "0.18"
 egui_dock = { version = "0.23", features = ["serde"] }
 # PNG encoding for view export (D-39; MIT OR Apache-2.0).
 png = "0.18"
+# Deflate for share links (D-102; MIT OR Zlib OR Apache-2.0; already used by png).
+miniz_oxide = "0.8"
 # Markdown for the user guide (D-52; MIT): rendered in the app and turned into the website's guide page.
 pulldown-cmark = { version = "0.13", default-features = false, features = ["html"] }
 
@@ -39,7 +41,7 @@ wasm-bindgen-futures = "0.4"
 web-sys = { version = "0.3", features = [
     "Document", "Window", "Location", "Element", "HtmlCanvasElement", "HtmlAnchorElement", "Blob", "BlobPropertyBag", "Url",
     "HtmlElement", "FocusOptions", "Navigator", "MediaQueryList",
-    "PointerEvent", "AddEventListenerOptions",
+    "PointerEvent", "AddEventListenerOptions", "History",
 ] }
 js-sys = "0.3"
 

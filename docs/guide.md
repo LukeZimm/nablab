@@ -549,6 +549,41 @@ Try it: add the two rows above, right-click the first row's dot and choose *on e
 - **Copy as LaTeX** and **Copy as text** (right-click a row's dot) copy one expression, for example to paste into
   a document.
 
+### Sharing a link
+
+**File > Share link** copies a link to your graph, exactly as you see it: the expressions, colours, sliders, box
+and camera angle. Paste it in a message or an email; opening it shows the same graph on the Nablab website. On a
+phone, the share button at the top (three joined dots) opens the phone's own share menu instead.
+
+The graph is stored in the link itself, so nothing is uploaded anywhere. A long graph makes a long link: if one
+doesn't open, check that all of it was copied.
+
+### 3D printing and 3D programs
+
+**File > Export 3D model…** saves the visible surfaces (not curves, points or arrows) as a 3D model, cut to the
+box as you see it:
+
+- **STL** for 3D printing (slicers like PrusaSlicer, Cura or Bambu Studio);
+- **OBJ** for Blender and other 3D programs, with each surface in its colour (it comes with a second file, the
+  `.mtl`, that holds the colours: keep them together);
+- **glTF (.glb)**, one file with colours, which also opens in Windows' 3D Viewer and in web viewers.
+
+**Detail** meshes the surfaces again more finely than on screen (*Fine* and *Very fine* take longer and make
+bigger files). **Size** either makes the longest side of the box a given length (100 mm by default) or turns
+each unit into a number of millimetres.
+
+A printer needs solid shapes, and many graphs aren't: `z = x^2 - y^2` is a sheet with no thickness, and a sphere
+cut by the box has holes where it's cut. Two settings fix that:
+
+- **Give sheets a thickness** turns each open surface into a thin slab (0.5 to 5 mm).
+- **Close cut surfaces into solids** fills the holes where the box cuts a surface: a cut sphere becomes a solid
+  ball with flat sides, and a graph `z = f(x, y)` becomes the solid under it, down to the bottom of the box (like
+  a landscape model). Regions are filled the same way.
+
+```nablab
+z = cos(x) + sin(y)
+```
+
 ## Phones and touch screens
 
 Nablab works on phones and tablets in the browser.

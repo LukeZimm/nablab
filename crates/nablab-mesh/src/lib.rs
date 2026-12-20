@@ -10,6 +10,7 @@ pub mod implicit;
 pub mod integrate;
 pub mod intersect;
 pub mod mesh;
+pub mod model;
 pub mod quadtree;
 pub mod query;
 pub mod region;

@@ -27,6 +27,10 @@ pub enum Request {
     SaveAs,
     /// Export the active view as a PNG image (D-39).
     ExportPng,
+    /// Copy or share a link to the graph (D-102).
+    ShareLink,
+    /// Export the visible surfaces as a 3D model (D-102).
+    ExportModel,
     /// Show the About window (version, licences).
     About,
     /// Open the user guide (D-52).
@@ -226,6 +230,68 @@ impl FileIo {
     }
 }
 
+/// One file of an export: its extension, contents and MIME type.
+pub struct ExportFile {
+    pub ext: &'static str,
+    pub bytes: Vec<u8>,
+    pub mime: &'static str,
+}
+
+impl FileIo {
+    /// Saves an export of one or more files with a common name (`model.obj` + `model.mtl`): native asks where to put
+    /// the first (`kind`, e.g. "STL model") and puts the rest next to it; the web downloads each. `make` gets the
+    /// chosen name without extension (a file may name another, as an OBJ names its MTL).
+    pub fn save_export(
+        &mut self,
+        kind: &str,
+        default_stem: &str,
+        first_ext: &'static str,
+        make: impl FnOnce(&str) -> Vec<ExportFile>,
+    ) {
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let mut dialog = rfd::FileDialog::new()
+                .add_filter(kind, &[first_ext])
+                .set_file_name(format!("{default_stem}.{first_ext}"));
+            if let Some(dir) = self.path.as_ref().and_then(|p| p.parent()) {
+                dialog = dialog.set_directory(dir);
+            }
+            let Some(path) = dialog.save_file() else {
+                return;
+            };
+            let stem = path.file_stem().map_or_else(
+                || default_stem.to_owned(),
+                |s| s.to_string_lossy().into_owned(),
+            );
+            let mut names = Vec::new();
+            for f in make(&stem) {
+                let target = path.with_file_name(format!("{stem}.{}", f.ext));
+                if let Err(e) = std::fs::write(&target, &f.bytes) {
+                    self.message =
+                        Some((format!("could not save {}: {e}", target.display()), true));
+                    return;
+                }
+                names.push(file_name(&target));
+            }
+            self.message = Some((format!("Exported {}", names.join(" and ")), false));
+        }
+        #[cfg(target_arch = "wasm32")]
+        {
+            let _ = (kind, first_ext);
+            let mut names = Vec::new();
+            for f in make(default_stem) {
+                let name = format!("{default_stem}.{}", f.ext);
+                if let Err(e) = download(&name, &f.bytes, f.mime) {
+                    self.message = Some((format!("could not download {name}: {e}"), true));
+                    return;
+                }
+                names.push(name);
+            }
+            self.message = Some((format!("Downloaded {}", names.join(" and ")), false));
+        }
+    }
+}
+
 #[cfg(not(target_arch = "wasm32"))]
 fn file_name(path: &std::path::Path) -> String {
     path.file_name()
@@ -289,11 +355,43 @@ pub fn menu(ui: &mut Ui) -> Option<Request> {
             request = Some(Request::SaveAs);
         }
         ui.separator();
+        if ui.button("Share link").clicked() {
+            request = Some(Request::ShareLink);
+        }
+        ui.separator();
         if item(ui, "Export view as PNG…", &EXPORT) {
             request = Some(Request::ExportPng);
         }
+        if ui.button("Export 3D model…").clicked() {
+            request = Some(Request::ExportModel);
+        }
     });
     request
+}
+
+/// A share icon (three dots joined like a fork), painted: the app's fonts have no share symbol.
+pub fn share_button(ui: &mut Ui) -> egui::Response {
+    let size = egui::vec2(36.0, 28.0);
+    let (rect, resp) = ui.allocate_exact_size(size, egui::Sense::click());
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Share link"));
+    if ui.is_rect_visible(rect) {
+        let visuals = ui.style().interact(&resp);
+        ui.painter()
+            .rect_filled(rect, visuals.corner_radius, visuals.weak_bg_fill);
+        let c = rect.center();
+        let dots = [
+            c + egui::vec2(5.0, -6.0),
+            c + egui::vec2(-5.0, 0.0),
+            c + egui::vec2(5.0, 6.0),
+        ];
+        let stroke = egui::Stroke::new(1.5, visuals.fg_stroke.color);
+        ui.painter().line_segment([dots[0], dots[1]], stroke);
+        ui.painter().line_segment([dots[1], dots[2]], stroke);
+        for d in dots {
+            ui.painter().circle_filled(d, 2.8, visuals.fg_stroke.color);
+        }
+    }
+    resp.on_hover_text("Share a link to this graph")
 }
 
 /// The "Help" menu (guide, examples, about) plus F1 for the guide.

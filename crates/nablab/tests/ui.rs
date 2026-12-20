@@ -1928,3 +1928,119 @@ fn clicking_anywhere_in_a_row_edits_it() {
         h.run();
     }
 }
+
+#[test]
+fn a_share_link_opens_the_same_graph() {
+    // REQ: UI-10, D-102 — File > Share link copies a link holding the whole graph; opening it gives the graph back.
+    let mut h = harness();
+    type_expr(&mut h, "z = sin(x) cos(y)");
+    h.key_press(Key::Enter);
+    h.run();
+    type_expr(&mut h, "x^2 + y^2 + z^2 = 9");
+    h.key_press(Key::Escape);
+    h.run();
+    h.get_by_label("File").click();
+    h.run();
+    h.get_by_label("Share link").click();
+    h.step();
+    let copied = h
+        .output()
+        .platform_output
+        .commands
+        .iter()
+        .find_map(|c| match c {
+            egui::OutputCommand::CopyText(t) => Some(t.clone()),
+            _ => None,
+        });
+    let url = copied.expect("the link was copied");
+    assert!(url.starts_with(nablab::share::SITE), "{url}");
+    h.run();
+    let (message, error) = h.state().files.message.clone().unwrap();
+    assert!(!error && message.contains("Link copied"), "{message}");
+
+    let mut other = harness();
+    let graph = nablab::share::graph_in(&url[url.find('#').unwrap()..]).unwrap();
+    other.state_mut().open_link(graph);
+    other.run();
+    let texts = |h: &Harness<'_, NablabApp>| {
+        h.state()
+            .doc
+            .rows
+            .iter()
+            .map(|r| r.text.clone())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(texts(&other), texts(&h));
+    assert_eq!(other.state().view.camera, h.state().view.camera);
+    assert_eq!(other.state().doc.view_box, h.state().doc.view_box);
+}
+
+#[test]
+fn a_damaged_share_link_says_so_and_keeps_the_graph() {
+    // REQ: UI-10, D-102
+    let mut h = harness();
+    type_expr(&mut h, "z = x y");
+    h.key_press(Key::Escape);
+    h.run();
+    let graph = nablab::share::graph_in("#g=AAAA").unwrap();
+    h.state_mut().open_link(graph);
+    h.run();
+    let (message, error) = h.state().files.message.clone().unwrap();
+    assert!(error, "{message}");
+    assert_eq!(h.state().doc.rows[0].text, "z = x y");
+}
+
+#[test]
+fn export_a_3d_model_from_the_file_menu() {
+    // REQ: UI-10, D-102, D-103 — the dialog meshes the visible surfaces and gives the chosen format's files.
+    let out = std::sync::Arc::new(std::sync::Mutex::new(Vec::<(String, Vec<u8>)>::new()));
+    let mut h = harness();
+    let sink = out.clone();
+    h.state_mut().model_export.sink = Some(Box::new(move |name: &str, bytes: &[u8]| {
+        sink.lock().unwrap().push((name.to_owned(), bytes.to_vec()));
+    }));
+    type_expr(&mut h, "z = x^2/10 - y^2/10");
+    h.key_press(Key::Escape);
+    h.run();
+    for (format, files) in [
+        ("STL: for 3D printing", vec!["nablab-model.stl"]),
+        (
+            "OBJ: Blender etc., with colours (+ .mtl)",
+            vec!["nablab-model.obj", "nablab-model.mtl"],
+        ),
+        (
+            "glTF (.glb): one file with colours",
+            vec!["nablab-model.glb"],
+        ),
+    ] {
+        h.get_by_label("File").click();
+        h.run();
+        h.get_by_label("Export 3D model…").click();
+        h.run();
+        h.get_by_label(format).click();
+        h.get_by_label("As shown").click();
+        h.run();
+        h.get_by_label("Export").click();
+        // Frame by frame: while meshing, the dialog asks for the next frame (a spinner), so it never settles.
+        for _ in 0..2000 {
+            h.step();
+            if !h.state().model_export.busy() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        assert!(!h.state().model_export.busy(), "meshing finished");
+        h.run();
+        let got: Vec<String> = out
+            .lock()
+            .unwrap()
+            .drain(..)
+            .map(|(n, b)| {
+                assert!(!b.is_empty());
+                n
+            })
+            .collect();
+        assert_eq!(got, files);
+        assert!(!h.state().model_export.open, "the dialog closes when done");
+    }
+}
