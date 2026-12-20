@@ -140,6 +140,8 @@ impl NablabApp {
         if let Some(id) = crate::examples::from_address() {
             app.open_example(&id);
         }
+        // Phones and tablets start in touch mode, so the phone keyboard is kept down from the first frame (D-97).
+        app.touch.touch = crate::mobile::touch_screen();
         app
     }
 
@@ -260,7 +262,9 @@ impl NablabApp {
         self.touch.vibrate = self.prefs.vibrate;
         self.touch.observe(ui.ctx());
         self.touch.sync_native_keyboard();
-        let form = crate::mobile::form_factor(ui.max_rect());
+        // (As tall as the screen has been at this width: the phone keyboard mustn't turn the layout sideways.)
+        let screen = self.touch.layout_screen(ui.max_rect());
+        let form = crate::mobile::form_factor(screen);
         // (Also not on the frame a finger lifts: the click is still being handled against the old layout.)
         let down = ui.input(|i| i.pointer.any_down() || i.pointer.any_released());
         // The keypad is for a row whose edit began, or whose field was tapped, by touch (D-97).
@@ -307,7 +311,7 @@ impl NablabApp {
         self.touch.keypad_rect = None;
         self.list.keypad = keypad;
         let sideways = form == crate::mobile::FormFactor::PhoneLandscape;
-        let key_height = crate::ui::keypad::key_height(ui.max_rect().height(), sideways);
+        let key_height = crate::ui::keypad::key_height(screen.height(), sideways);
         // Across the bottom; on a phone turned sideways, under the expressions so the graph keeps its height.
         if keypad && !sideways {
             self.keypad_panel(ui, key_height);

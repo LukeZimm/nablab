@@ -38,7 +38,7 @@ web-time = "1"
 wasm-bindgen-futures = "0.4"
 web-sys = { version = "0.3", features = [
     "Document", "Window", "Location", "Element", "HtmlCanvasElement", "HtmlAnchorElement", "Blob", "BlobPropertyBag", "Url",
-    "HtmlElement", "FocusOptions", "Navigator",
+    "HtmlElement", "FocusOptions", "Navigator", "MediaQueryList",
 ] }
 js-sys = "0.3"
 

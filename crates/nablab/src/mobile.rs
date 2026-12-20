@@ -77,8 +77,11 @@ pub struct Touch {
     /// The row the keypad is for: one whose edit began, or whose field was tapped, on the touch screen (not the row
     /// a mouse or the app's start left in edit mode, D-97).
     pub armed: Option<u64>,
-    /// The row in edit mode last frame.
-    seen_editing: Option<u64>,
+    /// The row in edit mode last frame (`None` before the first frame).
+    seen_editing: Option<Option<u64>>,
+    /// The width the screen had last frame and the tallest height seen at that width: the phone keyboard shortens the
+    /// window, which mustn't turn an upright phone's layout sideways (D-97).
+    tall: Option<(f32, f32)>,
 }
 
 impl Default for Touch {
@@ -98,6 +101,7 @@ impl Default for Touch {
             native: None,
             armed: None,
             seen_editing: None,
+            tall: None,
         }
     }
 }
@@ -136,13 +140,32 @@ impl Touch {
     }
 
     /// Notes which row the keypad is for, given the row in edit mode and whether its field was just touched.
+    /// The row the app starts with in edit mode doesn't count: the keypad waits for a tap.
     pub fn arm(&mut self, editing: Option<u64>, field_tapped: bool) {
         if editing.is_none() {
             self.armed = None;
-        } else if self.touch && (editing != self.seen_editing || field_tapped) {
+        } else if self.touch
+            && (self.seen_editing.is_some_and(|seen| seen != editing) || field_tapped)
+        {
             self.armed = editing;
         }
-        self.seen_editing = editing;
+        self.seen_editing = Some(editing);
+    }
+
+    /// The screen to lay out for: on a touch screen, as tall as it has been at this width, so the phone keyboard
+    /// (which shortens the window) doesn't change the layout; turning the phone (a new width) starts afresh.
+    pub fn layout_screen(&mut self, screen: Rect) -> Rect {
+        let (w, h) = (screen.width(), screen.height());
+        let tall = match self.tall {
+            Some((tw, th)) if (tw - w).abs() < 1.0 => th.max(h),
+            _ => h,
+        };
+        self.tall = Some((w, tall));
+        if self.touch {
+            Rect::from_min_size(screen.min, egui::vec2(w, tall))
+        } else {
+            screen
+        }
     }
 
     /// Whether a row being edited (`editing`) gets the keypad or the keyboard bar.
@@ -189,11 +212,20 @@ impl Touch {
 /// Length of a key press's vibration, in milliseconds (about what phone keyboards use).
 pub const BUZZ_MS: u32 = 10;
 
+/// Whether the device's main pointer is a finger (phones, tablets): the app then starts in touch mode, so the phone
+/// keyboard is kept down from the start.
+pub fn touch_screen() -> bool {
+    web::coarse_pointer()
+}
+
 /// The browser side: the hidden text field eframe types through, and vibration. Nothing to do off the web.
 #[cfg(not(target_arch = "wasm32"))]
 mod web {
     pub fn allow_native_keyboard(_on: bool) {}
     pub fn vibrate(_ms: u32) {}
+    pub fn coarse_pointer() -> bool {
+        false
+    }
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -210,22 +242,35 @@ mod web {
             .ok()
     }
 
-    /// `inputmode="none"` keeps the phone keyboard down while the field has the focus; `"text"` lets it up. The
-    /// field is blurred and focused again so the change takes effect at once (hiding, or showing, the keyboard).
+    pub fn coarse_pointer() -> bool {
+        web_sys::window()
+            .and_then(|w| w.match_media("(pointer: coarse)").ok().flatten())
+            .is_some_and(|m| m.matches())
+    }
+
+    /// `inputmode="none"` keeps the phone keyboard down while the field has the focus; `"text"` lets it up. If the
+    /// field has the focus, it is moved to the canvas so the change takes effect (an open keyboard closes); eframe
+    /// gives the field the focus back on the next frame, in its new mode. (Blurring and focusing it again in one go
+    /// leaves Chrome's keyboard as it was.)
     pub fn allow_native_keyboard(on: bool) {
         let Some(field) = text_field() else {
             return;
         };
         let _ = field.set_attribute("inputmode", if on { "text" } else { "none" });
-        let document = web_sys::window().and_then(|w| w.document());
+        let Some(document) = web_sys::window().and_then(|w| w.document()) else {
+            return;
+        };
         let focused = document
-            .and_then(|d| d.active_element())
+            .active_element()
             .is_some_and(|e| JsValue::from(e) == JsValue::from(field.clone()));
-        if focused {
-            let _ = field.blur();
+        if focused
+            && let Some(canvas) = document
+                .get_element_by_id("nablab_canvas")
+                .and_then(|c| c.dyn_into::<web_sys::HtmlElement>().ok())
+        {
             let options = web_sys::FocusOptions::new();
             options.set_prevent_scroll(true);
-            let _ = field.focus_with_options(&options);
+            let _ = canvas.focus_with_options(&options);
         }
     }
 
@@ -300,5 +345,54 @@ mod tests {
         assert_eq!(form_factor(r(844.0, 390.0)), FormFactor::PhoneLandscape);
         assert_eq!(form_factor(r(820.0, 1180.0)), FormFactor::Wide);
         assert_eq!(form_factor(r(1200.0, 800.0)), FormFactor::Wide);
+    }
+
+    #[test]
+    fn the_phone_keyboard_doesnt_turn_the_layout_sideways() {
+        // REQ: UI-11, D-97 — the phone keyboard shortens the window (390 × 844 → 390 × 380, now wider than tall);
+        // the layout stays upright. Turning the phone (a new width) does change it.
+        let r = |w: f32, h: f32| Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(w, h));
+        let mut t = Touch {
+            touch: true,
+            ..Touch::default()
+        };
+        assert_eq!(
+            form_factor(t.layout_screen(r(390.0, 844.0))),
+            FormFactor::PhonePortrait
+        );
+        assert_eq!(
+            form_factor(t.layout_screen(r(390.0, 380.0))),
+            FormFactor::PhonePortrait
+        );
+        assert_eq!(
+            form_factor(t.layout_screen(r(844.0, 390.0))),
+            FormFactor::PhoneLandscape
+        );
+        // With a mouse the window is taken as it is.
+        let mut m = Touch::default();
+        m.layout_screen(r(390.0, 844.0));
+        assert_eq!(
+            form_factor(m.layout_screen(r(390.0, 380.0))),
+            FormFactor::PhoneLandscape
+        );
+    }
+
+    #[test]
+    fn the_keypad_waits_for_a_row_tapped_after_the_start() {
+        // REQ: UI-11, D-97 — on a touch screen from the start, the row the app opens in edit mode doesn't bring up
+        // the keypad; tapping it, or moving to another row, does.
+        let mut t = Touch {
+            touch: true,
+            ..Touch::default()
+        };
+        t.arm(Some(1), false);
+        assert!(!t.editing_by_touch(Some(1)));
+        t.arm(Some(1), false);
+        assert!(!t.editing_by_touch(Some(1)));
+        t.arm(Some(1), true);
+        assert!(t.editing_by_touch(Some(1)));
+        t.arm(None, false);
+        t.arm(Some(2), false);
+        assert!(t.editing_by_touch(Some(2)));
     }
 }
