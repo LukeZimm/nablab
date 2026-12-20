@@ -558,17 +558,19 @@ impl NablabApp {
             .options_mut(|o| o.input_options.surrender_focus_on = surrender);
         self.touch.sync_native_keyboard();
         self.touch.arm(self.list.editing, false);
-        let keypad_now = self
-            .touch
-            .keypad_visible(self.touch.editing_by_touch(self.list.editing), down);
-        if keypad_now != keypad || !self.touch.pending.is_empty() {
+        let by_touch_now = self.touch.editing_by_touch(self.list.editing);
+        let keypad_now = self.touch.keypad_visible(by_touch_now, down);
+        // Held back only because a finger just lifted: another frame brings it up, or it would wait for the next input
+        // (a quick tap on the phone keyboard's Math keypad button left neither bar nor keypad up, D-101).
+        let held_back = keypad_now != self.touch.keypad_visible(by_touch_now, false);
+        if keypad_now != keypad || held_back || !self.touch.pending.is_empty() {
             ui.ctx().request_repaint();
         }
         self.touch.showing = keypad_now;
         crate::mobile::publish(
             ui.ctx(),
             &self.touch,
-            self.list.editing.is_some(),
+            self.list.editing,
             self.doc.rows.iter().map(|r| r.text.clone()).collect(),
         );
     }

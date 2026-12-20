@@ -4,6 +4,8 @@
 //   cd crates/nablab && trunk build --release && cd ../..
 //   node tools/phone-check.mjs             # an Android phone over USB (USB debugging on, Chrome open)
 //   node tools/phone-check.mjs --chromium  # headless Chromium as a phone-sized touch screen (no real keyboard)
+//   node tools/phone-check.mjs --firefox   # Firefox on the phone (needs geckodriver here, and Firefox's
+//                                          # Settings → Remote debugging via USB on; geckodriver restarts Firefox)
 //
 // On the phone, every tap is a real one (`adb shell input tap`), and Android itself says whether its keyboard is
 // showing (`dumpsys input_method`). Both targets also log every focus change in the page: the browser lets the phone
@@ -18,8 +20,9 @@ import { join, extname, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const CHROMIUM = process.argv.includes('--chromium');
+const FIREFOX = process.argv.includes('--firefox');
 const DIST = join(dirname(fileURLToPath(import.meta.url)), '..', 'crates', 'nablab', 'dist');
-const PORT = 8765, DEVTOOLS = 9333, PAUSE = 1200; // pauses over 1 s: the old touch guess failed after them
+const PORT = 8765, DEVTOOLS = 9333, GECKODRIVER = 4444, PAUSE = 1200; // pauses over 1 s: the old touch guess failed after them
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const adb = (...args) => execFileSync('adb', args, { encoding: 'utf8' });
 
@@ -38,55 +41,8 @@ const server = createServer((req, res) => {
 }).listen(PORT);
 
 // --- Connect to a browser tab -----------------------------------------------------------------------------------
-let chrome, wsUrl, closeTab;
-const url = `http://localhost:${PORT}/?test`;
-if (CHROMIUM) {
-  process.on('exit', () => chrome?.kill()); // also when the script fails
-  chrome = spawn('chromium', ['--headless=new', `--remote-debugging-port=${DEVTOOLS}`, '--user-data-dir=/tmp/nablab-phone-check',
-    '--enable-unsafe-swiftshader', '--use-angle=swiftshader', '--no-first-run', 'about:blank'], { stdio: 'ignore' });
-  for (let i = 0; i < 50 && !wsUrl; i++) {
-    try { wsUrl = (await (await fetch(`http://127.0.0.1:${DEVTOOLS}/json`)).json()).find(t => t.type === 'page').webSocketDebuggerUrl; }
-    catch { await sleep(200); }
-  }
-} else {
-  const devices = adb('devices').split('\n').slice(1).filter(l => l.trim().endsWith('device'));
-  if (devices.length !== 1) {
-    console.error('Connect one Android phone with USB debugging on (`adb devices` should list it as "device").');
-    process.exit(2);
-  }
-  adb('reverse', `tcp:${PORT}`, `tcp:${PORT}`); // the phone's localhost:8765 is this computer's
-  adb('forward', `tcp:${DEVTOOLS}`, 'localabstract:chrome_devtools_remote');
-  // Open the app in Chrome, in front (tabs in the background don't run), with a mark to find its tab by; then
-  // connect to that tab. (Chrome on Android doesn't take /json/new.)
-  const mark = `run=${Date.now()}`;
-  adb('shell', 'am', 'start', '-a', 'android.intent.action.VIEW', '-d', `'${url}&${mark}'`, 'com.android.chrome');
-  for (let i = 0; i < 40 && !wsUrl; i++) {
-    await sleep(250);
-    const tab = (await (await fetch(`http://127.0.0.1:${DEVTOOLS}/json/list`)).json()).find(t => t.url.includes(mark));
-    if (tab) {
-      wsUrl = tab.webSocketDebuggerUrl;
-      closeTab = () => fetch(`http://127.0.0.1:${DEVTOOLS}/json/close/${tab.id}`);
-    }
-  }
-  if (!wsUrl) { console.error('Chrome on the phone did not open the page.'); process.exit(2); }
-}
-const ws = new WebSocket(wsUrl);
-await new Promise((ok, fail) => { ws.onopen = ok; ws.onerror = fail; });
-let nextId = 0;
-const waiting = new Map();
-ws.onmessage = m => { const d = JSON.parse(m.data); waiting.get(d.id)?.(d); waiting.delete(d.id); };
-const send = (method, params = {}) => new Promise(ok => { const id = ++nextId; waiting.set(id, ok); ws.send(JSON.stringify({ id, method, params })); });
-const evaluate = async expr => (await send('Runtime.evaluate', { expression: expr, returnByValue: true })).result?.result?.value;
-
-await send('Page.enable');
-await send('Runtime.enable');
-if (CHROMIUM) {
-  await send('Emulation.setDeviceMetricsOverride', { width: 412, height: 915, deviceScaleFactor: 1, mobile: true });
-  await send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
-  await send('Emulation.setFocusEmulationEnabled', { enabled: true });
-}
 // The focus log. Listeners on the window in the bubble phase run after the page's own (index.html marks the field).
-await send('Page.addScriptToEvaluateOnNewDocument', { source: `
+const FOCUS_LOG = `
   window.__focus = []; window.__open = [];
   const field = e => e && e.tagName === 'INPUT' && e.type === 'text';
   const opens = e => field(e) && e.getAttribute('inputmode') !== 'none';
@@ -94,8 +50,82 @@ await send('Page.addScriptToEvaluateOnNewDocument', { source: `
   new MutationObserver(ms => ms.forEach(m => { if (document.activeElement === m.target && opens(m.target)) __open.push('inputmode=' + m.target.getAttribute('inputmode') + ' while focused'); }))
     .observe(document, { subtree: true, attributes: true, attributeFilter: ['inputmode'] });
   window.addEventListener('pointerdown', e => { window.__lastDown = [e.clientX, e.clientY]; }, true);
-` });
-await send('Page.navigate', { url });
+  // The phone keyboard resizes the page as it comes up and goes down: a quick down-and-up is a flash.
+  window.__heights = [];
+  window.addEventListener('resize', () => __heights.push([Math.round(performance.now()), innerHeight]));
+`;
+let chrome, wsUrl, closeTab, send, evaluate;
+const url = `http://localhost:${PORT}/?test`;
+if (!CHROMIUM) {
+  const devices = adb('devices').split('\n').slice(1).filter(l => l.trim().endsWith('device'));
+  if (devices.length !== 1) {
+    console.error('Connect one Android phone with USB debugging on (`adb devices` should list it as "device").');
+    process.exit(2);
+  }
+  adb('reverse', `tcp:${PORT}`, `tcp:${PORT}`); // the phone's localhost:8765 is this computer's
+}
+if (FIREFOX) {
+  // WebDriver through geckodriver, which starts Firefox on the phone over adb. Script runs in the page through
+  // `execute/sync`; the focus log goes in once the page has loaded (index.html covers the field's first focus).
+  process.on('exit', () => chrome?.kill());
+  chrome = spawn('geckodriver', ['--port', String(GECKODRIVER)], { stdio: 'ignore' });
+  const wd = async (method, path, body) => {
+    const r = await fetch(`http://127.0.0.1:${GECKODRIVER}${path}`, { method, headers: { 'content-type': 'application/json' }, body: body && JSON.stringify(body) });
+    const j = await r.json();
+    if (j.value?.error) throw new Error(`${j.value.error}: ${j.value.message}`);
+    return j.value;
+  };
+  for (let i = 0; i < 40; i++) { try { await fetch(`http://127.0.0.1:${GECKODRIVER}/status`); break; } catch { await sleep(250); } }
+  const serial = adb('get-serialno').trim();
+  const session = await wd('POST', '/session', { capabilities: { alwaysMatch: { 'moz:firefoxOptions': { androidPackage: 'org.mozilla.firefox', androidDeviceSerial: serial } } } });
+  const sid = session.sessionId;
+  closeTab = () => wd('DELETE', `/session/${sid}`);
+  evaluate = async expr => wd('POST', `/session/${sid}/execute/sync`, { script: `return (${expr});`, args: [] });
+  await wd('POST', `/session/${sid}/url`, { url });
+  await wd('POST', `/session/${sid}/execute/sync`, { script: FOCUS_LOG, args: [] });
+} else {
+  if (CHROMIUM) {
+    process.on('exit', () => chrome?.kill()); // also when the script fails
+    chrome = spawn('chromium', ['--headless=new', `--remote-debugging-port=${DEVTOOLS}`, '--user-data-dir=/tmp/nablab-phone-check',
+      '--enable-unsafe-swiftshader', '--use-angle=swiftshader', '--no-first-run', 'about:blank'], { stdio: 'ignore' });
+    for (let i = 0; i < 50 && !wsUrl; i++) {
+      try { wsUrl = (await (await fetch(`http://127.0.0.1:${DEVTOOLS}/json`)).json()).find(t => t.type === 'page').webSocketDebuggerUrl; }
+      catch { await sleep(200); }
+    }
+  } else {
+    adb('forward', `tcp:${DEVTOOLS}`, 'localabstract:chrome_devtools_remote');
+    // Open the app in Chrome, in front (tabs in the background don't run), with a mark to find its tab by; then
+    // connect to that tab. (Chrome on Android doesn't take /json/new.)
+    const mark = `run=${Date.now()}`;
+    adb('shell', 'am', 'start', '-a', 'android.intent.action.VIEW', '-d', `'${url}&${mark}'`, 'com.android.chrome');
+    for (let i = 0; i < 40 && !wsUrl; i++) {
+      await sleep(250);
+      const tab = (await (await fetch(`http://127.0.0.1:${DEVTOOLS}/json/list`)).json()).find(t => t.url.includes(mark));
+      if (tab) {
+        wsUrl = tab.webSocketDebuggerUrl;
+        closeTab = () => fetch(`http://127.0.0.1:${DEVTOOLS}/json/close/${tab.id}`);
+      }
+    }
+    if (!wsUrl) { console.error('Chrome on the phone did not open the page.'); process.exit(2); }
+  }
+  const ws = new WebSocket(wsUrl);
+  await new Promise((ok, fail) => { ws.onopen = ok; ws.onerror = fail; });
+  process.on('exit', () => ws.close());
+  let nextId = 0;
+  const waiting = new Map();
+  ws.onmessage = m => { const d = JSON.parse(m.data); waiting.get(d.id)?.(d); waiting.delete(d.id); };
+  send = (method, params = {}) => new Promise(ok => { const id = ++nextId; waiting.set(id, ok); ws.send(JSON.stringify({ id, method, params })); });
+  evaluate = async expr => (await send('Runtime.evaluate', { expression: expr, returnByValue: true })).result?.result?.value;
+  await send('Page.enable');
+  await send('Runtime.enable');
+  if (CHROMIUM) {
+    await send('Emulation.setDeviceMetricsOverride', { width: 412, height: 915, deviceScaleFactor: 1, mobile: true });
+    await send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
+    await send('Emulation.setFocusEmulationEnabled', { enabled: true });
+  }
+  await send('Page.addScriptToEvaluateOnNewDocument', { source: FOCUS_LOG });
+  await send('Page.navigate', { url });
+}
 for (let i = 0; i < 60 && !(await evaluate('window.nablabTest')); i++) await sleep(250);
 if (!(await evaluate('window.nablabTest'))) { console.error('The app did not start (no window.nablabTest).'); finish(2); }
 await sleep(1000);
@@ -108,9 +138,15 @@ if (!CHROMIUM) {
   const [w, h] = adb('shell', 'wm', 'size').match(/(\d+)x(\d+)/).slice(1).map(Number);
   const dpr = await evaluate('devicePixelRatio');
   const [px, py] = [Math.round(w / 2), Math.round(h * 0.25)];
-  adb('shell', 'input', 'tap', String(px), String(py));
-  await sleep(500);
-  const [cx, cy] = await evaluate('window.__lastDown');
+  // The first tap after the page opens is sometimes lost (the browser is still settling): try a few times.
+  let down = null;
+  for (let i = 0; i < 5 && !down; i++) {
+    adb('shell', 'input', 'tap', String(px), String(py));
+    await sleep(500 + 500 * i);
+    down = await evaluate('window.__lastDown');
+  }
+  if (!down) { console.error('Taps on the phone did not reach the page (is the screen on and unlocked?).'); finish(2); }
+  const [cx, cy] = down;
   const [ox, oy] = [px - cx * dpr, py - cy * dpr];
   toScreen = (x, y) => [Math.round(ox + x * dpr), Math.round(oy + y * dpr)];
   if (process.env.DEBUG) console.log(`calibration: screen ${w}x${h}, dpr ${dpr}, tapped ${px},${py} → page ${cx},${cy}, offset ${ox},${oy}`);
@@ -155,17 +191,27 @@ async function step(name, action, expect = {}) {
   await sleep(PAUSE);
   const s = await state();
   const opened = await evaluate('window.__open.splice(0)');
+  // Keyboard flashes: the page got shorter (keyboard up) and taller again (down), or the other way, within the step.
+  const heights = (await evaluate('window.__heights.splice(0)')).map(h => h[1]);
+  let turns = 0;
+  for (let i = 1; i < heights.length; i++) if (heights[i] !== heights[i - 1]) turns++;
   const shown = keyboardShown();
   const keyboard = expect.keyboard ?? false;
   const problems = [];
   if (!keyboard && opened.length) problems.push(`field focused so the keyboard may open: ${opened.join('; ')}`);
   if (shown !== null && shown !== keyboard) problems.push(`Android's keyboard is ${shown ? 'up' : 'down'}`);
+  if (turns > 1) problems.push(`the keyboard flashed: page heights ${heights.join(' → ')}`);
   for (const k of ['editing', 'keypad']) if (k in expect && s[k] !== expect[k]) problems.push(`${k}=${s[k]}, expected ${expect[k]}`);
   if ('rows' in expect && JSON.stringify(s.rows) !== JSON.stringify(expect.rows)) problems.push(`rows ${JSON.stringify(s.rows)}, expected ${JSON.stringify(expect.rows)}`);
   const odd = expect.check?.(s.rows);
   if (odd) problems.push(`${odd}: rows ${JSON.stringify(s.rows)}`);
   const kb = shown === null ? '' : shown ? ' [keyboard up]' : ' [keyboard down]';
   console.log(`${problems.length ? 'FAIL' : 'ok  '} ${name}${kb}${problems.length ? '\n       ' + problems.join('\n       ') : ''}`);
+  if (process.env.STOP_AFTER === name) { // debugging: a screenshot of where the walk got to, then stop
+    if (!CHROMIUM) { adb('shell', 'screencap', '-p', '/sdcard/nablab-check.png'); adb('pull', '/sdcard/nablab-check.png', '/tmp/nablab-check.png'); }
+    console.log(`Stopped after "${name}"; state: ${JSON.stringify({ ...s, controls: Object.keys(s.controls) })}`);
+    await finish(problems.length ? 1 : 0);
+  }
   if (problems.length) {
     failures.push(name);
     // What the app saw in its last frames: the pointer events, and whether a row was being edited.
@@ -209,10 +255,12 @@ console.log(failures.length ? `\n${failures.length} step(s) failed.` : '\nAll st
 finish(failures.length ? 1 : 0);
 
 async function finish(code) {
-  ws.close();
   await closeTab?.().catch(() => {});
   server.close();
   chrome?.kill();
-  if (!CHROMIUM) { try { adb('reverse', '--remove', `tcp:${PORT}`); adb('forward', '--remove', `tcp:${DEVTOOLS}`); } catch {} }
+  if (!CHROMIUM) {
+    try { adb('reverse', '--remove', `tcp:${PORT}`); } catch {}
+    if (!FIREFOX) try { adb('forward', '--remove', `tcp:${DEVTOOLS}`); } catch {}
+  }
   process.exit(code);
 }

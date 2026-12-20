@@ -457,3 +457,38 @@ fn the_hide_key_ends_the_edit_and_hides_the_keypad() {
     h.run();
     assert!(h.state().list.editing.is_none(), "edit ended from the bar");
 }
+
+#[test]
+fn a_row_edited_with_the_phone_keyboard_keeps_it_when_the_keyboard_hides_the_row() {
+    // REQ: UI-11, D-101 — the phone keyboard shortens the page and can leave the row being edited out of sight in the
+    // list. egui reports no text cursor for a field out of sight, and without one the browser drops its hidden text
+    // field and the keyboard closes; the page grows, the row shows, the keyboard opens again: it flashed on and off.
+    // The row is scrolled into sight and its field reported meanwhile.
+    let mut h = editing_phone();
+    for _ in 0..5 {
+        type_keys(&mut h, &["7", "Enter"]);
+    }
+    type_keys(&mut h, &["abc", "Phone keyboard"]);
+    assert!(h.state().touch.native_keyboard());
+    h.set_size(Vec2::new(390.0, 380.0)); // the phone keyboard is up
+    h.run(); // and the list settles: it doesn't bounce up and down
+    let editing = h.state().list.editing.expect("still editing");
+    assert!(
+        h.ctx
+            .memory(|m| m.has_focus(nablab::ui::expr_list::text_edit_id(editing)))
+    );
+    let (row, at) = h.state().list.field_rect.expect("the field was drawn");
+    assert_eq!(row, editing);
+    let bar = h
+        .query_by_label("Hide keyboard")
+        .expect("the bar over the phone keyboard")
+        .rect();
+    assert!(
+        at.center().y > 0.0 && at.center().y < bar.top(),
+        "the row being edited is scrolled into sight: {at:?}, bar at {bar:?}"
+    );
+    assert!(
+        h.output().platform_output.ime.is_some(),
+        "the browser keeps its text field"
+    );
+}

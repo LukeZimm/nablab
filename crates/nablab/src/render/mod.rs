@@ -242,7 +242,12 @@ impl DynBuffer {
 }
 
 struct ViewTarget {
+    /// The textures' size: at least `used`, so a view that changes size every frame (dragging a phone's divider)
+    /// doesn't make new textures every frame (D-101).
     size: [u32; 2],
+    /// The part of the textures this frame draws into (top-left) and shows.
+    used: [u32; 2],
+    blit_buf: wgpu::Buffer,
     msaa_view: Option<wgpu::TextureView>,
     resolve_view: wgpu::TextureView,
     depth_view: wgpu::TextureView,
@@ -377,6 +382,16 @@ impl SceneRenderer {
                     binding: 1,
                     visibility: wgpu::ShaderStages::FRAGMENT,
                     ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 2,
+                    visibility: wgpu::ShaderStages::VERTEX,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Uniform,
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
                     count: None,
                 },
             ],
@@ -541,15 +556,30 @@ impl SceneRenderer {
         self.targets.remove(&id);
     }
 
-    /// Makes sure the view has a target of the right size.
-    fn ensure_target(&mut self, device: &wgpu::Device, id: u64, size: [u32; 2]) {
-        if self.targets.get(&id).is_none_or(|t| t.size != size) {
-            let t = self.create_target(device, size);
+    /// Makes sure the view has a target that fits `size` (D-101): one made for this size, or a bigger one already
+    /// there. Growing, it gets room to spare (rounded up to [`TARGET_STEP`] pixels); it's made again smaller once
+    /// `size` covers under a quarter of it.
+    fn ensure_target(&mut self, device: &wgpu::Device, id: u64, size: [u32; 2], max: u32) {
+        let alloc = match self.targets.get(&id) {
+            None => Some(size),
+            Some(t) => target_size(t.size, size, max),
+        };
+        if let Some(alloc) = alloc {
+            let t = self.create_target(device, alloc);
             self.targets.insert(id, t);
+        }
+        if let Some(t) = self.targets.get_mut(&id) {
+            t.used = size;
         }
     }
 
     fn create_target(&self, device: &wgpu::Device, size: [u32; 2]) -> ViewTarget {
+        let blit_buf = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("nablab_blit_scale"),
+            size: 16,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
         let extent = wgpu::Extent3d {
             width: size[0],
             height: size[1],
@@ -615,10 +645,16 @@ impl SceneRenderer {
                     binding: 1,
                     resource: wgpu::BindingResource::Sampler(&self.sampler),
                 },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: blit_buf.as_entire_binding(),
+                },
             ],
         });
         ViewTarget {
             size,
+            used: size,
+            blit_buf,
             msaa_view,
             resolve_view,
             depth_view,
@@ -744,10 +780,18 @@ impl SceneRenderer {
 
         let max = device.limits().max_texture_dimension_2d;
         let size = [frame.size_px[0].min(max), frame.size_px[1].min(max)];
-        self.ensure_target(device, frame.view_id, size);
+        self.ensure_target(device, frame.view_id, size, max);
         let Some(t) = self.targets.get_mut(&frame.view_id) else {
             return;
         };
+        // The blit shows the used part of the textures.
+        let scale = [
+            t.used[0] as f32 / t.size[0].max(1) as f32,
+            t.used[1] as f32 / t.size[1].max(1) as f32,
+            0.0,
+            0.0,
+        ];
+        queue.write_buffer(&t.blit_buf, 0, bytemuck::cast_slice(&scale));
         queue.write_buffer(&t.view_buf, 0, bytemuck::bytes_of(&frame.uniforms()));
         queue.write_buffer(
             &t.deco_obj_buf,
@@ -785,6 +829,7 @@ impl SceneRenderer {
             occlusion_query_set: None,
             multiview_mask: None,
         });
+        pass.set_viewport(0.0, 0.0, t.used[0] as f32, t.used[1] as f32, 0.0, 1.0);
         pass.set_bind_group(0, &t.view_bg, &[]);
 
         for pipeline in [&self.surface_back, &self.surface_front] {
@@ -843,10 +888,76 @@ impl SceneRenderer {
     }
 }
 
+/// Targets grow in steps of this many pixels (D-101).
+const TARGET_STEP: u32 = 256;
+
+/// The size to make a view's target again, if it must be: `None` while `have` fits `want` (and `want` covers at least a
+/// quarter of it). Growing, rounded up to [`TARGET_STEP`] pixels and kept at least as big as before, up to `max`.
+fn target_size(have: [u32; 2], want: [u32; 2], max: u32) -> Option<[u32; 2]> {
+    let fits = want[0] <= have[0] && want[1] <= have[1];
+    let area = |s: [u32; 2]| u64::from(s[0]) * u64::from(s[1]);
+    if fits && area(want) * 4 >= area(have) {
+        return None;
+    }
+    if !fits {
+        // (A side that still fits keeps its size; one that grows is rounded up.)
+        let up = |want: u32, have: u32| {
+            if want <= have {
+                have
+            } else {
+                want.div_ceil(TARGET_STEP)
+                    .saturating_mul(TARGET_STEP)
+                    .min(max)
+                    .max(want)
+            }
+        };
+        return Some([up(want[0], have[0]), up(want[1], have[1])]);
+    }
+    Some(want)
+}
+
 #[cfg(test)]
 mod tests {
     // REQ: DEP-2 — shaders must validate for every backend (WebGPU, WebGL2 via GLSL, Vulkan/Metal/DX12).
     use super::*;
+
+    #[test]
+    fn view_targets_arent_remade_every_frame_while_a_view_changes_size() {
+        // REQ: UI-11, D-101 — dragging a phone's divider changes the graph's height every frame: its textures are kept
+        // while they fit, grow with room to spare, and shrink only once the view uses under a quarter of them.
+        assert_eq!(target_size([1080, 1200], [1080, 1190], 8192), None);
+        assert_eq!(
+            target_size([1080, 1200], [1080, 1210], 8192),
+            Some([1080, 1280])
+        );
+        assert_eq!(target_size([1080, 1280], [1080, 1270], 8192), None);
+        assert_eq!(
+            target_size([1080, 1280], [1080, 400], 8192),
+            None,
+            "a third of it: kept"
+        );
+        assert_eq!(
+            target_size([1080, 1280], [500, 400], 8192),
+            Some([500, 400]),
+            "a seventh: smaller"
+        );
+        assert_eq!(
+            target_size([1000, 1000], [1000, 1100], 1050),
+            Some([1000, 1100]),
+            "never past the limit, but fits"
+        );
+        // A drag from 30 % to 80 % of a 2400-pixel-high phone (1200 pixels) makes new textures once per 256 pixels of
+        // growth, not every frame.
+        let mut have = [1080, 720];
+        let mut made = 0;
+        for h in 720..=1920 {
+            if let Some(s) = target_size(have, [1080, h], 8192) {
+                have = s;
+                made += 1;
+            }
+        }
+        assert!(made <= 6, "{made}");
+    }
 
     fn validate(src: &str) {
         let module = naga::front::wgsl::parse_str(src).expect("WGSL parses");

@@ -33,6 +33,8 @@ pub struct ListState {
     /// Where the edited row's text field was drawn last (row id, rect): whether a press landed on it, found without
     /// `Context::read_response`, which runs egui's click-elsewhere check early and ends the edit (D-101).
     pub field_rect: Option<(u64, egui::Rect)>,
+    /// The focused text field, to scroll into sight once the rows are laid out (D-101).
+    reveal: Option<egui::Rect>,
 }
 
 impl ListState {
@@ -101,6 +103,9 @@ pub fn show(
     let n = doc.rows.len();
     egui::ScrollArea::vertical()
         .auto_shrink([false, true])
+        // Never taller than its panel: on a phone with its keyboard up the list can be short, and egui's default
+        // minimum (64 points) ran past the panel's bottom edge, out of sight.
+        .min_scrolled_height(0.0)
         .show(ui, |ui| {
             for i in 0..n {
                 // A click anywhere in the row that no control takes opens its editor (D-77, D-91): a click area
@@ -129,6 +134,14 @@ pub fn show(
                     action = Some(a);
                 }
                 ui.separator();
+            }
+            // Scrolled from here, not from the row (a request from inside the row's own sideways scroll area made the
+            // list bounce), and to the middle once its middle is out of sight: in a list too short for the field and
+            // egui's spacing around it, scrolling just far enough uncovered one edge by covering the other, for ever.
+            if let Some(r) = st.reveal.take()
+                && !ui.clip_rect().contains(r.center())
+            {
+                ui.scroll_to_rect(r, Some(egui::Align::Center));
             }
             // Clicking the empty space below the list starts a new row (Desmos-like).
             let rest = ui.available_size().max(Vec2::new(0.0, 40.0));
@@ -479,6 +492,27 @@ fn row_ui(
                             .desired_width(f32::INFINITY),
                     );
                     st.field_rect = Some((id, resp.rect));
+                    // egui only reports the text cursor of a field in sight. Without it the browser drops its hidden
+                    // text field, closing the phone keyboard; the page grows, the field comes into sight, the keyboard
+                    // opens, the page shrinks and the field is out of sight again: a loop (D-101). So the field is
+                    // scrolled into sight, and reported meanwhile. (egui's own test is on a rect a little inside the
+                    // field's, so the check is on what egui reported, not on sight.)
+                    if resp.has_focus() {
+                        st.reveal = Some(resp.rect);
+                        let seen = ui.clip_rect();
+                        let window_focused = ui.input(|i| i.focused);
+                        ui.output_mut(|o| {
+                            if !window_focused {
+                                return;
+                            }
+                            o.ime.get_or_insert(egui::output::IMEOutput {
+                                purpose: egui::IMEPurpose::Normal,
+                                rect: seen,
+                                cursor_rect: egui::Rect::from_center_size(seen.center(), egui::vec2(1.0, 16.0)),
+                                should_interrupt_composition: false,
+                            });
+                        });
+                    }
                     if st.focus == Some(id) {
                         resp.request_focus();
                         st.focus = None;

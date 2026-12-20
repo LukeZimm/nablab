@@ -236,7 +236,7 @@ pub fn note(label: impl Into<String>, rect: Rect) {
 
 /// Publishes this frame's notes and touch state as JSON in `window.nablabTest` (with `?test` only), where the phone
 /// check reads them: where to tap, and what the app thinks is going on.
-pub fn publish(ctx: &egui::Context, touch: &Touch, editing: bool, rows: Vec<String>) {
+pub fn publish(ctx: &egui::Context, touch: &Touch, editing: Option<u64>, rows: Vec<String>) {
     // This frame's pointer input, for the trace the phone check prints when a step fails.
     let events: Vec<String> = ctx.input(|i| {
         i.events
@@ -258,7 +258,10 @@ pub fn publish(ctx: &egui::Context, touch: &Touch, editing: bool, rows: Vec<Stri
         "focused": ctx.input(|i| i.focused),
         "zoom": ctx.zoom_factor(),
         "touch": touch.touch,
-        "editing": editing,
+        "editing": editing.is_some(),
+        "fieldFocus": editing.is_some_and(|id| ctx.memory(|m| m.has_focus(crate::ui::expr_list::text_edit_id(id)))),
+        "height": ctx.content_rect().height(),
+        "ime": ctx.output(|o| o.ime.is_some()),
         "keypad": touch.showing,
         "nativeKeyboard": touch.native_keyboard(),
         "page": format!("{:?}", touch.page),
@@ -460,6 +463,7 @@ pub fn divider(ui: &mut egui::Ui, split: &mut f32, height: f32) {
     resp.widget_info(|| {
         egui::WidgetInfo::labeled(egui::Role::Splitter, true, "Resize graph and expressions")
     });
+    note("divider", rect);
     if resp.dragged() && height > 0.0 {
         *split =
             (*split + resp.drag_delta().y / height).clamp(*SPLIT_RANGE.start(), *SPLIT_RANGE.end());

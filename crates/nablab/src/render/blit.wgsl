@@ -2,6 +2,8 @@
 
 @group(0) @binding(0) var img: texture_2d<f32>;
 @group(0) @binding(1) var samp: sampler;
+// The part of the image in use (D-101): its size over the texture's, in x and y.
+@group(0) @binding(2) var<uniform> scale: vec4<f32>;
 
 struct VOut {
     @builtin(position) pos: vec4<f32>,
@@ -15,7 +17,7 @@ fn vs_main(@builtin(vertex_index) vi: u32) -> VOut {
     let y = f32(vi & 2u);
     var out: VOut;
     out.pos = vec4<f32>(x * 2.0 - 1.0, 1.0 - y * 2.0, 0.0, 1.0);
-    out.uv = vec2<f32>(x, y);
+    out.uv = vec2<f32>(x, y) * scale.xy;
     return out;
 }
 
